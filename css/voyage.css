@@ -1,4 +1,7 @@
 /* Voyage: Far Shores */
+/* Japanese breaks at phrases, not inside words. Voyage marks the page lang="ja" while the game is in Japanese;
+   auto-phrase only acts there (other languages and older browsers keep the normal breaks). */
+html:lang(ja) body { word-break: auto-phrase; }
 /* Theme tokens (18 Oct 2026): every colour the game has no class for follows the player's theme. Light
    (the game's default, white blocks) on :root, Dark on body.darkMode (the look Voyage was built in), and only what
    differs on body.darkMode.superDark (black blocks: wells and tiles step lighter, greys turn neutral). On :root so

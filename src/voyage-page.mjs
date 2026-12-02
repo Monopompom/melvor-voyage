@@ -12,6 +12,12 @@ const CARTOGRAPHY_PAGE_ID = 'melvorAoD:Cartography';
 
 export function install(ctx, { state, model, shipModel, storesModel, supplyModel, rules, pageLayout, helpLayout, helpHtml, HELP_WIDTH, shortNumber, decimal, wideCount, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
+  /** "Load (+500 food)": the brackets come from the language, full-width in Chinese and Japanese. */
+  const paren = (name, detail) => (detail ? t('MOD_VOY_PAREN', { name, detail }) : name);
+  /** The same brackets round HTML, and the space before them (none before "（"). */
+  const wideParen = () => t('MOD_VOY_PAREN', { name: '', detail: '' }).startsWith('（');
+  const br = (html) => (wideParen() ? `（${html}）` : `(${html})`);
+  const sp = () => (wideParen() ? '' : ' ');
   const pctOf = (n) => t('MOD_VOY_PERCENT', { n: `${n}` });
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   /** A name of three words or more never leaves its last word alone on a line. */
@@ -236,7 +242,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     if (action !== 'load' || loadPreview === undefined) return;
     const btn = document.querySelector(`#${CONTAINER_ID} [data-voyage-action="load"]`);
     const n = typed('load');
-    if (btn !== null) btn.textContent = n > 0 ? `${t(loadVerb)} (${loadPreview(n)})` : t(loadVerb);
+    if (btn !== null) btn.textContent = n > 0 ? paren(t(loadVerb), loadPreview(n)) : t(loadVerb);
     if (btn !== null) btn.disabled = n <= 0;
     const split = document.querySelector(`#${CONTAINER_ID} .voyage-load-split`);
     if (split !== null) split.textContent = n > 0 ? loadSplit?.(n) ?? '' : '';
@@ -255,10 +261,15 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
   };
 
   const qty = (n) => numberWithCommas(n);
-  /** A cost: icon, amount and what you have, both short (2.5M (You have 12.3M)); red with the words when short (never colour alone). */
+  /** "(you have …)" in a full-width bracket (Chinese, Japanese), which brings its own space: no word space or margin. */
+  const wideBracket = () => t('MOD_VOY_PAGE_HAVE', { count: '' }).startsWith('（');
+  /** No space after full-width punctuation (Chinese, Japanese): "船体：" runs straight on. */
+  const gap = (s) => (/[。！？：、）」]$/.test(s) ? '' : ' ');
+  /** A cost: icon, amount and what you have, both short (2.5M (you have 12.3M); the brackets are in the string, full-width in Chinese and Japanese); red with the words when short (never colour alone). */
   const costIcon = (media, need, have, title, itemId) =>
     `<span class="voyage-cost ${have >= need ? '' : 'text-danger'}" title="${esc(title)}"${itemId ? ` data-tip-item="${esc(itemId)}"` : ` data-tip-media="${esc(media)}"`}><img class="mr-1" src="${media}" alt="${esc(title)}">${shortNumber(need)}${itemId ? ` ${esc(title)}` : ''}` + // the item named, not tooltip-only (.309, scan C-10)
-    ` <span class="${have >= need ? 'text-muted' : ''} ml-1">(${t('MOD_VOY_PAGE_HAVE', { count: shortNumber(have) })})</span></span>`;
+    // A full-width bracket brings its own space (Chinese, Japanese).
+    `${wideBracket() ? '' : ' '}<span class="${have >= need ? 'text-muted' : ''}${wideBracket() ? '' : ' ml-1'}">${t('MOD_VOY_PAGE_HAVE', { count: shortNumber(have) })}</span></span>`;
   /** A grey section band inside a block. */
   const section = (html) => `<div class="voyage-section">${html}</div>`;
   /**
@@ -351,7 +362,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     };
     const row = (f, extra, button, along = false, skillIcon = '', note = '') => `<div class="voyage-crew-row">`
       + (f.portrait ? `<img class="voyage-crew-face" src="${esc(f.portrait)}" alt="">` : '')
-      + `<div class="voyage-crew-who"><div>${nameWithBracket(f.name, `<small class="text-muted">(${esc(rankName(f.tier))}${skillIcon}${extra})</small>`, Boolean(extra))}</div>${hpBlock(f, along)}${note}</div>`
+      + `<div class="voyage-crew-who"><div>${nameWithBracket(f.name, `<small class="text-muted">${br(`${esc(rankName(f.tier))}${skillIcon}${extra}`)}</small>`, Boolean(extra))}</div>${hpBlock(f, along)}${note}</div>`
       + `${button}</div>`;
     // Berths: each vessel you own, the one you are in marked.
     const inV = c.inVessel();
@@ -614,7 +625,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     if (info.careen != null) {
       const left = state.clock?.duration?.(info.left) ?? '';
       return section(`<div class="d-flex align-items-center"><img class="voyage-hull-icon mr-2" src="${ctx.getResourceUrl('assets/hull_condition.webp')}" alt="">` +
-        `<div class="flex-grow-1"><div><b>${label}</b> ${pctOf(c)} <span class="text-info">${esc(t('MOD_VOY_PAGE_HULL_CAREENING', { cond: `${info.careen.to}`, left }))}</span></div>` +
+        `<div class="flex-grow-1"><div><b>${label}</b>${gap(label)}${pctOf(c)} <span class="text-info">${esc(t('MOD_VOY_PAGE_HULL_CAREENING', { cond: `${info.careen.to}`, left }))}</span></div>` +
         `<div class="progress voyage-hull-bar"><div class="progress-bar bg-info" style="width:${c}%"></div></div></div></div>` +
         // Not muted: it says the ship can't sail and what Stop loses, and what matters is never muted.
         `<div class="mt-2">${esc(t('MOD_VOY_PAGE_HULL_CAREEN_NOTE'))}</div>` +
@@ -625,7 +636,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       ? `<div class="voyage-hold-main"><button type="button" class="btn btn-success" data-voyage-action="repair" data-kind="${kind}">${t('MOD_VOY_PAGE_HULL_REPAIR_TIME', { cond: `${info.plan.to}`, time: state.clock?.duration?.(info.ms) ?? '' })}</button></div>`
       : (c < 100 ? `<div class="text-warning mt-2">${esc(info.blocker)}</div>` : '');
     return section(`<div class="d-flex align-items-center"><img class="voyage-hull-icon mr-2" src="${ctx.getResourceUrl('assets/hull_condition.webp')}" alt="">` +
-      `<div class="flex-grow-1"><div><b>${label}</b> <span class="${c <= 0 ? 'text-danger' : c < storesModel.WORN ? 'text-warning' : ''}">${pctOf(c)}</span></div>` +
+      `<div class="flex-grow-1"><div><b>${label}</b>${gap(label)}<span class="${c <= 0 ? 'text-danger' : c < storesModel.WORN ? 'text-warning' : ''}">${pctOf(c)}</span></div>` +
       `<div class="progress voyage-hull-bar"><div class="progress-bar ${cls}" style="width:${c}%"></div></div></div></div>` +
       worn + (c < 100 ? `<div class="d-flex flex-wrap align-items-center mt-2">${costs.join('')}</div>` : '') + action);
   };
@@ -819,10 +830,10 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
   const rankName = (tier) => state.rankName?.(tier) ?? tier;
   /** A Folk's name and its bracket: the name's last word moves with the bracket, so the bracket is never alone on a line. */
   const nameWithBracket = (name, bracket, several = false) => {
-    if (several) return `<span class="font-w600">${esc(name)}</span> <span class="voyage-keep">${bracket}</span>`;
+    if (several) return `<span class="font-w600">${esc(name)}</span>${sp()}<span class="voyage-keep">${bracket}</span>`;
     const words = String(name).trim().split(/\s+/);
     const last = words.pop();
-    return `${words.length > 0 ? `<span class="font-w600">${esc(words.join(' '))}</span> ` : ''}<span class="voyage-keep"><span class="font-w600">${esc(last)}</span> ${bracket}</span>`;
+    return `${words.length > 0 ? `<span class="font-w600">${esc(words.join(' '))}</span> ` : ''}<span class="voyage-keep"><span class="font-w600">${esc(last)}</span>${sp()}${bracket}</span>`;
   };
   const helpSections = (topic) => {
     const R = shipModel.REPAIR;
@@ -1160,8 +1171,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     // What you carry against what fits: 600 / 620 HP, 15 / 15.5 fuel. Amber when low, red when empty.
     // Red when empty, amber when low or over the limit (.308, A-10), and the word beside the colour (B-20/B-47).
     const level = (kind) => (have[kind] <= 0 ? 'text-danger' : have[kind] < storesModel.LOW[kind] || have[kind] > cap[kind] ? 'text-warning' : '');
-    const word = (kind) => (have[kind] <= 0 ? ` <small>(${esc(t('MOD_VOY_PAGE_STORES_EMPTY_WORD'))})</small>` : have[kind] < storesModel.LOW[kind] ? ` <small>(${esc(t('MOD_VOY_PAGE_STORES_LOW_WORD'))})</small>`
-      : have[kind] > cap[kind] ? ` <small>(${esc(t('MOD_VOY_PAGE_STORES_OVER_WORD'))})</small>` : '');
+    const word = (kind) => (have[kind] <= 0 ? `${sp()}<small>${br(esc(t('MOD_VOY_PAGE_STORES_EMPTY_WORD')))}</small>` : have[kind] < storesModel.LOW[kind] ? `${sp()}<small>${br(esc(t('MOD_VOY_PAGE_STORES_LOW_WORD')))}</small>`
+      : have[kind] > cap[kind] ? `${sp()}<small>${br(esc(t('MOD_VOY_PAGE_STORES_OVER_WORD')))}</small>` : '');
     const of = (n) => `<small class="text-muted">/ ${n}</small>`;
     // Food and fuel each never split; the fuel drops under the food where both don't fit (build .360, the user, an
     // iPhone SE: it ran past the band).
@@ -1187,7 +1198,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     // Curing Salt (4.4b) loads at any loading place, in its own strip under the wells (the user, 4 Nov 2026: "Salt in
     // fuel slots? Where are the kegs, then?"), beside the Dry Casks.
     const items = api.loadable({ all: true }).filter((x) => x.kind === 'cure' || rates[x.kind] > 0);
-    const unit = (x) => `${x.item.name}, ${x.kind === 'food' ? t('MOD_VOY_PAGE_STORES_UNIT_FOOD', { hp: numberWithCommas(x.unit) }) : x.kind === 'cure' ? t('MOD_VOY_PAGE_STORES_UNIT_CURE', { h: decimal(x.unit, 2) }) : t('MOD_VOY_PAGE_STORES_UNIT_FUEL', { fuel: decimal(x.unit, 2) })}`;
+    const unit = (x) => `${x.item.name}${getLangString('MOD_VOY_GATE_LIST_SEP')}${x.kind === 'food' ? t('MOD_VOY_PAGE_STORES_UNIT_FOOD', { hp: numberWithCommas(x.unit) }) : x.kind === 'cure' ? t('MOD_VOY_PAGE_STORES_UNIT_CURE', { h: decimal(x.unit, 2) }) : t('MOD_VOY_PAGE_STORES_UNIT_FUEL', { fuel: decimal(x.unit, 2) })}`;
     // The first pick is the best food not marked Never load (food priority).
     if (items.length > 0 && !items.some((x) => x.item.id === picked)) picked = (items.find((x) => x.never !== true) ?? items[0]).item.id;
     // Two wells, food | fuel, four chip rows tall, scrolling past that (build .149, the user; DESIGN "The Stores
@@ -1262,7 +1273,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       action: 'load', itemId: sel.item.id, max: most, value,
       presets: [10, 100].filter((n) => n < most).map((n) => ({ n, label: numberWithCommas(n) }))
         .concat([{ n: most, label: t(most < sel.qty ? 'MOD_VOY_PAGE_STORES_LOAD_FILL' : 'MOD_VOY_PAGE_STORES_LOAD_ALL') }]),
-      main: `${t(loadVerb)} (${loadPreview(value)})`,
+      main: paren(t(loadVerb), loadPreview(value)),
     });
     if (sup !== undefined) load += `<div class="voyage-load-split small text-muted mt-1">${esc(loadSplit(value))}</div>`;
     return html + section(load);
@@ -1278,8 +1289,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     out['plan-block'] = plan === undefined ? '' : [plan.name, plan.distance === undefined ? '' : t(plan.distance === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${plan.distance}` })].filter((x) => x !== '').join(' · ');
     const st = state.stores;
     const have = st?.enabled?.() === true ? st.stores() : undefined;
-    const word = (kind) => (have[kind] <= 0 ? ` (${t('MOD_VOY_PAGE_STORES_EMPTY_WORD')})` : have[kind] < storesModel.LOW[kind] ? ` (${t('MOD_VOY_PAGE_STORES_LOW_WORD')})` : '');
-    out['stores-block'] = have === undefined ? '' : `${t('MOD_VOY_UNIT_FOOD', { n: st.hp(have.food) })}${word('food')} · ${t('MOD_VOY_UNIT_FUEL', { n: st.fuelText(have.fuel) })}${word('fuel')}`;
+    const word = (kind) => (have[kind] <= 0 ? t('MOD_VOY_PAGE_STORES_EMPTY_WORD') : have[kind] < storesModel.LOW[kind] ? t('MOD_VOY_PAGE_STORES_LOW_WORD') : '');
+    out['stores-block'] = have === undefined ? '' : `${paren(t('MOD_VOY_UNIT_FOOD', { n: st.hp(have.food) }), word('food'))} · ${paren(t('MOD_VOY_UNIT_FUEL', { n: st.fuelText(have.fuel) }), word('fuel'))}`;
     const sh = state.ship;
     const v = sh?.boat?.();
     if (v == null) out['ship-block'] = '';

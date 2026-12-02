@@ -1082,7 +1082,11 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const reached = ms.filter((m) => sk.level >= m.level).length;
     const next = ms.find((m) => sk.level < m.level)?.level;
     const rows = ms.map((m) => {
-      const [title, ...rest] = String(m.name).split(': ');
+      // "Compass: How close" in bold up to the colon; Chinese and Japanese use the full-width one (コンパス：遠近と方角).
+      const name = String(m.name);
+      const cut = /: |：/.exec(name);
+      const title = cut === null ? name : name.slice(0, cut.index);
+      const rest = cut === null ? [] : [name.slice(cut.index + cut[0].length)];
       const done = sk.level >= m.level;
       const mark = done ? `<span class="vj-trail-tick">${fa('fa-check')}</span>` : m.level === next ? `<span class="vj-trail-tag">${esc(t('MOD_VOY_JOURNAL_LEVELS_NEXT'))}</span>` : '';
       return `<li class="vj-trail-row${done ? ' vj-trail-done' : ''}${m.level === next ? ' vj-trail-next' : ''}"><span class="vj-tier vj-pilot-seal">${m.level}</span>`

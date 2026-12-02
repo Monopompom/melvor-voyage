@@ -10,8 +10,8 @@ const BRING_SKILLS = ['melvorD:Mining', 'melvorD:Woodcutting', 'melvorD:Fishing'
 const NO_TASKS = ['FakePort'];
 const PIN = '<svg aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M24 44s14-13 14-24a14 14 0 0 0-28 0c0 11 14 24 14 24z"></path><circle cx="24" cy="20" r="5"></circle></svg>';
 
-/** Chinese breaks between any two characters: a place name stays whole on its line. */
-const tieCjk = (x) => String(x).replace(/[\u4e00-\u9fff](?=[\u4e00-\u9fff])/g, '$&\u2060');
+/** Chinese and Japanese break between any two characters: a place name stays whole on its line. */
+const tieCjk = (x) => String(x).replace(/[\u3040-\u30ff\u4e00-\u9fff](?=[\u3040-\u30ff\u4e00-\u9fff])/g, '$&\u2060');
 
 export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded, hexes, shortNumber, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));

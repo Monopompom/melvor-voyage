@@ -49,6 +49,6 @@ test('the short form keeps the letter and the space the game uses in each langua
 });
 
 test('a count with a word for its unit is wide, a letter is not', () => {
-  for (const text of ['23,4\u00a0Mio.', '127\u00a0Tsd.', '23.4百万', '127百万']) assert.equal(wideCount(text), true, text);
+  for (const text of ['23,4\u00a0Mio.', '127\u00a0Tsd.', '23.4百万', '127百万', '127万ゴールド']) assert.equal(wideCount(text), true, text);
   for (const text of ['23.4M', '9,999', '100K', '273千', '58']) assert.equal(wideCount(text), false, text);
 });

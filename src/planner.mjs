@@ -22,6 +22,8 @@ const PLAN_MEMO_MS = 1000;
 const ROUTE_MEMO_MS = 30000;
 
 export function install(ctx, { state, model, planModel: P, storesModel: S, supplyModel, terrainMod, helpLayout, shortNumber, log }) {
+  /** No space after full-width punctuation (Chinese, Japanese): "拠点：" runs straight on. */
+  const gap = (s) => (/[。！？：、）」]$/.test(s) ? '' : ' ');
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const pctOf = (n) => t('MOD_VOY_PERCENT', { n: `${n}` });
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -518,9 +520,11 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   // ---- the block ---------------------------------------------------------------------------------------------------
   const refresh = () => { const s = skill(); if (s !== undefined) s.renderQueue.page = true; };
   const section = (html) => `<div class="voyage-section">${html}</div>`;
+  /** "(you have …)" in a full-width bracket (Chinese, Japanese), which brings its own space: no word space or margin. */
+  const wideBracket = () => t('MOD_VOY_PAGE_HAVE', { count: '' }).startsWith('（');
   const costIcon = (media, need, have, title, itemId) =>
     `<span class="voyage-cost ${have >= need ? '' : 'text-danger'}" title="${esc(title)}"${itemId ? ` data-tip-item="${esc(itemId)}"` : ` data-tip-media="${esc(media)}"`}><img class="mr-1" src="${media}" alt="${esc(title)}">${shortNumber(need)}` +
-    ` <span class="${have >= need ? 'text-muted' : ''} ml-1">(${t('MOD_VOY_PAGE_HAVE', { count: shortNumber(have) })})</span></span>`;
+    `${wideBracket() ? '' : ' '}<span class="${have >= need ? 'text-muted' : ''}${wideBracket() ? '' : ' ml-1'}">${t('MOD_VOY_PAGE_HAVE', { count: shortNumber(have) })}</span></span>`;
   const amounts = (food, fuel) => state.stores?.amounts?.(food, fuel) ?? '';
   const stopName = (hex, place) => {
     const poi = hex.pointOfInterest;
@@ -830,7 +834,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   /** The empty block's home row: the home and Plan home, or how to set one. */
   const homeSection = () => {
     const h = home();
-    const label = `<span class="voyage-plan-home-label">${esc(t('MOD_VOY_PLAN_HOME_LABEL'))}</span> `;
+    const label = `<span class="voyage-plan-home-label">${esc(t('MOD_VOY_PLAN_HOME_LABEL'))}</span>${gap(t('MOD_VOY_PLAN_HOME_LABEL'))}`;
     if (h === undefined) return section(`<div>${label}<span class="text-muted">${esc(t('MOD_VOY_PLAN_HOME_NONE'))}</span></div>`);
     const icon = h.media ? `<img class="voyage-plan-icon mr-2" src="${esc(h.media)}" alt="">` : '';
     const where = `<div class="d-flex align-items-center">${icon}<div>${label}<b>${esc(nb(h.name))}</b> <span class="text-muted">· ${esc(h.here ? t('MOD_VOY_PLAN_HOME_HERE') : t('MOD_VOY_PLAN_HOME_AWAY', { hexes: awayText(h.distance) }))}</span></div></div>`;

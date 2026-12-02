@@ -228,7 +228,7 @@ test('the haul names the Folks its rows show, so the Folks here row can leave th
   state.rankName = (n) => `rank${n}`;
   state.folkDoing = () => 'Mining';
   fake.folks[0].tier = 2;
-  assert.match(out.panelHtml(), /title="Ada \(MOD_VOY_PANEL_FOLK_WHAT [^"]*rank2[^"]*Mining/);
+  assert.match(out.panelHtml(), /title="MOD_VOY_PAREN [^"]*Ada[^"]*MOD_VOY_PANEL_FOLK_WHAT [^"]*rank2[^"]*Mining/);
   fake.rooms.a = { ...fake.rooms.a, access: 'bank' };
   assert.deepEqual(out.listed(), [], 'one working from the bank is not in the rows');
 });

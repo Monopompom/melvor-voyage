@@ -19,8 +19,8 @@ const DUSTS = ['melvorF:Stardust', 'melvorF:Golden_Stardust'];
 /** Goods that go in sacks: crops and herbs (Farming), runes, ash and stardust. Everything else: crates. */
 const SOFT_SKILLS = ['melvorD:Farming'];
 
-/** Chinese breaks between any two characters: a place name stays whole on its line. */
-const tieCjk = (x) => String(x).replace(/[\u4e00-\u9fff](?=[\u4e00-\u9fff])/g, '$&\u2060');
+/** Chinese and Japanese break between any two characters: a place name stays whole on its line. */
+const tieCjk = (x) => String(x).replace(/[\u3040-\u30ff\u4e00-\u9fff](?=[\u3040-\u30ff\u4e00-\u9fff])/g, '$&\u2060');
 
 export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumber, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
@@ -445,7 +445,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   const art = (c, item, cls = 'voyage-cargo-art') => `<span class="${cls}"><img class="voyage-cargo-box" src="${ctx.getResourceUrl(CONTAINER_ART[c])}" alt="">` +
     (item !== undefined ? `<img class="voyage-cargo-goods" src="${item.media}" alt="">` : '') + '</span>';
   /** "Ash × 100, in 2 sacks". */
-  const whatLine = (q, item) => `<b>${esc(item?.name ?? q.item)}</b> <span class="text-muted">× ${qty(q.n * M.PER_CONTAINER)}, ${esc(t('MOD_VOY_CARGO_IN', { n: `${q.n}`, what: containerWord(q.c, q.n) }))}</span>`;
+  const whatLine = (q, item) => `<b>${esc(item?.name ?? q.item)}</b> <span class="text-muted">× ${qty(q.n * M.PER_CONTAINER)}${esc(getLangString('MOD_VOY_GATE_LIST_SEP'))}${esc(t('MOD_VOY_CARGO_IN', { n: `${q.n}`, what: containerWord(q.c, q.n) }))}</span>`;
   /** A request's pay, or what a run still pays (its sacks or crates not yet delivered). */
   /** A small icon before a name or a value in a line of text (icon, then name). */
   const icon = (src) => (src ? `<img class="voyage-skill-name-icon" src="${src}" alt="">` : '');
@@ -532,7 +532,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     const free = kinds.reduce((n, k) => n + freeOf(k), 0);
     const slots = kinds.reduce((n, k) => n + slotsOf(k), 0);
     const holdText = kinds.length === 0 ? `<span class="text-warning">${esc(noHoldWhy(poi))}</span>`
-      : `<span><b>${esc(t('MOD_VOY_CARGO_HOLD_LABEL', { hull: kinds.map((k) => state.hold.hullName(k)).join(' + ') }))}</b> ${esc(t('MOD_VOY_CARGO_FREE', { free: `${free}`, slots: `${slots}` }))}</span>`;
+      : `<span><b>${esc(t('MOD_VOY_CARGO_HOLD_LABEL', { hull: kinds.map((k) => state.hold.hullName(k)).join(' + ') }))}</b>${/：$/.test(t('MOD_VOY_CARGO_HOLD_LABEL', { hull: '' })) ? '' : ' '}${esc(t('MOD_VOY_CARGO_FREE', { free: `${free}`, slots: `${slots}` }))}</span>`;
     const empties = `<span>${esc(t('MOD_VOY_CARGO_EMPTIES'))} <img class="voyage-cargo-mini" src="${ctx.getResourceUrl(CONTAINER_ART.sack)}" alt="${esc(t('MOD_VOY_CARGO_EMPTY_SACKS'))}" title="${esc(t('MOD_VOY_CARGO_EMPTY_SACKS'))}"><b>${shortNumber(bankQty(containerItem('sack')))}</b>` +
       ` <img class="voyage-cargo-mini" src="${ctx.getResourceUrl(CONTAINER_ART.crate)}" alt="${esc(t('MOD_VOY_CARGO_EMPTY_CRATES'))}" title="${esc(t('MOD_VOY_CARGO_EMPTY_CRATES'))}"><b>${shortNumber(bankQty(containerItem('crate')))}</b></span>`;
     const open = posts(poi);

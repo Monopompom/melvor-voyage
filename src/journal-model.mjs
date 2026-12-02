@@ -271,10 +271,10 @@ export function byDistance(list, from) {
 }
 
 /** Lower case, accents and punctuation folded away, ß as ss, so "raw shark" finds "Raw Shark" and "Shark". */
-export const fold = (s) => String(s ?? '').toLowerCase().replace(/ß/g, 'ss').replace(/œ/g, 'oe').replace(/æ/g, 'ae').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const fold = (s) => String(s ?? '').toLowerCase().replace(/ß/g, 'ss').replace(/œ/g, 'oe').replace(/æ/g, 'ae').normalize('NFD').replace(/[̀-ͯ]/g, '').normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-/** A test for one folded query word: it starts a word, or sits anywhere in one when it is Chinese (no spaces to start at). */
-export const wordTest = (w) => (/\p{Script=Han}/u.test(w) ? (x) => x.includes(w) : (x) => x.startsWith(w));
+/** A test for one folded query word: it starts a word, or sits anywhere in one when it is Chinese or Japanese (no spaces to start at). */
+export const wordTest = (w) => (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(w) ? (x) => x.includes(w) : (x) => x.startsWith(w));
 
 /**
  * Search (item names as well as action names). `entries` are [{ id, names: [...], skill? }]: an

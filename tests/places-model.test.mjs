@@ -14,6 +14,7 @@ test('the search matches the start of each word, without case or accents', () =>
 
 test('the search reads German and Chinese names', () => {
   assert.equal(fold('Große Brücke'), 'grosse brucke');
+  assert.equal(fold('ガラクタ・ポート'), 'ガラクタ ポート', 'kana keep their voicing marks');
   assert.equal(matches('Große Brücke', 'gross bru'), true);
   assert.equal(matches('Große Brücke', 'rücke'), false, 'a German word is still matched from its start');
   assert.equal(matches('霜流港', '流港'), true, 'Chinese has no spaces: anywhere in the name');

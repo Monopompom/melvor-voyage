@@ -38,9 +38,9 @@ export function shortNumber(value) {
 
 /**
  * True when a short number is too wide for a count on a 64px tile at full size: a whole word for the unit, as in
- * "23,4 Mio." or "127百万". A Han character counts as two.
+ * "23,4 Mio." or "127百万". A Han or kana character counts as two.
  */
-export const wideCount = (text) => [...String(text)].reduce((w, c) => w + (/\p{Script=Han}/u.test(c) ? 2 : 1), 0) > 6;
+export const wideCount = (text) => [...String(text)].reduce((w, c) => w + (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(c) ? 2 : 1), 0) > 6;
 
 /**
  * A fraction with at most `digits` decimals and no trailing zeros, in the player's decimal mark: "0.5", "1.25", "2"

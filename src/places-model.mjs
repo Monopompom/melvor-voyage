@@ -5,10 +5,10 @@
 export const GROUPS = ['home', 'camps', 'ports', 'recent'];
 
 /** Lower case, accents dropped, ß as ss, anything but a letter or digit a space: "Frost-Drift Port" and "frost drift" meet. */
-export const fold = (s) => String(s ?? '').toLowerCase().replace(/ß/g, 'ss').replace(/œ/g, 'oe').replace(/æ/g, 'ae').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const fold = (s) => String(s ?? '').toLowerCase().replace(/ß/g, 'ss').replace(/œ/g, 'oe').replace(/æ/g, 'ae').normalize('NFD').replace(/[̀-ͯ]/g, '').normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-/** A test for one folded query word: it starts a word, or sits anywhere in one when it is Chinese (no spaces to start at). */
-export const wordTest = (w) => (/\p{Script=Han}/u.test(w) ? (x) => x.includes(w) : (x) => x.startsWith(w));
+/** A test for one folded query word: it starts a word, or sits anywhere in one when it is Chinese or Japanese (no spaces to start at). */
+export const wordTest = (w) => (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(w) ? (x) => x.includes(w) : (x) => x.startsWith(w));
 
 /** True when every word of `query` starts a word of `name` ("fro dri" finds Frost Drift Port). An empty query finds all. */
 export function matches(name, query) {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultSave, loadSave, serializeSave, emptyJournal, cleanJournal, JOURNAL_GUIDES, JOURNAL_LIMITS, FREE_CHART_LEVELS, GOLBIN_GIFT } from '../src/voyage-model.mjs';
-import { boldLeads, addFound, addMiss, addPlace, placesOf, learn, byDistance, search, searchIndex, searchIn, parseHex, splitLinks, linkTargetExists, folksLines, chart, chartChance, freeChartsLeft, markUnread, markRead, unreadCount, CHART_ITEMS, JOURNAL_GUIDE_SECTIONS, JOURNAL_CHAPTERS, JOURNAL_WRITTEN } from '../src/journal-model.mjs';
+import { fold, boldLeads, addFound, addMiss, addPlace, placesOf, learn, byDistance, search, searchIndex, searchIn, parseHex, splitLinks, linkTargetExists, folksLines, chart, chartChance, freeChartsLeft, markUnread, markRead, unreadCount, CHART_ITEMS, JOURNAL_GUIDE_SECTIONS, JOURNAL_CHAPTERS, JOURNAL_WRITTEN } from '../src/journal-model.mjs';
 
 test('v6 saves get an empty journal', () => {
   const v6 = { v: 6, landHexes: 3, waterHexes: 0, backfilled: true, ship: null, shipChecked: true, stores: { food: 10, fuel: 1 }, kitGiven: true, hold: [], unlockNotice: [] };
@@ -91,6 +91,15 @@ test('search reads German and Chinese names', () => {
   assert.deepEqual(search(entries, '鲨鱼'), ['zh'], 'anywhere in a Chinese name');
   assert.deepEqual(search(entries, '钓鱼 鲨'), ['zh']);
   assert.deepEqual(search(entries, '矿'), []);
+});
+
+test('search reads Japanese names: kana anywhere in a word, and ガ stays one letter', () => {
+  const entries = [{ id: 'junk', names: ['ガラクタ'] }, { id: 'shark', names: ['生のサメ'], skill: '釣り' }];
+  assert.equal(fold('ガラクタ'), 'ガラクタ');
+  assert.deepEqual(search(entries, 'ラク'), ['junk']);
+  assert.deepEqual(search(entries, 'サメ'), ['shark']);
+  assert.deepEqual(search(entries, '釣り 生'), ['shark']);
+  assert.deepEqual(search(entries, 'カ'), [], 'カ is not ガ');
 });
 
 test('search takes the skill name too, alone or with a name', () => {

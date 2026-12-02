@@ -18,6 +18,8 @@ const BUY_WHY_KEYS = { place: 'MOD_VOY_DECK_SHOP_WHY_PLACE', gp: 'MOD_VOY_DECK_S
 const SUIT_ICON = { steel: 'fa-khanda', powder: 'fa-bomb', coin: 'fa-coins', wits: 'fa-chess-knight' };
 
 export function install(ctx, { state, F, log }) {
+  /** No space after full-width punctuation (Chinese, Japanese): "拠点：" runs straight on. */
+  const gap = (s) => (/[。！？：、）」]$/.test(s) ? '' : ' ');
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const fa = (icon, cls = '') => `<i class="fa ${icon}${cls ? ` ${cls}` : ''}" aria-hidden="true"></i>`;
@@ -66,7 +68,7 @@ export function install(ctx, { state, F, log }) {
       + `<span class="voyage-deck-build">${button('build', `${fa('fa-layer-group mr-1')}${esc(t('MOD_VOY_DECK_BUILD'))}`, { cls: 'btn-primary', disabled: locked })}</span></div>`
       + (locked ? `<div class="text-warning mt-2">${fa('fa-lock mr-1')}${esc(t('MOD_VOY_DECK_LOCKED'))}</div>` : '')
       + shortLine(e)
-      + `<small class="d-block text-muted mt-2">${esc(t('MOD_VOY_DECK_RANGE', { min: `${E.DECK_MIN}`, max: `${E.DECK_MAX}` }))} ${esc(shipLine)}</small>`);
+      + `<small class="d-block text-muted mt-2">${esc(t('MOD_VOY_DECK_RANGE', { min: `${E.DECK_MIN}`, max: `${E.DECK_MAX}` }))}${gap(t('MOD_VOY_DECK_RANGE', { min: `${E.DECK_MIN}`, max: `${E.DECK_MAX}` }))}${esc(shipLine)}</small>`);
   };
 
   const presetsPart = (e, locked) => {

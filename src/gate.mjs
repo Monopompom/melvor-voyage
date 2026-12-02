@@ -89,10 +89,11 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   const ruleNoun = (skillId) => getLangString(rules.ruleNounKey(skillId));
   /** The skill's name as the rules show it (Magic is "Alt. Magic"), else the game's own name. */
   const skillLabel = (skillId, fallback) => { const k = rules.ruleLabelKey(skillId); return k === undefined ? fallback : getLangString(k); };
-  const join = (list) => {
+  /** `more`: a count follows with its own "or", so these are listed with commas only ("City, Capital, Market or 3 more"). */
+  const join = (list, more = false) => {
     const sep = getLangString('MOD_VOY_GATE_LIST_OR');
     const comma = getLangString('MOD_VOY_GATE_LIST_SEP'); // "City, Capital or Port", not "or ... or" (build .386)
-    const seq = (xs) => (xs.length <= 2 ? xs.join(sep) : `${xs.slice(0, -1).join(comma)}${sep}${xs[xs.length - 1]}`);
+    const seq = (xs) => (more ? xs.join(comma) : xs.length <= 2 ? xs.join(sep) : `${xs.slice(0, -1).join(comma)}${sep}${xs[xs.length - 1]}`);
     // One name once: Mining's Snowlands-with-mountain combo adds a "mountain" feature labelled like the Mountain
     // class, so the lock popup read "... or Rock or Mountain" after "Mountain or Highlands" (16 Oct 2026).
     const parts = list.filter((p, i) => list.findIndex((o) => o.text === p.text) === i);
@@ -117,7 +118,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     if (parts.length === 0) return coloured(ruleNoun(skillId));
     if (parts.length <= 3) return join(parts);
     // Still a { text, html } pair: a plain string here printed a raw "${need}" in the lock popup (Folks scan A-39, .311).
-    const first = join(parts.slice(0, 3));
+    const first = join(parts.slice(0, 3), true);
     const more = templateLangString('MOD_VOY_GATE_NEEDS_MORE', { n: `${parts.length - 3}` });
     return { text: `${first.text}${more}`, html: `${first.html}${esc(more)}` };
   };

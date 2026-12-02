@@ -318,7 +318,7 @@ export function install(ctx, { state, H, rules, terrainMod, shortNumber, decimal
   };
   /** A haul row's tooltip: the Folk's name, rank and work, as the Folks here row had them ("Ada (Journeyman, Fishing)"). */
   const aboutFolk = (f) => {
-    try { return `${f.name} (${t('MOD_VOY_PANEL_FOLK_WHAT', { tier: state.rankName(f.tier), what: state.folkDoing(f) })})`; } catch { return f.name; }
+    try { return t('MOD_VOY_PAREN', { name: f.name, detail: t('MOD_VOY_PANEL_FOLK_WHAT', { tier: state.rankName(f.tier), what: state.folkDoing(f) }) }); } catch { return f.name; }
   };
   /** Up to this many Folks get their rows in the panel; more, and one row says how many and opens them all. */
   const PANEL_ROWS = 3;

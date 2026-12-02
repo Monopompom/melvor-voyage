@@ -8,6 +8,8 @@ const CARTOGRAPHY_PAGE = 'melvorAoD:Cartography';
 const SWAL_CLASS = { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' };
 
 export function install(ctx, { state, rules, terrainMod, storesModel, model, helpLayout, shortNumber, log }) {
+  /** No space after full-width punctuation (Chinese, Japanese): "拠点：" runs straight on. */
+  const gap = (s) => (/[。！？：、）」]$/.test(s) ? '' : ' ');
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // Display text comes from languages/<code>.json; the English labels in terrain.mjs/rules.mjs are for tests and logs.
   const pctOf = (n) => templateLangString('MOD_VOY_PERCENT', { n: `${n}` });
@@ -304,14 +306,14 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     const hexes = h.distance === undefined ? '?' : templateLangString(h.distance === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${h.distance}` });
     // Plan home sits beside its line, as Show and Pay off do (build .587, the user).
     const name = String(h.name).replace(/\((-?\d+), (-?\d+)\)/g, '($1,\u00a0$2)');
-    return `<div class="voyage-here-ship"><span><span class="voyage-here-label">${esc(getLangString('MOD_VOY_PANEL_HOME_LABEL'))}</span> ${esc(templateLangString('MOD_VOY_PANEL_PLAN_AWAY', { name, hexes }))}</span>` +
+    return `<div class="voyage-here-ship"><span><span class="voyage-here-label">${esc(getLangString('MOD_VOY_PANEL_HOME_LABEL'))}</span>${gap(getLangString('MOD_VOY_PANEL_HOME_LABEL'))}${esc(templateLangString('MOD_VOY_PANEL_PLAN_AWAY', { name, hexes }))}</span>` +
       `<button type="button" class="btn btn-sm btn-outline-info voyage-row-btn voyage-home-plan">${esc(getLangString('MOD_VOY_PLAN_HOME_BUTTON'))}</button></div>`;
   };
   /** On a place: it is home, or Make home (save v29). Nothing off a place or below the planner's level. */
   const homeLine = () => {
     const can = state.planner?.homeHere?.();
     if (can !== true && can !== 'home') return '';
-    const label = `<span class="voyage-here-label">${esc(getLangString('MOD_VOY_PANEL_HOME_LABEL'))}</span> `;
+    const label = `<span class="voyage-here-label">${esc(getLangString('MOD_VOY_PANEL_HOME_LABEL'))}</span>${gap(getLangString('MOD_VOY_PANEL_HOME_LABEL'))}`;
     if (can === 'home') return `<div class="voyage-here-ship"><span>${label}${esc(getLangString('MOD_VOY_PANEL_HOME_HERE'))}</span></div>`;
     return `<div class="voyage-here-ship"><span>${label}${esc(getLangString('MOD_VOY_PANEL_HOME_CAN'))}</span>` +
       `<button type="button" class="btn btn-sm btn-info voyage-row-btn voyage-home-set">${esc(getLangString('MOD_VOY_PANEL_HOME_SET'))}</button></div>`;
@@ -392,10 +394,13 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
    */
   const INLINE_FOLKS = 2;
   const folkList = (label, folks, about, button = '') => {
-    const named = (f) => `${f.name} (${about(f)})`;
+    const named = (f) => templateLangString('MOD_VOY_PAREN', { name: f.name, detail: about(f) });
+    // Brackets and the list mark as the language writes them: "（…）" and "、" with no space in Chinese and Japanese.
+    const wide = templateLangString('MOD_VOY_PAREN', { name: '', detail: '' }).startsWith('（');
+    const comma = getLangString('MOD_VOY_GATE_LIST_SEP').trim();
     const body = folks.length <= INLINE_FOLKS
       // The comma inside the name's unbreakable span, so a wrap never starts a line with it (the user, 29 Oct 2026).
-      ? folks.map((f, i) => `<span class="voyage-keep">${esc(f.name)} <small class="text-muted">(${esc(about(f))})</small>${i < folks.length - 1 ? ',' : ''}</span>`).join(' ')
+      ? folks.map((f, i) => `<span class="voyage-keep">${esc(f.name)}${wide ? '' : ' '}<small class="text-muted">${wide ? '（' : '('}${esc(about(f))}${wide ? '）' : ')'}</small>${i < folks.length - 1 ? comma : ''}</span>`).join(wide ? '' : ' ')
       : `<span class="voyage-folks-count" title="${esc(folks.map(named).join('\n'))}">${esc(templateLangString('MOD_VOY_PANEL_FOLKS_COUNT', { count: `${folks.length}` }))}</span>`;
     // With its Crew button it is a row like Stores and Show: the button goes full width when the panel stacks its row
     // buttons (the user, 29 Oct 2026), and until then the names wrap beside it.
@@ -473,7 +478,8 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
       const name = sh.hullName?.(v) ?? getLangString('MOD_VOY_SHIP_BOAT');
       // Hull condition (3d), only once it is worn: amber below 50%, red when worn through.
       const c = sh.cond?.(kind) ?? 100;
-      const hull = c >= 100 ? '' : ` <span class="voyage-keep ${c <= 0 ? 'text-danger' : c < 50 ? 'text-warning' : 'text-muted'}">(${esc(templateLangString('MOD_VOY_PANEL_HULL', { cond: `${c}` }))})</span>`;
+      const wide = templateLangString('MOD_VOY_PAREN', { name: '', detail: '' }).startsWith('（');
+      const hull = c >= 100 ? '' : `${wide ? '' : ' '}<span class="voyage-keep ${c <= 0 ? 'text-danger' : c < 50 ? 'text-warning' : 'text-muted'}">${wide ? '（' : '('}${esc(templateLangString('MOD_VOY_PANEL_HULL', { cond: `${c}` }))}${wide ? '）' : ')'}</span>`;
       if (sh.inVessel() === kind) return `<div class="voyage-here-ship text-info"><span><i class="fa fa-ship mr-1"></i>${esc(templateLangString('MOD_VOY_PANEL_ABOARD', { hull: name }))}${hull}</span></div>`;
       return `<div class="voyage-here-ship voyage-ship-moored"><span><i class="fa fa-anchor mr-1"></i>${esc(templateLangString('MOD_VOY_PANEL_MOORED', { hull: name, where: sh.whereIs(v, true) }))}${hull}</span>` +
         `<button type="button" class="btn btn-sm btn-outline-info voyage-row-btn voyage-find-ship" data-kind="${kind}">${esc(getLangString('MOD_VOY_PANEL_SHOW_SHIP'))}</button></div>`;
@@ -754,7 +760,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     const crew = state.active() && state.folksGuarded === true ? (state.crew?.list?.() ?? []) : [];
     if (crew.length > 0) {
       const hungry = have !== undefined && have.food <= 0;
-      const names = crew.map((f) => `${f.name} (${state.rankName?.(f.tier) ?? f.tier})`).join('\n');
+      const names = crew.map((f) => templateLangString('MOD_VOY_PAREN', { name: f.name, detail: state.rankName?.(f.tier) ?? f.tier })).join('\n');
       out.push(chip(`<i class="fa fa-users mr-1" aria-hidden="true"></i>${crew.length}`,
         `${getLangString('MOD_VOY_PANEL_CREW_LABEL')}\n${names}${hungry ? `\n${getLangString('MOD_VOY_MINI_CREW_HUNGRY')}` : ''}`,
         hungry ? 'text-danger' : 'text-info', 'voyage-chip-link voyage-crew-link'));
@@ -1371,7 +1377,9 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     placeUnderBar();
     if (rows) alignRowButtons(true);
   };
-  const put = (panel, html) => {
+  const put = (panel, raw) => {
+    // A row's label is followed by a space; after a full-width colon (Chinese, Japanese) the value runs straight on.
+    const html = raw.replace(/(：<\/span>) /g, '$1');
     if (panel.voyageHtml === html && panel.childNodes.length > 0) return;
     panel.voyageHtml = html;
     panel.innerHTML = html;
