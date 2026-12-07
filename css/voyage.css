@@ -156,6 +156,7 @@ div.form-inline:has(> .dropdown > [id="voyage:strictness"]) > .dropdown { width:
 /* The Compass in the Travels look (build .157): status chips, stage rows with their level on the right. */
 .voyage-chip-ok { background: var(--voyage-ok-tint); color: var(--voyage-ok); }
 .voyage-chip-warn { background: var(--voyage-warn-tint); color: var(--voyage-warn); }
+.voyage-chip-hot { background: var(--voyage-hot-tint); color: var(--voyage-hot); }
 .voyage-chip-next { background: var(--voyage-tile); color: var(--voyage-label-hover); }
 .voyage-stat-locked .voyage-stat-label { color: var(--voyage-label); }
 .voyage-stat-locked .voyage-stat-fa { color: var(--voyage-label); opacity: .7; }
@@ -361,7 +362,17 @@ div:has(> .voyage-stores-note:not(.d-none)) { flex-wrap: wrap; }
 .voyage-help-body .voyage-help-table { text-align: left; } /* the bands read centred like every popup (.307, .354); the tables keep their columns */
 .voyage-help-table { display: grid; grid-template-columns: minmax(0, 1fr) repeat(var(--voyage-help-cols, 1), auto); column-gap: 12px; }
 .voyage-help-th { color: var(--voyage-label); font-size: .9rem; padding-bottom: 2px; border-bottom: 1px solid var(--voyage-rule); }
-.voyage-help-td { padding: 3px 0; border-bottom: 1px solid var(--voyage-rule); overflow-wrap: anywhere; }
+.voyage-help-td { padding: 3px 0; border-bottom: 1px solid var(--voyage-rule); }
+/* A word never breaks in a popup (Swal's own break-word split long German words mid-word); names that can outrun a line
+   keep their own overflow-wrap (route and preset names). A table of two or more value columns stacks on a phone: the
+   label on its own line, the values under it in their columns (the UI/UX review, 7 Dec 2026). */
+.voyage-ui .swal2-html-container, .voyage-ui .swal2-title { overflow-wrap: normal; word-break: normal; }
+html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-title { word-break: auto-phrase; } /* Japanese keeps its phrase breaks */
+@media (max-width: 575.98px) {
+  .voyage-help-table.voyage-help-wide { grid-template-columns: repeat(var(--voyage-help-cols, 1), minmax(0, 1fr)); }
+  .voyage-help-wide > .voyage-help-first { grid-column: 1 / -1; border-bottom: 0; padding-bottom: 0; }
+  .voyage-help-wide > .voyage-help-th.voyage-help-first { display: none; }
+}
 .voyage-help-td img { vertical-align: -3px; }
 /* The hold's stow block in the bank's selected-item panel, laid out like the game's Sell block. */
 .voyage-hold-stow { text-align: left; width: 100%; } /* in its col-12, a full line under Sell */
@@ -965,6 +976,14 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 .voyage-journal-link:focus-visible { background: #5c3a22; }
 @media (hover: hover) { .voyage-journal-link:hover { background: #5c3a22; } } /* .308: hover only where there is one (C-21) */
 .voyage-stacked .voyage-here-head > .voyage-manage-link:not(:last-child) { flex-basis: calc(100% - 48px); }
+/* Under 768 Manage voyage is the ship alone (its name the tooltip), so the head stays one row (the UI/UX review). */
+@media (max-width: 767.98px) {
+  .voyage-manage-word { display: none; }
+  .voyage-manage-link > .fa { margin-right: 0 !important; }
+  .voyage-here-head { flex-wrap: nowrap; }
+  .voyage-here-head > .voyage-manage-link, .voyage-stacked .voyage-here-head > .voyage-manage-link:not(:last-child), .voyage-stacked .voyage-here-head > .btn { flex: 0 0 auto; flex-basis: auto; width: 40px; min-height: 32px; padding: .15rem; }
+  .voyage-here-head > .voyage-panel-toggle { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
 
 /* Build .116: unread marks, charts to use, the chart picker. */
 .vj-unread { margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: var(--vj-red); color: #fbf3e2; font-size: 15px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
@@ -1214,6 +1233,11 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 /* Build .367: a folded block's title row keeps its number ("3 / 18 slots · 2 runs"); open, the block shows it. */
 .voyage-block-sum { display: none; font-size: .95rem; color: var(--voyage-label); text-align: right; }
 .voyage-folded .voyage-block-sum:not(:empty) { display: inline; }
+/* On a phone a folded block's summary takes its own row under the title, so the title is never squeezed (the UI/UX review). */
+@media (max-width: 575.98px) {
+  .voyage-folded .voyage-block-head { flex-wrap: wrap; row-gap: 0; }
+  .voyage-folded .voyage-block-sum:not(:empty) { order: 10; flex: 1 1 100%; text-align: left; padding-left: 36px; padding-bottom: 4px; }
+}
 /* The grip is a button (its moves from the keyboard), and its menu drops under it. */
 .voyage-block-head { position: relative; }
 .voyage-block-grip { background: none; border: 0; min-width: 32px; min-height: 32px; }
@@ -1291,9 +1315,18 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 .voyage-cargo-sub { margin: 0 0 .75rem; }
 /* The screen's width on a phone; the rows scroll inside, the title and the × stay in reach. */
 .voyage-board-popup { max-width: 96vw; }
-.voyage-board-popup .swal2-html-container { display: flex !important; flex-direction: column; overflow: hidden; } /* one scrollbar: the list's */
+/* Never taller than the screen: a column whose list is the one part that gives way (a 667px phone showed the tabs cut
+   and the list running past the popup's foot, 7 Dec 2026). The × sits in the corner, out of the column. */
+.voyage-board-popup:not([style*="display: none"]) { display: flex !important; flex-direction: column; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
+.voyage-board-popup > * { flex: none; }
+.voyage-board-popup .swal2-close { position: absolute; top: 0; right: 0; }
+.voyage-board-popup .swal2-html-container { display: flex !important; flex-direction: column; flex: 1 1 auto; min-height: 0; max-height: none; overflow: hidden; } /* one scrollbar: the list's */
 .voyage-board-popup .voyage-cargo-sub { flex: none; }
-.voyage-board-popup .voyage-cargo { flex: 1 1 auto; max-height: 62vh; min-height: min(62vh, 26rem, calc(100vh - 19rem)); overflow-y: auto; padding-right: 2px; } /* a steady height, so the tab bar stays put on a switch (.309, B-25) */
+/* The tabs and the Cargo hold bar stand above the list, out of its scrolling (the UI/UX review, 7 Dec 2026). */
+.voyage-board-head { flex: none; display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; font-size: .95rem; }
+.voyage-board-popup .voyage-cargo { flex: 0 1 auto; height: calc(min(58vh, 30rem) - var(--voyage-board-trim, 0px)); min-height: 6rem; overflow-y: auto; padding-right: 2px; } /* a steady height, so the tab bar stays put on a switch (.309, B-25); it shrinks only where the screen is short */
+/* The title keeps clear of the × (on a phone the × covered the end of a long port name). */
+.voyage-board-popup .swal2-title { padding-left: 3rem; padding-right: 3rem; }
 /* The mod's scroll areas get a thin scrollbar in the page's colours, not the browser's white one (the user, build .205):
    light on the dark board, Here panel and every popup's body (the Send dialog's showed white, 20 Oct 2026), ink-brown
    on the journal's paper. */
@@ -1302,6 +1335,10 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 .voyage-cargo { display: flex; flex-direction: column; gap: 8px; font-size: .95rem; }
 .voyage-cargo-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; padding: 8px 12px; border-radius: 4px; background: var(--voyage-band); }
 .voyage-cargo-head { font-weight: 700; margin-top: 6px; }
+/* A rule said once under its list's head (the UI/UX review, 7 Dec 2026): late runs, storms and deadlines. */
+.voyage-cargo-rule { font-size: .9rem; margin-top: -4px; }
+/* An amount over the most that can go (the UI/UX review): the action moves the most, this line says how many. */
+.voyage-amount-cap { font-size: .9rem; margin-top: 4px; }
 .voyage-cargo-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) 9.5rem 8rem; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 6px; background: var(--voyage-well); border: 1px solid transparent; }
 .voyage-cargo-here { border-color: var(--voyage-good); }
 .voyage-cargo-mid { min-width: 0; }
@@ -1347,6 +1384,8 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 /* On a phone the tabs share one row, each as wide as its label needs (equal widths cut "Sea charts" once the Slayer
    tab came, pre-release pass 11 Nov 2026); a screen too narrow for the four wraps them. */
 @media (max-width: 575.98px) { .voyage-board-tabs > .btn { min-width: 0; flex: 1 1 auto; padding-left: .4rem; padding-right: .4rem; white-space: nowrap; } }
+/* Four tabs on a phone sit two by two (they wrapped 3 + 1, Slayer alone; the UI/UX review, 7 Dec 2026). */
+@media (max-width: 575.98px) { .voyage-board-tabs:has(> .btn:nth-child(4)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Notices: your task's place pin and its progress. */
 .voyage-task-pin { display: inline-flex; align-items: center; justify-content: center; color: var(--voyage-pin); }
 .voyage-task-pin > svg { width: 80%; height: 80%; }
@@ -1519,13 +1558,14 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 /* Its height cap goes with the scrolling: on a short window the body ran past the cap, under the buttons, and above
    them by its z-index, so Set off and Cancel could not be clicked (.410). The whole popup scrolls instead. */
 .voyage-ui .swal2-html-container.voyage-swal-menus, .voyage-swal-menus { overflow: visible; max-height: none; position: relative; z-index: 2; }
-/* The Send popup never outgrows the screen: title and buttons stay in the normal flow and the body is its one scroll area.
-   Its menus stand over the body at their button's place, so the body's edge can't cut them. */
-.voyage-walk-send:not([style*="display: none"]) { display: flex !important; flex-direction: column; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
-.voyage-walk-send > * { flex: none; }
-.voyage-ui.voyage-walk-send .swal2-html-container { flex: 1 1 auto; min-height: 7rem; max-height: none; overflow-y: auto; }
-.voyage-walk-send .dropdown-menu.voyage-menu-fixed, #voyage-route .dropdown-menu.voyage-menu-fixed { position: fixed; top: var(--voyage-menu-top); left: var(--voyage-menu-left); right: auto; bottom: auto; width: var(--voyage-menu-width); max-height: var(--voyage-menu-height); margin: 0; transform: none; }
-@media (max-height: 560px) { .voyage-walk-send .swal2-icon { display: none !important; } } /* a phone held sideways keeps its room for the choices */
+/* The Send and Set off popups never outgrow the screen: title and buttons stay in the normal flow and the body is the one
+   scroll area. Their menus stand over the body at their button's place, so the body's edge can't cut them. */
+.voyage-walk-send:not([style*="display: none"]), .voyage-popup-fit:not([style*="display: none"]) { display: flex !important; flex-direction: column; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
+.voyage-walk-send > *, .voyage-popup-fit > * { flex: none; }
+.voyage-ui.voyage-walk-send .swal2-html-container, .voyage-ui.voyage-popup-fit .swal2-html-container { flex: 1 1 auto; min-height: 7rem; max-height: none; overflow-y: auto; }
+.voyage-popup-fit .swal2-image { max-height: 22vh; object-fit: contain; }
+.voyage-walk-send .dropdown-menu.voyage-menu-fixed, .voyage-popup-fit .dropdown-menu.voyage-menu-fixed, #voyage-route .dropdown-menu.voyage-menu-fixed { position: fixed; top: var(--voyage-menu-top); left: var(--voyage-menu-left); right: auto; bottom: auto; width: var(--voyage-menu-width); max-height: var(--voyage-menu-height); margin: 0; transform: none; }
+@media (max-height: 560px) { .voyage-walk-send .swal2-icon, .voyage-popup-fit .swal2-image { display: none !important; } } /* a phone held sideways keeps its room for the choices */
 .voyage-clock-pick-num { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;
   border: 1px solid var(--voyage-ring); color: var(--voyage-gold); font-size: .9rem; font-weight: 700; } /* (.308, C-26) */
 .voyage-clock-pick-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--voyage-ring-bg); }

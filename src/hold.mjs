@@ -262,6 +262,10 @@ export function install(ctx, { state, shipModel, helpLayout, log }) {
       // Redraw after a part stow: the slot count and the amount follow (it kept "0 / 6 slots", 16 Oct 2026). A whole
       // stack stowed leaves the bank, and the game moves the menu on by itself.
       const menu = this;
+      // More than the most that can go: an amber line says the most, and Stow moves that many (one pattern with the
+      // Voyage page's Stock up, Take and Sell; the UI/UX review, 7 Dec 2026).
+      const qtyBox = box.querySelector('.voyage-hold-qty');
+      qtyBox?.addEventListener('input', () => helpLayout.capLine?.(qtyBox, box.querySelector('.voyage-hold-stow-body'), t));
       box.querySelector('.voyage-hold-stow-go')?.addEventListener('click', () => {
         if (stowItem(item, Number(input?.value), kind) <= 0) return;
         const left = game.bank.items.get(item);

@@ -329,11 +329,13 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   };
   /** When a request taken at `now` at port `from` is due (the deadline, 0 with timed travel off). */
   const dueFrom = (req, now, from) => { const hexMs = state.clock?.seaHexMs?.(); return M.dueAt(req, maxSlots(), hexMs, now, hexMs === undefined ? undefined : crossMs(from, req.to)); };
-  /** The run's deadline line: the time left, or late in red; '' with none. */
+  /** The run's deadline as a chip on its row: the time left in amber, or "Late · no XP" in red (the rule itself once
+   * under the list's head and in the chip's tooltip); '' with none. */
+  const dueChip = (key, vars, cls, tip) => `<span class="voyage-travel-chip ${cls}"${tip === undefined ? '' : ` title="${esc(tip)}"`}><i class="fa fa-hourglass-half mr-1" aria-hidden="true"></i>${esc(t(key, vars))}</span>`;
   const dueLine = (run) => {
     if (!(run.due > 0)) return '';
-    if (M.isLate(run, Date.now())) return `<div class="text-danger">${esc(t('MOD_VOY_CARGO_LATE'))}</div>`;
-    return `<div class="text-warning">${esc(t('MOD_VOY_CARGO_DUE_IN', { time: state.clock?.duration?.(run.due - Date.now()) ?? '' }))}</div>`;
+    if (M.isLate(run, Date.now())) return `<div class="voyage-clock-chips">${dueChip('MOD_VOY_CARGO_LATE_CHIP', {}, 'voyage-chip-hot', t('MOD_VOY_CARGO_LATE'))}</div>`;
+    return `<div class="voyage-clock-chips">${dueChip('MOD_VOY_CARGO_DUE_IN', { time: state.clock?.duration?.(run.due - Date.now()) ?? '' }, 'voyage-chip-warn')}</div>`;
   };
   /** Takes a request off this port's board and loads what fits. */
   const take = (reqId) => {
@@ -451,11 +453,16 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   const icon = (src) => (src ? `<img class="voyage-skill-name-icon" src="${src}" alt="">` : '');
   /** A request's pay, or what a run still pays (its sacks or crates not yet delivered): each value after its icon, in
    * green as a reward (the user, 18 Oct 2026: "icons, coloring"). */
+  // A run's pay is what its sacks or crates still to deliver bring, said as "for N left", the same basis as the Errands
+  // block's (the UI/UX review, 7 Dec 2026); a late run has no XP line.
   const payBlock = (q) => {
     const left = q.n - (q.done ?? 0);
+    const run = q.done !== undefined;
+    const basis = run ? (q.n > 1 ? t('MOD_VOY_CARGO_FOR_LEFT', { k: `${left}`, what: containerWord(q.c, left) }) : '')
+      : q.n > 1 ? t('MOD_VOY_CARGO_PER', { what: containerWord(q.c, 1) }) : '';
     return `<div class="voyage-cargo-pay"><div>${icon(game.gp.media)}${t('MOD_VOY_ENC_GP', { gp: `<b class="text-success">${shortNumber(left * q.gp)}</b>` })}</div>` +
-      `<div>${icon(skill()?.media)}<b class="text-success">${shortNumber(left * q.xp)}</b> <span data-no-skill-names>${esc(t('MOD_VOY_CARGO_XP'))}</span></div>` +
-      (q.n > 1 ? `<div class="text-muted">${esc(t('MOD_VOY_CARGO_PER', { what: containerWord(q.c, 1) }))}</div>` : '') + '</div>';
+      (q.xp > 0 ? `<div>${icon(skill()?.media)}<b class="text-success">${shortNumber(left * q.xp)}</b> <span data-no-skill-names>${esc(t('MOD_VOY_CARGO_XP'))}</span></div>` : '') +
+      (basis !== '' ? `<div class="text-muted">${esc(basis)}</div>` : '') + '</div>';
   };
   const button = (cls, label, attrs, why) => (why === undefined
     ? `<button type="button" class="btn ${cls}" ${attrs}>${esc(label)}</button>`
@@ -517,17 +524,17 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     const why = full ? t('MOD_VOY_CARGO_MAX_RUNS', { n: `${M.MAX_RUNS}` }) : info.why;
     const lines = [`<div>${whatLine(req, item)}</div>`, `<div>${t('MOD_VOY_CARGO_TO', { port: `<b>${esc(portName(req.to))}</b>`, hexes: `${req.hexes}` })}</div>`, hullWarning(poi, req.to)];
     const due = dueFrom(req, 0, poi);
-    if (due > 0) lines.push(`<div class="text-warning">${esc(t('MOD_VOY_CARGO_DUE_WITHIN', { time: state.clock?.duration?.(due) ?? '' }))}</div>`);
+    if (due > 0) lines.push(`<div class="voyage-clock-chips">${dueChip('MOD_VOY_CARGO_DUE_CHIP', { time: state.clock?.duration?.(due) ?? '' }, 'voyage-chip-warn')}</div>`);
     if (why === undefined && info.limit !== undefined) lines.push(`<div class="text-info">${esc(partLoad(info, req.c))}</div>`);
     if (why !== undefined) lines.push(`<div class="text-warning">${full ? esc(why) : info.whyHtml}</div>`);
     const label = why === undefined && info.k < req.n ? t('MOD_VOY_CARGO_LOAD_N', { k: `${info.k}` }) : t('MOD_VOY_CARGO_LOAD');
     return row(art(req.c, item), lines.join(''), payBlock(req), button('btn-success', label, `data-cargo="take" data-req="${esc(req.id)}"`, why));
   };
 
-  /** The board's Cargo page for the port `poi`. */
-  const boardHtml = (poi) => {
+  /** The Cargo tab's hold bar: what every Take and Load reads, so it stands with the tabs above the list. */
+  const holdBarHtml = (poi) => {
     const c = data();
-    if (c === undefined) return `<div class="text-warning">${esc(t('MOD_VOY_PAGE_NO_SHIP'))}</div>`;
+    if (c === undefined) return '';
     const kinds = reachable();
     const free = kinds.reduce((n, k) => n + freeOf(k), 0);
     const slots = kinds.reduce((n, k) => n + slotsOf(k), 0);
@@ -535,10 +542,20 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
       : `<span><b>${esc(t('MOD_VOY_CARGO_HOLD_LABEL', { hull: kinds.map((k) => state.hold.hullName(k)).join(' + ') }))}</b>${/：$/.test(t('MOD_VOY_CARGO_HOLD_LABEL', { hull: '' })) ? '' : ' '}${esc(t('MOD_VOY_CARGO_FREE', { free: `${free}`, slots: `${slots}` }))}</span>`;
     const empties = `<span>${esc(t('MOD_VOY_CARGO_EMPTIES'))} <img class="voyage-cargo-mini" src="${ctx.getResourceUrl(CONTAINER_ART.sack)}" alt="${esc(t('MOD_VOY_CARGO_EMPTY_SACKS'))}" title="${esc(t('MOD_VOY_CARGO_EMPTY_SACKS'))}"><b>${shortNumber(bankQty(containerItem('sack')))}</b>` +
       ` <img class="voyage-cargo-mini" src="${ctx.getResourceUrl(CONTAINER_ART.crate)}" alt="${esc(t('MOD_VOY_CARGO_EMPTY_CRATES'))}" title="${esc(t('MOD_VOY_CARGO_EMPTY_CRATES'))}"><b>${shortNumber(bankQty(containerItem('crate')))}</b></span>`;
+    return `<div class="voyage-cargo-bar">${holdText}${empties}${posts(poi) ? `<span class="text-muted">${esc(t('MOD_VOY_CARGO_NEXT', { when: untilNext() }))}</span>` : ''}</div>`;
+  };
+  /** The board's Cargo page for the port `poi` (its hold bar is holdBarHtml, above the list). */
+  const boardHtml = (poi) => {
+    const c = data();
+    if (c === undefined) return `<div class="text-warning">${esc(t('MOD_VOY_PAGE_NO_SHIP'))}</div>`;
     const open = posts(poi);
-    let html = `<div class="voyage-cargo-bar">${holdText}${empties}${open ? `<span class="text-muted">${esc(t('MOD_VOY_CARGO_NEXT', { when: untilNext() }))}</span>` : ''}</div>`;
-    if (c.runs.length > 0) html += `<div class="voyage-cargo-head">${esc(t('MOD_VOY_CARGO_YOUR_RUNS', { n: `${c.runs.length}`, max: `${M.MAX_RUNS}` }))}</div>` + c.runs.map((r) => runRow(r, poi)).join('');
-    html += `<div class="voyage-cargo-head">${esc(t('MOD_VOY_CARGO_WANTED'))}</div>`;
+    let html = '';
+    // Each rule once, under its list's head, only when a row needs it (the UI/UX review, 7 Dec 2026).
+    const rule = (key) => `<div class="voyage-cargo-rule text-muted">${esc(t(key))}</div>`;
+    const anyLate = c.runs.some((r) => r.due > 0 && M.isLate(r, Date.now()));
+    if (c.runs.length > 0) html += `<div class="voyage-cargo-head">${esc(t('MOD_VOY_CARGO_YOUR_RUNS', { n: `${c.runs.length}`, max: `${M.MAX_RUNS}` }))}</div>` + (anyLate ? rule('MOD_VOY_CARGO_LATE_RULE') : '') + c.runs.map((r) => runRow(r, poi)).join('');
+    const timed = open && !M.NO_CARGO.includes(poi) && board(poi).some((q) => dueFrom(q, 0, poi) > 0);
+    html += `<div class="voyage-cargo-head">${esc(t('MOD_VOY_CARGO_WANTED'))}</div>` + (timed ? rule('MOD_VOY_CARGO_STORM_RULE') : '');
     if (M.NO_CARGO.includes(poi)) html += `<div class="voyage-cargo-empty">${esc(t('MOD_VOY_CARGO_FAKE'))}</div>`;
     else if (Object.keys(lanesNow()[poi] ?? {}).length === 0) html += `<div class="voyage-cargo-empty">${esc(t('MOD_VOY_CARGO_NO_LANE'))}</div>`;
     else if (!open) {
@@ -559,38 +576,56 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   // The board's tabs (phase 4): Cargo, Notices (Voyage tasks, src/tasks.mjs), Sea charts (src/charts.mjs). The row
   // shows once a second tab exists; the tab picked stays while the board is open.
   const TABS = [
-    { id: 'cargo', key: 'MOD_VOY_BOARD_TAB_CARGO', html: (poi) => boardHtml(poi) },
+    { id: 'cargo', key: 'MOD_VOY_BOARD_TAB_CARGO', html: (poi) => boardHtml(poi), bar: (poi) => holdBarHtml(poi) },
     { id: 'notices', key: 'MOD_VOY_BOARD_TAB_NOTICES', html: (poi) => state.tasks?.html(poi), on: () => state.tasks !== undefined },
     { id: 'charts', key: 'MOD_VOY_BOARD_TAB_CHARTS', html: (poi) => state.charts?.html(poi), on: () => state.charts !== undefined },
     // Port Slayer contracts (4.35, src/contracts.mjs): while Slayer is unlocked and the combat gate is on.
     { id: 'slayer', key: 'MOD_VOY_BOARD_TAB_SLAYER', html: (poi) => state.contracts?.html(poi), on: () => state.contracts?.shown?.() === true },
   ];
   let tab = 'cargo';
-  const bodyHtml = (poi) => {
+  // The tabs and the Cargo hold bar stand above the list, out of its scrolling, so they never scroll away; the list
+  // is the board's one scroll area (the UI/UX review, 7 Dec 2026).
+  const headHtml = (poi) => {
     const tabs = TABS.filter((x) => x.on === undefined || x.on());
     if (!tabs.some((x) => x.id === tab)) tab = 'cargo';
     const row = tabs.length < 2 ? '' : `<div class="voyage-board-tabs" role="tablist">${tabs.map((x) =>
       `<button type="button" role="tab" aria-selected="${x.id === tab}" class="btn btn-sm ${x.id === tab ? 'btn-info' : 'btn-outline-info'}" data-board-tab="${x.id}">${esc(t(x.key))}</button>`).join('')}</div>`;
-    let inner;
-    try { inner = tabs.find((x) => x.id === tab).html(poi) ?? ''; } catch (e) { log(`board tab ${tab} failed`, e); inner = ''; }
-    return row + inner;
+    let bar = '';
+    try { bar = tabs.find((x) => x.id === tab).bar?.(poi) ?? ''; } catch (e) { log(`board bar ${tab} failed`, e); }
+    return row + bar;
   };
-  const redraw = () => {
+  const bodyHtml = (poi) => {
+    const tabs = TABS.filter((x) => x.on === undefined || x.on());
+    if (!tabs.some((x) => x.id === tab)) tab = 'cargo';
+    try { return tabs.find((x) => x.id === tab).html(poi) ?? ''; } catch (e) { log(`board tab ${tab} failed`, e); return ''; }
+  };
+  /** Draws the board again; `top`: a real change of tab, so the list starts at its top (a Take or a Load keeps it). */
+  const redraw = (top = false) => {
     if (openPoi === undefined) return;
     const box = document.querySelector('.voyage-board-popup .voyage-cargo');
+    const head = document.querySelector('.voyage-board-popup .voyage-board-head');
     if (box === null) { openPoi = undefined; return; }
+    if (head !== null) {
+      // The head is taller on Cargo (the hold bar): the list gives up what the head gains, so the popup keeps its size
+      // and the tabs stay put on a switch.
+      if (box.dataset.headBase === undefined) box.dataset.headBase = `${head.offsetHeight}`;
+      head.innerHTML = headHtml(openPoi);
+      box.style.setProperty('--voyage-board-trim', `${head.offsetHeight - Number(box.dataset.headBase)}px`);
+    }
     box.innerHTML = bodyHtml(openPoi);
+    if (top) box.scrollTop = 0;
     try { state.popupDidRender?.(box.closest('.swal2-popup')); } catch {}
-    try { state.tips?.apply(box); } catch {}
+    try { state.tips?.apply(box.closest('.swal2-popup') ?? box); } catch {}
   };
   const onBoardClick = (e) => {
     const el = e.target instanceof Element ? e.target.closest('[data-board-tab], [data-task], [data-chart], [data-contract]') : null;
     if (el !== null && !el.disabled) {
-      if (el.dataset.boardTab !== undefined) { tab = el.dataset.boardTab; dropAsk = undefined; state.tasks?.resetAsk?.(); state.contracts?.resetAsk?.(); }
+      let top = false;
+      if (el.dataset.boardTab !== undefined) { top = el.dataset.boardTab !== tab; tab = el.dataset.boardTab; dropAsk = undefined; state.tasks?.resetAsk?.(); state.contracts?.resetAsk?.(); }
       else if (el.dataset.task !== undefined) state.tasks?.onClick(el, openPoi);
       else if (el.dataset.contract !== undefined) state.contracts?.onClick(el, openPoi);
       else state.charts?.onClick(el, openPoi);
-      redraw();
+      redraw(top);
       return;
     }
     const b = e.target instanceof Element ? e.target.closest('[data-cargo]') : null;
@@ -619,13 +654,14 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
       SwalLocale.fire({
         didRender: state.popupDidRender,
         title: `<span class="voyage-title-name">${esc(portName(port.poi))}</span>`, // one line when it fits (skill-names.mjs)
-        html: `<div class="voyage-cargo-sub text-muted">${esc(t('MOD_VOY_CARGO_BOARD'))}</div><div class="voyage-cargo text-left">${bodyHtml(port.poi)}</div>`,
+        html: `<div class="voyage-cargo-sub text-muted">${esc(t('MOD_VOY_CARGO_BOARD'))}</div><div class="voyage-board-head text-left">${headHtml(port.poi)}</div><div class="voyage-cargo text-left">${bodyHtml(port.poi)}</div>`,
         width: '48em',
         showConfirmButton: false,
         showCloseButton: true,
         customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass(SWAL_CLASS) : SWAL_CLASS,
         didOpen: (popup) => {
           popup.querySelector('.voyage-cargo')?.addEventListener('click', onBoardClick);
+          popup.querySelector('.voyage-board-head')?.addEventListener('click', onBoardClick);
           try { state.tips?.apply(popup); } catch {}
         },
         willClose: () => { openPoi = undefined; },
@@ -656,12 +692,20 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
       const goTo = toLoad ? run.from : run.to;
       let line;
       let act;
+      // Green only when it can be done here: loading, or a crate aboard a hold this quay can reach (the UI/UX review).
+      const canHere = here === goTo && (toLoad || packedIn(run, reachable()) > 0);
       if (here === goTo) {
-        line = `<div class="text-success">${esc(t(toLoad ? 'MOD_VOY_CARGO_HERE_LOAD' : 'MOD_VOY_CARGO_HERE_DELIVER'))}</div>`;
+        line = canHere ? `<div class="text-success">${esc(t(toLoad ? 'MOD_VOY_CARGO_HERE_LOAD' : 'MOD_VOY_CARGO_HERE_DELIVER'))}</div>`
+          : `<div class="text-muted">${esc(t('MOD_VOY_CARGO_BRING_HOLD'))}</div>`;
         act = `<button type="button" class="btn btn-sm btn-outline-info" data-cargo-page="board">${esc(t('MOD_VOY_CARGO_QUAY'))}</button>`;
       } else {
+        // What the run still pays, on the board's basis: every sack or crate not yet delivered, "for N left".
+        const left = run.n - run.done;
+        const late = M.isLate(run, Date.now());
+        const pays = late ? t('MOD_VOY_CARGO_PAYS_LEFT_LATE', { gp: shortNumber(left * M.latePer(run)), k: `${left}`, what: containerWord(run.c, left) })
+          : t('MOD_VOY_CARGO_PAYS_LEFT', { gp: shortNumber(left * run.gp), xp: shortNumber(left * run.xp), k: `${left}`, what: containerWord(run.c, left) });
         line = `<div>${toLoad ? esc(t('MOD_VOY_CARGO_TO_LOAD', { port: portName(run.from) }))
-          : `${t('MOD_VOY_CARGO_HEXES', { hexes: `${run.hexes}` })} · ${t('MOD_VOY_CARGO_PAYS', M.isLate(run, Date.now()) ? { gp: shortNumber(aboard * M.latePer(run)), xp: '0' } : { gp: shortNumber(aboard * run.gp), xp: shortNumber(aboard * run.xp) })}`}</div>`;
+          : `${t('MOD_VOY_CARGO_HEXES', { hexes: `${run.hexes}` })} · ${pays}`}</div>`;
         act = `<button type="button" class="btn btn-sm btn-outline-info" data-cargo-page="plan" data-poi="${esc(goTo)}">${esc(planLabel)}</button>`;
       }
       const prog = progress(run, aboard, toLoad);

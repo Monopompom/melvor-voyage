@@ -75,6 +75,25 @@ export const bindPick = (el, id) => {
   }));
 };
 
+/**
+ * An amount box over the most that can go (the UI/UX review, 7 Dec 2026): one amber line at the end of `host` says the
+ * most ("At most 1,200."), and the action moves that many; gone again once the amount fits. `tf` is the caller's t().
+ */
+export const capLine = (input, host, tf) => {
+  if (input == null || host == null) return;
+  const max = Math.floor(Number(input.max) || 0);
+  const n = Math.floor(Number(input.value) || 0);
+  let line = host.querySelector(':scope > .voyage-amount-cap');
+  if (!(max > 0 && n > max)) { line?.remove(); return; }
+  if (line === null) {
+    line = document.createElement('div');
+    line.className = 'voyage-amount-cap text-warning w-100';
+    line.setAttribute('role', 'status');
+    host.append(line);
+  }
+  const text = tf('MOD_VOY_AMOUNT_AT_MOST', { n: typeof numberWithCommas === 'function' ? numberWithCommas(max) : `${max}` });
+  if (line.textContent !== text) line.textContent = text;
+};
 export const titleName = (s) => `<span class="voyage-title-name">${esc(s)}</span>`;
 /**
  * A band of ways to choose from in a popup (build .386; the user, 21 Oct 2026: the pirates' and the stowaway's popups
@@ -99,12 +118,14 @@ export const marked = (tf, key, vars, marks = {}) => {
 
 const table = ({ cols, rows }) => {
   const n = cols?.length ?? rows[0]?.cells.length ?? 2;
-  const head = cols === undefined ? '' : cols.map((c, i) => `<div class="voyage-help-th${i > 0 ? ' text-right' : ''}">${esc(c)}</div>`).join('');
+  // The first cell of each row is marked, so a phone can stack a table of two or more value columns: the label on its
+  // own line, the values under it (the UI/UX review, 7 Dec 2026).
+  const head = cols === undefined ? '' : cols.map((c, i) => `<div class="voyage-help-th${i > 0 ? ' text-right' : ' voyage-help-first'}">${esc(c)}</div>`).join('');
   const body = rows.map((r) => r.cells.map((c, i) => {
-    if (i === 0) return `<div class="voyage-help-td">${r.icon ? `<img class="skill-icon-xs mr-1" src="${r.icon}" alt="">` : ''}${esc(c)}</div>`;
+    if (i === 0) return `<div class="voyage-help-td voyage-help-first">${r.icon ? `<img class="skill-icon-xs mr-1" src="${r.icon}" alt="">` : ''}${esc(c)}</div>`;
     return `<div class="voyage-help-td text-right font-w600 ${r.cls?.[i - 1] ?? ''}">${esc(c)}</div>`;
   }).join('')).join('');
-  return `<div class="voyage-help-table${cols === undefined ? ' voyage-help-rows' : ''}" style="--voyage-help-cols:${n - 1}">${head}${body}</div>`;
+  return `<div class="voyage-help-table${cols === undefined ? ' voyage-help-rows' : ''}${n > 2 ? ' voyage-help-wide' : ''}" style="--voyage-help-cols:${n - 1}">${head}${body}</div>`;
 };
 
 const item = (it) => {

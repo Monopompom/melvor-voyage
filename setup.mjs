@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-02.758';
+export const BUILD = '2026-12-07.760';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = true;
 
@@ -660,7 +660,7 @@ export async function setup(ctx) {
     // The ship's clock (phase 5a): travel takes time. A failure leaves phase 4's instant travel.
     try {
       const clockModel = await ctx.loadModule('src/clock-model.mjs');
-      const clock = (await ctx.loadModule('src/voyage-clock.mjs')).install(ctx, { state, C: clockModel, model, storesModel, shipModel, rules, terrainMod, helpLayout, shortNumber, log });
+      const clock = (await ctx.loadModule('src/voyage-clock.mjs')).install(ctx, { state, C: clockModel, W: await ctx.loadModule('src/walk-model.mjs'), model, storesModel, shipModel, rules, terrainMod, helpLayout, shortNumber, log });
       const s = voyageSkill();
       if (s !== undefined) s.clock = clock;
       // The route line on the map (build .272): what is left to sail, a light running along it, the walked part dim.

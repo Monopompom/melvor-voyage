@@ -200,6 +200,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         if (action === undefined) return;
         amounts[action] = { item: input.dataset.item, n: Number(input.value) || 0 };
         refreshMain(action);
+        helpLayout.capLine?.(input, input.closest('.voyage-action'), t);
       });
       // A redraw waits while you type (focus in an amount box); it runs when the box loses focus.
       container?.addEventListener('focusout', () => { if (deferred) { deferred = false; setTimeout(render, 0); } });
@@ -320,7 +321,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
               `<small class="d-block text-center text-muted mt-1">${t('MOD_VOY_PAGE_BUILD_HINT')}${api.canFish?.() !== false ? ` ${t('MOD_VOY_PAGE_BUILD_HINT_HAT')}` : ''}</small>`));
     }
     // The hull's wear is in Stores (build .205: what a sail costs); what you can buy is in the Shipwright row.
-    return vesselRow('boat') + (api.big() != null ? `<div class="voyage-big-head"><img class="voyage-hull-icon mr-2" src="${ctx.getResourceUrl(shipModel.HULLS[api.vessel('ship').hull].media)}" alt="">${esc(t('MOD_VOY_PAGE_BIG_HEAD'))}</div>${vesselRow('ship')}` : '') + shipwrightHtml();
+    // One band per vessel, read alike (the UI/UX review, 7 Dec 2026): no "Your big ship" head repeating the brig's picture.
+    return vesselRow('boat') + (api.big() != null ? vesselRow('ship') : '') + shipwrightHtml();
   };
   /**
    * The Crew (phase 6c): the Folks with you and the berths they ride in, and the Folks within a hex who could come
@@ -432,7 +434,11 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         `<button type="button" class="btn btn-sm btn-outline-info" data-voyage-action="courier-route" data-folk="${esc(folk.id)}">${esc(t('MOD_VOY_COURIER_ROUTE_BUTTON'))}</button>`,
         false, '', `<small class="d-block ${warn ? 'text-warning' : 'text-muted'} voyage-walk-line">${esc(line)}</small>`)).join('')}`;
     }
-    return section(html) + section(`<div class="text-muted">${esc(t('MOD_VOY_CREW_HINT'))}</div>`); // its own band (build .386)
+    // No standing hint (the UI/UX review, 7 Dec 2026: the rule sits behind the Crew "?"): one amber line only with Folks
+    // aboard and the stores low or out, the conditional pattern the under-way crew line uses.
+    const have = state.stores?.enabled?.() === true ? state.stores.stores() : undefined;
+    const low = have !== undefined && crew.length > 0 && (have.food < storesModel.LOW.food || have.fuel < storesModel.LOW.fuel);
+    return section(html + (low ? `<div class="text-warning voyage-crew-low"><i class="fa fa-exclamation-triangle mr-1" aria-hidden="true"></i>${esc(t('MOD_VOY_CREW_LOW'))}</div>` : ''));
   };
   /** The Shipwright row folds open (closed by default), per browser. */
   const SHIPWRIGHT_KEY = 'voyage-shipwright-open';
@@ -496,7 +502,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     if (api.big() != null) return '';
     const info = api.buyInfo?.();
     if (info === undefined) return '';
-    const { hull, spec, blocker } = info;
+    const { hull, spec, blocker, why } = info;
     const costs = [costIcon(game.gp.media, spec.gp, game.gp.amount, game.gp.name)];
     for (const { id, quantity } of spec.items) {
       const item = game.items.getObjectByID(id);
@@ -505,8 +511,9 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     return section(`<div class="d-flex align-items-center"><img class="voyage-hull-icon mr-2" src="${ctx.getResourceUrl(hull.media)}" alt="">` +
         `<div><div class="voyage-big-head my-0">${esc(t('MOD_VOY_PAGE_BRIG_COST'))}</div><small class="text-muted">${esc(t(shipModel.hullBlurbKey(hull.id)))}</small></div></div>` +
       `<div class="d-flex flex-wrap align-items-center mt-2">${costs.join('')}</div>` +
+      // A cost short says nothing more: the cost in red, with what you have in brackets, says it (the user, 7 Dec 2026).
       (blocker !== undefined
-        ? `<div class="text-warning mt-2">${esc(blocker)}</div>`
+        ? (why === 'cost' ? '' : `<div class="text-warning mt-2">${esc(blocker)}</div>`)
         : `<div class="voyage-hold-main"><button type="button" class="btn btn-success" data-voyage-action="buy">${esc(t('MOD_VOY_PAGE_BRIG_BUTTON'))}</button></div>` +
           `<small class="d-block text-center text-muted mt-1">${esc(t('MOD_VOY_PAGE_BRIG_HINT'))}</small>`));
   };
@@ -518,7 +525,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
   const upgradeHtml = (kind = 'boat') => {
     const info = state.ship?.upgradeInfo?.(kind);
     if (info === undefined) return '';
-    const { hull, upgrade, blocker } = info;
+    const { hull, upgrade, blocker, why } = info;
     const word = t(shipModel.tierNameKey(hull.tier));
     const costs = [costIcon(game.gp.media, upgrade.gp, game.gp.amount, game.gp.name)];
     for (const { id, quantity } of upgrade.items) {
@@ -530,7 +537,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         `<div><div class="voyage-big-head my-0">${esc(t('MOD_VOY_PAGE_UPGRADE_COST', { hull: word }))}</div><small class="text-muted">${esc(t(shipModel.hullBlurbKey(hull.id)))}</small></div></div>` +
       `<div class="d-flex flex-wrap align-items-center mt-2">${costs.join('')}</div>` +
       (blocker !== undefined
-        ? `<div class="text-warning mt-2">${esc(blocker)}</div>`
+        ? (why === 'cost' ? '' : `<div class="text-warning mt-2">${esc(blocker)}</div>`)
         : `<div class="voyage-hold-main"><button type="button" class="btn btn-success" data-voyage-action="upgrade" data-kind="${kind}">${esc(t('MOD_VOY_PAGE_UPGRADE_BUTTON', { hull: word }))}</button></div>` +
           `<small class="d-block text-center text-muted mt-1">${esc(t('MOD_VOY_PAGE_UPGRADE_HINT', { old }))}</small>`));
   };
@@ -1185,13 +1192,15 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     html += hullHtml('boat', big) + (big ? hullHtml('ship', true) : '');
     const rates = api.loadingHere();
     if (rates === undefined) return `${html}${section(`<div class="text-warning">${t('MOD_VOY_PAGE_STORES_NO_LOADING')}</div>`)}`;
-    let load = `<div>${t('MOD_VOY_PAGE_STORES_LOADING', { place: esc(t(PLACE_KEY[rates.place])), food: pct(rates.food), fuel: pct(rates.fuel) })}</div>`;
+    // One line for the head (the UI/UX review, 7 Dec 2026: two lines, three on a phone, to say nothing unusual).
+    let load = `<div>${t('MOD_VOY_PAGE_STORES_LOADING_SHORT', { place: esc(t(PLACE_KEY[rates.place])), food: pct(rates.food), fuel: pct(rates.fuel) })}</div>`;
     // Local supply (4.4a): what the places in reach have left today, and when they are full again. As a duration on
     // the game clock, never a clock time: a refill can run past midnight, and spent from a time bank the game clock
     // runs ahead of the real one.
     const sup = api.supplyHere?.();
     const at = (ms) => { try { return state.clock.duration(Math.max(60000, ms)); } catch { return ''; } };
-    if (sup !== undefined) {
+    // Only when something is short: a full supply is the usual case and says nothing (the UI/UX review).
+    if (sup !== undefined && (sup.short?.food === true || sup.short?.fuel === true)) {
       const left = t('MOD_VOY_PAGE_STORES_SUPPLY', { food: t('MOD_VOY_UNIT_FOOD', { n: api.hp(sup.food) }), fuel: t('MOD_VOY_UNIT_FUEL', { n: api.fuelText(storesModel.roundFuel(sup.fuel)) }) });
       load += `<div class="voyage-supply-line small">${esc(left)}${sup.full > 0 ? ` ${esc(t('MOD_VOY_PAGE_STORES_SUPPLY_FULL_IN', { time: at(sup.full) }))}` : ''}</div>`;
     }
@@ -1314,7 +1323,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const chips = [];
     const shut = part('status-more')?.classList.contains('d-none') === true;
     const folded = (id) => state.pageLayout?.folded?.(id) === true;
-    const chip = (to, cls, html) => chips.push(`<button type="button" class="voyage-travel-chip voyage-status-chip ${cls}" data-voyage-open="${to}">${html}</button>`);
+    const chip = (to, cls, html, tip) => chips.push(`<button type="button" class="voyage-travel-chip voyage-status-chip ${cls}" data-voyage-open="${to}"${tip === undefined ? '' : ` title="${esc(tip)}"`}>${html}</button>`);
     const warn = (to, text) => chip(to, 'voyage-chip-warn', `<i class="fa fa-exclamation-triangle mr-1" aria-hidden="true"></i>${esc(text)}`);
     if (shut) {
       const s = state.weather?.season?.();
@@ -1329,13 +1338,17 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const st = state.stores;
     const have = st?.enabled?.() === true ? st.stores() : undefined;
     if (have !== undefined && folded('stores-block')) {
-      if (have.food < storesModel.LOW.food) warn('stores-block', t(have.food <= 0 ? 'MOD_VOY_PAGE_WARN_FOOD_EMPTY' : 'MOD_VOY_PAGE_WARN_FOOD_LOW'));
-      if (have.fuel < storesModel.LOW.fuel) warn('stores-block', t(have.fuel <= 0 ? 'MOD_VOY_PAGE_WARN_FUEL_EMPTY' : 'MOD_VOY_PAGE_WARN_FUEL_LOW'));
+      // One chip for the folded Stores (the UI/UX review, 7 Dec 2026): the first warning, the rest in its tooltip.
+      const words = [];
+      if (have.food < storesModel.LOW.food) words.push(t(have.food <= 0 ? 'MOD_VOY_PAGE_WARN_FOOD_EMPTY' : 'MOD_VOY_PAGE_WARN_FOOD_LOW'));
+      if (have.fuel < storesModel.LOW.fuel) words.push(t(have.fuel <= 0 ? 'MOD_VOY_PAGE_WARN_FUEL_EMPTY' : 'MOD_VOY_PAGE_WARN_FUEL_LOW'));
       for (const kind of ['boat', 'ship']) {
         if (state.ship?.vessel?.(kind) == null) continue;
         const c = state.ship.cond(kind);
-        if (c < storesModel.WORN) warn('stores-block', t('MOD_VOY_PAGE_WARN_HULL', { hull: t(shipModel.hullNameKey(state.ship.vessel(kind).hull)), cond: `${c}` }));
+        if (c < storesModel.WORN) words.push(t('MOD_VOY_PAGE_WARN_HULL', { hull: t(shipModel.hullNameKey(state.ship.vessel(kind).hull)), cond: `${c}` }));
       }
+      if (words.length === 1) warn('stores-block', words[0]);
+      else if (words.length > 1) chip('stores-block', 'voyage-chip-warn', `<i class="fa fa-exclamation-triangle mr-1" aria-hidden="true"></i>${esc(words[0])}<span class="ml-1">+${words.length - 1}</span>`, words.join('\n'));
     }
     if (shut && state.compass?.owned?.() !== true && state.compass?.everOwned?.() === true) warn('status', t('MOD_VOY_PAGE_WARN_COMPASS'));
     return chips.join('');

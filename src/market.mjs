@@ -291,8 +291,6 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
   /** Low, usual, high: amber below the usual price, plain at it, green above (a percent and the price it gives). */
   const tone = (p) => (p > 100 ? 'text-success' : p < 100 ? 'text-warning' : '');
   const pctHtml = (p) => `<span class="${tone(p)} font-w600">${pctOf(p)}</span>`;
-  /** A price after the GP icon, bold (build .263, the user: "GP icon and color", the price here low/mid/high). */
-  const gpHtml = (n, cls = '') => `<span class="text-nowrap"><img class="voyage-skill-name-icon" src="${esc(game.gp.media)}" alt=""><b class="${cls}">${numberWithCommas(n)}</b></span>`;
   /** The market the selected item's Sell block was drawn for ('' for none); a move to another redraws it. */
   let shownAt;
   ctx.patch(BankSelectedItemMenuElement, 'setItem').after(function (_r, bankItem) {
@@ -319,22 +317,21 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
       if (m !== undefined) {
         const p = percent(m, item);
         const press = pressable(item) ? pressNow(m, kindOf(item)) : 1;
-        const s = salePct(m, item, 1);
-        const pNow = s.hap === undefined ? p * press : s.pct;
-        const exact = pNow === p ? MM.eachPrice(item.sellsFor.quantity, p) : Math.round(item.sellsFor.quantity * pNow) / 100;
-        // Cents only where they matter: from 1000 GP up the price each is whole ("50000665.51" at 100M, 28 Nov 2026).
-        const each = exact >= 1000 ? Math.round(exact) : exact;
-        if (c !== undefined) parts.push(`<div>${t(p === 100 ? 'MOD_VOY_MARKET_HERE_USUAL' : p > 100 ? 'MOD_VOY_MARKET_HERE_DEAR' : 'MOD_VOY_MARKET_HERE_CHEAP', { pct: pctHtml(p), market: `<b>${esc(name(m.id))}</b>`, goods: esc(forGoods) })}</div>`);
+        // A shortage here says the market once: its own line leads, then what the goods fetch past it; the usual
+        // line would read 100% beside the shortage's 250% for one sale (the UI/UX review, 7 Dec 2026).
+        let short = false;
+        try { short = state.happenings?.shortageAt?.(m.id, item.id) !== undefined; } catch {}
+        if (c !== undefined && !short) parts.push(`<div>${t(p === 100 ? 'MOD_VOY_MARKET_HERE_USUAL' : p > 100 ? 'MOD_VOY_MARKET_HERE_DEAR' : 'MOD_VOY_MARKET_HERE_CHEAP', { pct: pctHtml(p), market: `<b>${esc(name(m.id))}</b>`, goods: esc(forGoods) })}</div>`);
         // A shortage or a festival here (round 6).
         try { for (const l of state.happenings?.sellLines?.(m, item) ?? []) parts.push(`<div>${l}</div>`); } catch (e) { log('happening sell lines failed', e); }
+        if (short) parts.push(`<div class="voyage-market-after">${t('MOD_VOY_MARKET_PAST_SHORTAGE', { pct: pctHtml(Math.round(p * press)) })}</div>`);
         // Pressed (round 6): what it takes off, for which goods, and when the full price is back.
         if (press < 1) {
           const time = duration(backIn(m, kindOf(item)));
           parts.push(`<div>${t(time === undefined ? 'MOD_VOY_MARKET_GLUT_NOW' : 'MOD_VOY_MARKET_GLUT', { pct: glutHtml(press), market: `<b>${esc(name(m.id))}</b>`, goods: esc(forGoods), time: `<span class="voyage-time">${esc(time ?? '')}</span>` })}</div>`);
         }
-        // The price here coloured as its percent; the usual price plain, the one it is weighed against.
-        const toneNow = tone(Math.round(pNow));
-        if (p !== 100 || press < 1 || s.hap !== undefined) parts.push(`<div>${esc(t('MOD_VOY_MARKET_EACH', { gp: '\u0000', was: '\u0001' })).replace('\u0000', gpHtml(each, toneNow)).replace('\u0001', gpHtml(item.sellsFor.quantity))}</div>`);
+        // No "GP each" line: the game's own Sell total below is what a sale pays, the bank's sale bonuses counted (a
+        // price each here left them out and read 125 beside the game's 187; the UI/UX review, 7 Dec 2026).
       }
       // At the wandering trader the bank says why the price is half (.308, scan B-65).
       try { if (m === undefined && state.trader?.present?.() === true) parts.push(`<div>${esc(t('MOD_VOY_MARKET_TRADER'))}</div>`); } catch {}

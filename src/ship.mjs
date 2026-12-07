@@ -371,15 +371,16 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     const p = player();
     const word = hullWord(HULLS[s.hull]);
     let blocker;
+    let why;
     if (!state.active()) blocker = t(game.tutorial?.complete === false ? 'MOD_VOY_PAGE_TUTORIAL' : 'MOD_VOY_SHIP_BLOCK_RULES_OFF');
     else {
-      const why = shipModel.upgradeBlocker(s, u, { level: skill()?.level ?? 1, atPort: atPort(), playerRec: p === undefined ? undefined : recOf(p), owned: costsOf(u).checkIfOwned() });
+      why = shipModel.upgradeBlocker(s, u, { level: skill()?.level ?? 1, atPort: atPort(), playerRec: p === undefined ? undefined : recOf(p), owned: costsOf(u).checkIfOwned() });
       if (why === 'level') blocker = t('MOD_VOY_UPGRADE_BLOCK_LEVEL', { level: `${u.level}` });
       else if (why === 'port') blocker = t('MOD_VOY_UPGRADE_BLOCK_PORT', { hull: word });
       else if (why === 'quay') blocker = t('MOD_VOY_UPGRADE_BLOCK_QUAY', { hull: word });
       else if (why === 'cost') blocker = t('MOD_VOY_UPGRADE_BLOCK_COST');
     }
-    return { id, hull: HULLS[id], upgrade: u, blocker, kind };
+    return { id, hull: HULLS[id], upgrade: u, blocker, why, kind };
   };
   const upgrade = (kind = 'boat') => {
     const info = upgradeInfo(kind);
@@ -412,15 +413,16 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     const port = portHex();
     const quay = port === undefined ? undefined : dockOf(port);
     let blocker;
+    let why;
     if (!state.active()) blocker = t(game.tutorial?.complete === false ? 'MOD_VOY_PAGE_TUTORIAL' : 'MOD_VOY_SHIP_BLOCK_RULES_OFF');
     else {
-      const why = shipModel.buyBlocker(spec, { ship: big(), level: skill()?.level ?? 1, atPort: atPort() && port !== undefined, quay, owned: costsOf(spec).checkIfOwned() });
+      why = shipModel.buyBlocker(spec, { ship: big(), level: skill()?.level ?? 1, atPort: atPort() && port !== undefined, quay, owned: costsOf(spec).checkIfOwned() });
       if (why === 'level') blocker = t('MOD_VOY_UPGRADE_BLOCK_LEVEL', { level: `${spec.level}` });
       else if (why === 'port') blocker = t('MOD_VOY_BRIG_BLOCK_PORT');
       else if (why === 'quay') blocker = t('MOD_VOY_BRIG_BLOCK_QUAY');
       else if (why === 'cost') blocker = t('MOD_VOY_UPGRADE_BLOCK_COST');
     }
-    return { id, hull: HULLS[id], spec, quay, blocker };
+    return { id, hull: HULLS[id], spec, quay, blocker, why };
   };
   const buy = () => {
     const info = buyInfo();

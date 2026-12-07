@@ -233,7 +233,9 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     try { if (game.pages.getObjectByID('voyage:Voyage') === undefined) return ''; } catch { return ''; }
     const journal = state.journal === undefined ? ''
       : `<button type="button" class="btn btn-sm voyage-journal-link" aria-label="${esc(getLangString('MOD_VOY_JOURNAL_OPEN'))}" title="${esc(getLangString('MOD_VOY_JOURNAL_TITLE'))}"><img src="${state.journal.iconUrl}" alt=""></button>`;
-    return `<button type="button" class="btn btn-sm btn-outline-info voyage-manage-link"><i class="fa fa-ship mr-1"></i>${esc(getLangString('MOD_VOY_PANEL_MANAGE'))}</button>${journal}`;
+    // Under 768 the ship alone, its name in the tooltip and the aria label, so the head is one row on a phone (the UI/UX review).
+    const manage = getLangString('MOD_VOY_PANEL_MANAGE');
+    return `<button type="button" class="btn btn-sm btn-outline-info voyage-manage-link" title="${esc(manage)}" aria-label="${esc(manage)}"><i class="fa fa-ship mr-1" aria-hidden="true"></i><span class="voyage-manage-word">${esc(manage)}</span></button>${journal}`;
   };
 
   /** The trader's status for this render: 'here', 'stranded' or undefined. */
@@ -315,8 +317,10 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     if (can !== true && can !== 'home') return '';
     const label = `<span class="voyage-here-label">${esc(getLangString('MOD_VOY_PANEL_HOME_LABEL'))}</span>${gap(getLangString('MOD_VOY_PANEL_HOME_LABEL'))}`;
     if (can === 'home') return `<div class="voyage-here-ship"><span>${label}${esc(getLangString('MOD_VOY_PANEL_HOME_HERE'))}</span></div>`;
-    return `<div class="voyage-here-ship"><span>${label}${esc(getLangString('MOD_VOY_PANEL_HOME_CAN'))}</span>` +
-      `<button type="button" class="btn btn-sm btn-info voyage-row-btn voyage-home-set">${esc(getLangString('MOD_VOY_PANEL_HOME_SET'))}</button></div>`;
+    // "Home:" labels the saved home only; the offer says the action, and Make home is green like Pay off and Stock up,
+    // the buttons that act at once (the user, 7 Dec 2026: colour and text only, the row stays where it is).
+    return `<div class="voyage-here-ship"><span>${esc(getLangString('MOD_VOY_PANEL_HOME_OFFER'))}</span>` +
+      `<button type="button" class="btn btn-sm btn-success voyage-row-btn voyage-home-set">${esc(getLangString('MOD_VOY_PANEL_HOME_SET'))}</button></div>`;
   };
   /** Pilotage (4.36): "Pilotage: Vibrant Port waters 34", the next unlock in the tooltip; empty off the areas. */
   const pilotLine = (pos) => {
@@ -342,9 +346,12 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     // "Trade: OK" / "Trade: not here", laid out like the "Combat:" and "Works:" rows (label muted, same size as the value).
     const label = `<span class="voyage-here-label">${esc(getLangString('MOD_VOY_PANEL_TRADE_LABEL'))}</span> `;
     // "OK" opens the bank, where the selling is (build .267).
+    // A row like Harbour and Pay off (the UI/UX review, 7 Dec 2026): the news as text, the bank as the row's button;
+    // the link mid-sentence wrapped across two lines with the news after it.
     if (!gated || !state.tradeLocked?.()) {
-      const hap = on === '' ? '' : ` <span class="text-success">· ${esc(on)}</span>`;
-      return `<div class="voyage-here-place">${label}<button type="button" class="voyage-here-link voyage-bank-link text-success" title="${esc(getLangString('MOD_VOY_PANEL_TRADE_OK_HINT'))}">${esc(getLangString('MOD_VOY_PANEL_TRADE_OK'))}</button>${hap}</div>`;
+      const text = on === '' ? `<span>${esc(getLangString('MOD_VOY_PANEL_TRADE_OPEN'))}</span>` : `<span class="text-success">${esc(on)}</span>`;
+      return `<div class="voyage-here-ship voyage-trade-row"><span>${label}${text}</span>` +
+        `<button type="button" class="btn btn-sm btn-outline-info voyage-row-btn voyage-bank-link" title="${esc(getLangString('MOD_VOY_PANEL_TRADE_OK_HINT'))}">${esc(getLangString('MOD_VOY_PANEL_TRADE_BANK'))}</button></div>`;
     }
     const trader = status === 'here' ? ` <span class="text-warning" title="${esc(getLangString('MOD_VOY_PANEL_TRADER_HERE_HINT'))}">· ${esc(getLangString('MOD_VOY_PANEL_TRADER_HERE'))}</span>` : '';
     // With a trader here the row says so, not "not here" beside "is here" (.308, scan B-36).
@@ -360,6 +367,14 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
    * tooltip only, as the cargo buttons do (aria-disabled, so the tooltip still shows).
    */
   const DEBT_WHY = { trade: 'MOD_VOY_ENC_DEBT_WHY_TRADE', gp: 'MOD_VOY_ENC_DEBT_WHY_GP', band: 'MOD_VOY_ENC_DEBT_WHY_BAND', none: 'MOD_VOY_ENC_DEBT_WHY_NONE' };
+  /** The soonest raid of what you owe: { ms, text } ("Raid in 14m", "Raid due"), or undefined with none. */
+  const soonestRaid = () => {
+    const enc = state.encounters;
+    if (!((enc?.debtTotal?.() ?? 0) > 0)) return undefined;
+    const ms = enc.debts().map((d) => enc.raidIn?.(d.key)).filter((x) => x !== undefined).sort((a, b) => a - b)[0];
+    if (ms === undefined) return undefined;
+    return { ms, text: ms <= 0 ? getLangString('MOD_VOY_ENC_DEBT_RAID_DUE') : templateLangString('MOD_VOY_ENC_DEBT_RAID_IN', { time: state.clock?.duration?.(ms) ?? '' }) };
+  };
   const debtLine = () => {
     const enc = state.encounters;
     const total = enc?.debtTotal?.() ?? 0;
@@ -621,7 +636,14 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
   // What the place offers: trade, the harbour, combat, the Folks on this hex, the sign and the outposts (6e). A block
   // that folds like the weather's, no band (build .367, the user: "remove grayish BG from block and make it
   // collapsible"); folded, a line of what there is.
+  /** The folded This place's summary, as HTML: a raid first, in red (it costs GP and has a timer), then the rest. */
   const placeSum = (pos) => {
+    const raid = soonestRaid();
+    const rest = placeSumText(pos);
+    return (raid === undefined ? '' : `<span class="text-danger voyage-keep"><i class="fa fa-skull-crossbones mr-1" aria-hidden="true"></i>${esc(raid.text)}</span>${rest === '' ? '' : ' · '}`)
+      + `<span class="text-muted">${esc(rest)}</span>`;
+  };
+  const placeSumText = (pos) => {
     const parts = [];
     if (state.active() && state.settings.trade() && !state.tradeLocked?.()) parts.push(getLangString('MOD_VOY_PANEL_PLACE_SUM_TRADE'));
     if (state.active() && state.settings.combat() && (state.combatHere?.() ?? []).length > 0) parts.push(getLangString('MOD_VOY_PANEL_PLACE_SUM_COMBAT'));
@@ -640,7 +662,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     if (inner === '') return '';
     const toggle = `<button type="button" class="voyage-legend-toggle voyage-place-toggle" aria-expanded="${placeOpen}">` +
       `<i class="fa fa-caret-${placeOpen ? 'down' : 'right'} mr-1"></i>${esc(getLangString('MOD_VOY_PANEL_PLACE_TITLE'))}</button>`;
-    if (!placeOpen) return `<div class="voyage-wx voyage-place"><div class="voyage-wx-head">${toggle}<span class="text-muted">${esc(placeSum(pos))}</span></div></div>`;
+    if (!placeOpen) return `<div class="voyage-wx voyage-place"><div class="voyage-wx-head">${toggle}<span>${placeSum(pos)}</span></div></div>`;
     return `<div class="voyage-wx voyage-place"><div class="voyage-wx-head">${toggle}</div>${inner}</div>`;
   };
   /** The hour for the panel's head (3e): { text, night, hint }, or undefined while provisions don't apply. */
@@ -838,6 +860,10 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     else {
       try { if (state.stores?.enabled() && state.stores.rescue() !== undefined) warn.push(chip(`<i class="fa fa-exclamation-triangle mr-1"></i>${esc(getLangString('MOD_VOY_PANEL_HUNGRY_BUTTON'))}`, getLangString('MOD_VOY_PANEL_HUNGRY_HINT'), 'btn btn-sm btn-warning', 'voyage-rescue-link')); } catch {}
     }
+    // A raid on what you owe (the UI/UX review, 7 Dec 2026): one red chip with its countdown, here with the warnings so
+    // the chip limit never drops it.
+    const raid = soonestRaid();
+    if (raid !== undefined) warn.push(chip(`<i class="fa fa-skull-crossbones mr-1" aria-hidden="true"></i>${esc(raid.ms <= 0 ? raid.text : state.clock?.duration?.(raid.ms) ?? raid.text)}`, raid.text, 'voyage-chip-plain text-danger', 'voyage-chip-tip'));
     // The wandering trader on your hex: he comes with being stranded, so he stands with its warning (seen on .123:
     // as the last chip he fell off a full strip).
     if (status === 'here' && state.settings.trade()) warn.push(chip('<i class="fa fa-store"></i>', getLangString('MOD_VOY_PANEL_TRADER_HERE_HINT'), 'voyage-chip-plain text-warning', 'voyage-chip-tip'));
@@ -902,7 +928,13 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
   const WEATHER_KEY = 'voyage-weather-open';
   let weatherOpen = (() => { try { return localStorage.getItem(WEATHER_KEY) !== '0'; } catch { return true; } })();
   const PLACE_KEY = 'voyage-place-open';
-  let placeOpen = (() => { try { return localStorage.getItem(PLACE_KEY) !== '0'; } catch { return true; } })();
+  // On a phone's first visit This place starts folded (its summary leads with a raid); once opened or folded it stays so.
+  let placeOpen = (() => {
+    try {
+      const v = localStorage.getItem(PLACE_KEY);
+      return v === null ? window.matchMedia?.('(max-width: 575.98px)')?.matches !== true : v !== '0';
+    } catch { return true; }
+  })();
   // The whole panel folds behind "You are here" (open by default); folded it keeps the title, the terrain line and a
   // stranded warning.
   const PANEL_KEY = 'voyage-panel-open';

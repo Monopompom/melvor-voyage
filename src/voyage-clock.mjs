@@ -18,7 +18,7 @@ const STARTABLE = ['melvorD:Woodcutting', 'melvorD:Mining', 'melvorD:Fishing', '
 const ARCHAEOLOGY_ID = 'melvorAoD:Archaeology';
 const CARTOGRAPHY_ID = 'melvorAoD:Cartography';
 
-export function install(ctx, { state, C, model, storesModel: S, shipModel, rules, terrainMod, helpLayout, shortNumber, log }) {
+export function install(ctx, { state, C, W, model, storesModel: S, shipModel, rules, terrainMod, helpLayout, shortNumber, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   /** A band's bold head and the gap after it: none after Chinese full-width punctuation ("：", "。" carry their own room). */
@@ -95,6 +95,7 @@ export function install(ctx, { state, C, model, storesModel: S, shipModel, rules
     } catch { return res('icon.webp'); }
   };
   const { mark, marked } = helpLayout;
+  const capFirst = (s) => (typeof s === 'string' ? s.charAt(0).toUpperCase() + s.slice(1) : s);
   /** The game path (destination first) of walk[from..to], with the ship's modes for each step. */
   const pathOf = (walk, from, to) => {
     const path = [];
@@ -136,6 +137,15 @@ export function install(ctx, { state, C, model, storesModel: S, shipModel, rules
     const key = `${v.walk.length}|${v.walk[0].q},${v.walk[0].r}|${hullOf('boat')}|${hullOf('ship')}|${state.land?.speed?.() ?? 1}|${state.weather?.key?.() ?? ''}|${v.began}|${state.weather?.windKey?.() ?? ''}`;
     if (ticksMemo?.v !== v || ticksMemo.key !== key) ticksMemo = { v, key, ticks: stepTicksOf(v.walk, v.tow, v.began, v.worn) };
     return ticksMemo.ticks;
+  };
+  /** Which steps of a voyage's walk are fast-travel hops (index i: walk[i] to walk[i + 1]), read once per voyage. */
+  let hopMemo;
+  const hopsOf = (v) => {
+    if (hopMemo?.v === v && hopMemo.n === v.walk.length) return hopMemo.hops;
+    let hops = [];
+    try { const path = v.tow === undefined ? pathOf(v.walk, 0, v.walk.length - 1) : undefined; if (path !== undefined) hops = stepsOf(path).map((s) => s.fastTravel === true); } catch (e) { log('hops not read', e); }
+    hopMemo = { v, n: v.walk.length, hops };
+    return hops;
   };
   /** Ticks still to go: the timer in progress, the steps after it and, in the fog, the surveys still to make. */
   const ticksToGo = (v) => {
@@ -429,7 +439,10 @@ export function install(ctx, { state, C, model, storesModel: S, shipModel, rules
     try { plan = state.stores?.planFor?.(path); } catch (e) { log('route plan failed', e); }
     let hungryGp = 0;
     try { hungryGp = S.hungryRouteGp((i) => stepGpOf(path, i), plan?.plan?.hungry ?? []); } catch (e) { log('hungry GP failed', e); }
-    return { hexes: steps.length, land: steps.length - sea, sea, ms, calm, stepMs, gp: gpOf(path), hungryGp, plan, storms, stormMs };
+    // A fast-travel hop is named as the plan names it, never as a sea or land hex (the UI/UX review, 7 Dec 2026).
+    const hops = steps.filter((s) => s.fastTravel).length;
+    const sailed = steps.filter((s) => !s.fastTravel && (s.sea || s.hop > 0)).length;
+    return { hexes: steps.length, land: steps.length - sea, sea, hops, sailed, walked: steps.length - hops - sailed, ms, calm, stepMs, gp: gpOf(path), hungryGp, plan, storms, stormMs };
   };
   /** How long the route takes set off now, wind and storms counted. */
   const routeMs = (path) => C.routeTicks(stepsOf(path), timeOpts(), state.gameNow(), windOf(), stormOf()).reduce((a, b) => a + b, 0) * C.TICK_MS;
@@ -806,7 +819,19 @@ export function install(ctx, { state, C, model, storesModel: S, shipModel, rules
     // The Folks with you (phase 6c): the food and fuel above feed them too.
     const crewN = state.crew?.count?.() ?? 0;
     if (crewN > 0) costRow(leadFa('fa-users'), t('MOD_VOY_CLOCK_COST_CREW_TIP'), esc(t(crewN === 1 ? 'MOD_VOY_CLOCK_COST_CREW_ONE' : 'MOD_VOY_CLOCK_COST_CREW', { count: `${crewN}` })));
-    if (wear > 0 && fog === undefined) costRow(leadImg('hull_condition.webp'), t('MOD_VOY_STORES_PATH_WEAR_TIP'), esc(t('MOD_VOY_CLOCK_COST_WEAR', { pct: `${Math.round(wear)}` })));
+    // Each worn hull as the plan writes it, "21% → 0%" in its tones: Set off is never quieter than the plan.
+    if (wear > 0 && fog === undefined) {
+      const ends = { ...(pl?.cond !== undefined ? { boat: pl.cond } : {}), ...(pl?.conds ?? {}) };
+      const worn = Object.entries(ends).filter(([kind, c]) => (state.ship?.cond?.(kind) ?? c) - c > 0);
+      const two = state.ship?.big?.() != null;
+      for (const [kind, c] of worn) {
+        const now = Math.round(state.ship?.cond?.(kind) ?? c);
+        const after = Math.max(0, Math.round(c));
+        const label = two ? t('MOD_VOY_PLAN_ROW_HULL_OF', { hull: capFirst(state.ship?.hullName?.(state.ship?.vessel?.(kind)) ?? '') }) : t('MOD_VOY_PLAN_ROW_HULL');
+        costRow(leadImg('hull_condition.webp'), t('MOD_VOY_STORES_PATH_WEAR_TIP'),
+          `<span class="voyage-clock-hull">${esc(label)} ${now}%<span class="voyage-plan-arrow" aria-hidden="true">→</span><span class="${after <= 0 ? 'text-danger' : after < 50 ? 'text-warning' : ''}">${after}%</span></span>`);
+      }
+    }
     // The weather on the way, as the Travel Cost box shows it (the user, build .554: "temperature missing on the
     // right"): the fuel and time above already carry it, the row says why they are high.
     if (fog === undefined) {
@@ -865,7 +890,8 @@ export function install(ctx, { state, C, model, storesModel: S, shipModel, rules
     const windHtml = state.weather?.windOn?.() === true && Math.abs(windGain) >= 60000
       ? `<span class="voyage-clock-wind ${windGain > 0 ? 'text-success' : 'text-warning'}"><i class="fa fa-wind mr-1" aria-hidden="true"></i>${esc(t(windGain > 0 ? 'MOD_VOY_WX_WIND_SAVES' : 'MOD_VOY_WX_WIND_ADDS', { time: duration(Math.abs(windGain)) }))}</span>`
       : '';
-    const chip = (kind, n, key) => (n > 0 ? `<span class="voyage-travel-chip voyage-travel-${kind === 'sea' ? 'sail' : 'foot'}"><i class="fa ${kind === 'sea' ? 'fa-ship' : 'fa-shoe-prints'} mr-1" aria-hidden="true"></i>${esc(t(key, { n: `${n}` }))}</span>` : '');
+    const CHIP_FA = { land: 'fa-shoe-prints', sea: 'fa-water', hop: 'fa-ship' };
+    const chip = (kind, n, key) => (n > 0 ? `<span class="voyage-travel-chip voyage-travel-${kind === 'land' ? 'foot' : 'sail'}"><i class="fa ${CHIP_FA[kind]} mr-1" aria-hidden="true"></i>${esc(t(key, { count: `${n}` }))}</span>` : '');
     const head = (icon, key) => `<div class="voyage-clock-tile-label">${icon}${esc(t(key))}</div>`;
     // The fog (5b): the split of the time, the level check and the hexes beside the route.
     let fogTop = '';
@@ -907,11 +933,11 @@ export function install(ctx, { state, C, model, storesModel: S, shipModel, rules
       // Takes on its own row first, then Hexes and Costs side by side (the user, 18 Oct 2026).
       + '<div class="voyage-clock-tiles">'
       + `<div class="voyage-clock-tile voyage-clock-tile-wide voyage-clock-tile-time">${head('<i class="fa fa-hourglass-half voyage-clock-fa" aria-hidden="true"></i>', fog === undefined ? 'MOD_VOY_CLOCK_TAKES' : 'MOD_VOY_FOG_TAKES')}`
-      + `<div class="voyage-clock-time-row"><span class="voyage-clock-time" data-voyage-fog="time">${esc(duration(totalFor(0)))}</span>${windHtml}<span class="voyage-clock-tile-sub" data-voyage-fog="arrive">${arriveHtml(0)}</span></div>${fogSplit}${strip}</div>`
-      + `<div class="voyage-clock-tile">${head('<i class="fa fa-route voyage-clock-fa" aria-hidden="true"></i>', 'MOD_VOY_CLOCK_HEXES')}`
-      + `<div class="voyage-clock-tile-value">${esc(hexes(info.hexes))}</div><div class="voyage-clock-chips">${chip('land', info.land, 'MOD_VOY_CLOCK_N_LAND')}${chip('sea', info.sea, 'MOD_VOY_CLOCK_N_SEA')}${fogChip}</div></div>`
+      + `<div class="voyage-clock-time-row"><span class="voyage-clock-time" data-voyage-fog="time">${esc(duration(totalFor(0)))}</span>${windHtml}<span class="voyage-clock-tile-sub" data-voyage-fog="arrive">${arriveHtml(0)}</span></div>${fogSplit}${strip}`
+      // The route in the plan's own words under the strip (the Hexes tile folded in, the UI/UX review, 7 Dec 2026).
+      + `<div class="voyage-clock-chips">${chip('land', info.walked, 'MOD_VOY_PLAN_LAND')}${chip('sea', info.sailed, 'MOD_VOY_PLAN_SEA')}${chip('hop', info.hops, info.hops === 1 ? 'MOD_VOY_PLAN_HOP' : 'MOD_VOY_PLAN_HOPS')}${fogChip}</div></div>`
       // The coin leads the GP row now, so the tile's label has the coins glyph (build .554).
-      + `<div class="voyage-clock-tile">${head('<i class="fa fa-coins voyage-clock-fa" aria-hidden="true"></i>', 'MOD_VOY_CLOCK_COSTS')}`
+      + `<div class="voyage-clock-tile voyage-clock-tile-wide">${head('<i class="fa fa-coins voyage-clock-fa" aria-hidden="true"></i>', 'MOD_VOY_CLOCK_COSTS')}`
       + `${costRows.length > 0 ? `<div class="voyage-stores-rows voyage-clock-rows text-info">${costRows.join('')}</div>` : ''}${hungryNote}${fogCostNote}</div>`
       + '</div>'
       + tentLeftHtml()
@@ -927,8 +953,43 @@ export function install(ctx, { state, C, model, storesModel: S, shipModel, rules
       // Uncharted ground: a fog-tinted band with the cloud, as the level line above it (the user, build .236: "add some
       // designing"); the rule under it a small muted line with the info icon.
       + (known ? '' : `<div class="voyage-clock-unknown"><i class="fa fa-cloud" aria-hidden="true"></i><span>${esc(t('MOD_VOY_CLOCK_ARRIVAL_UNKNOWN'))}</span></div>`)
-      + `<div class="text-muted voyage-clock-note voyage-clock-note-rule"><i class="fa fa-info-circle" aria-hidden="true"></i><span>${esc(t('MOD_VOY_CLOCK_ARRIVAL_NOTE'))}</span></div></div>`
+      // The rule of the chain only where there is a chain to pick (two or more things that can start there).
+      + (opts.length >= 2 ? `<div class="text-muted voyage-clock-note voyage-clock-note-rule"><i class="fa fa-info-circle" aria-hidden="true"></i><span>${esc(t('MOD_VOY_CLOCK_ARRIVAL_NOTE'))}</span></div>` : '') + '</div>'
       + '</div>';
+    // The body scrolls, so an open arrival menu stands over it at its button's place, follows it while the body
+    // scrolls and closes when the button leaves the body or the window changes size (as the Send popup's).
+    let unbindMenus;
+    const placeMenu = (wrap) => {
+      const toggle = wrap.querySelector('[data-toggle="dropdown"]');
+      const menu = wrap.querySelector('.dropdown-menu');
+      if (toggle === null || menu === null || W?.menuPlace === undefined) return;
+      menu.classList.remove('voyage-menu-fixed');
+      const r = toggle.getBoundingClientRect();
+      const box = W.menuPlace(r, menu.offsetHeight, window.innerHeight);
+      menu.style.setProperty('--voyage-menu-top', `${box.top}px`);
+      menu.style.setProperty('--voyage-menu-left', `${r.left}px`);
+      menu.style.setProperty('--voyage-menu-width', `${r.width}px`);
+      menu.style.setProperty('--voyage-menu-height', `${box.height}px`);
+      menu.classList.add('voyage-menu-fixed');
+    };
+    const fitMenus = () => {
+      const box = Swal.getHtmlContainer?.();
+      if (box == null || box.dataset.voyageBound === '1') return;
+      box.dataset.voyageBound = '1';
+      const closeMenus = () => { for (const x of box.querySelectorAll('.dropdown.show [data-toggle="dropdown"]')) window.jQuery?.(x).dropdown('hide'); };
+      window.jQuery?.(box).on('shown.bs.dropdown', (e) => { try { placeMenu(e.target); } catch (err) { log('set off menu not placed', err); } });
+      box.addEventListener('scroll', () => {
+        const area = box.getBoundingClientRect();
+        for (const wrap of box.querySelectorAll('.dropdown.show')) {
+          const x = wrap.querySelector('[data-toggle="dropdown"]');
+          const r = x?.getBoundingClientRect();
+          if (r !== undefined && r.bottom > area.top && r.top < area.bottom) placeMenu(wrap);
+          else if (x !== null) window.jQuery?.(x).dropdown('hide');
+        }
+      }, { passive: true });
+      window.addEventListener('resize', closeMenus);
+      unbindMenus = () => window.removeEventListener('resize', closeMenus);
+    };
     // The picture on top: what carries you most of the way (the hull at sea, the mount or your feet on land).
     let picture;
     try {
@@ -949,7 +1010,8 @@ export function install(ctx, { state, C, model, storesModel: S, shipModel, rules
       denyButtonText: t('MOD_VOY_STORM_WAIT_BTN'),
       confirmButtonText: t(course === undefined ? 'MOD_VOY_CLOCK_SETOFF' : 'MOD_VOY_CLOCK_CHANGE_BTN'),
       cancelButtonText: t('MOD_VOY_CLOCK_CANCEL'),
-      didRender: state.popupDidRender,
+      didRender: (el) => { try { state.popupDidRender?.(el); } catch {} fitMenus(); },
+      willClose: () => unbindMenus?.(),
       didOpen: (el) => {
         // A pick from a dropdown: the hidden value, the toggle's words, the icon by it and the menu's active row.
         el.querySelectorAll('[data-voyage-dd-for]').forEach((a) => a.addEventListener('click', () => {
@@ -980,7 +1042,9 @@ export function install(ctx, { state, C, model, storesModel: S, shipModel, rules
         }));
       },
       // The popup's body lets the arrival dropdowns' menus out (Swal clips its html container).
-      customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass({ ...SWAL_CLASS, denyButton: 'btn btn-success m-1', htmlContainer: 'voyage-swal-menus' }) : { ...SWAL_CLASS, denyButton: 'btn btn-success m-1', htmlContainer: 'voyage-swal-menus' }, // Wait out the storm commits too (build .386)
+      // Never taller than the screen (shared UI rule, the user, 24 Nov 2026): the Send popup's frame, the body the one
+      // scroll area, title and buttons in the normal flow. Wait out the storm commits too (build .386).
+      customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass({ ...SWAL_CLASS, popup: 'voyage-ui voyage-popup-fit', denyButton: 'btn btn-success m-1' }) : { ...SWAL_CLASS, popup: 'voyage-ui voyage-popup-fit', denyButton: 'btn btn-success m-1' },
       // Wait out the storm keeps the arrival picks too.
       preDeny: () => ({ picks: ['voyage-clock-a1', 'voyage-clock-a2', 'voyage-clock-a3'].map((id) => Number(document.getElementById(id)?.value ?? -1)) }),
       preConfirm: () => ({
@@ -1547,11 +1611,15 @@ export function install(ctx, { state, C, model, storesModel: S, shipModel, rules
       // The walk in runs of land and sea, the run in progress marked.
       let i = 0;
       const seaAt = (k) => { const r = state.recordAt?.(v.walk[k]); return r !== undefined && (r.t === 'water' || r.t === 'shoal'); };
+      // A fast-travel hop is its own leg, named as the plan names it (never "1 hex by land", the UI/UX review).
+      const hops = hopsOf(v);
+      const kindAt = (k) => (hops[k] === true ? 'hop' : seaAt(k + 1) ? 'sea' : 'land');
+      const LEG_KEY = { sea: 'MOD_VOY_CLOCK_LEG_SEA', land: 'MOD_VOY_CLOCK_LEG_LAND' };
       while (i < v.walk.length - 1) {
-        const sea = seaAt(i + 1);
+        const kind = kindAt(i);
         let j = i;
         let ms = 0;
-        while (j < v.walk.length - 1 && seaAt(j + 1) === sea) {
+        while (j < v.walk.length - 1 && kindAt(j) === kind) {
           ms += (ticks[j] ?? 0) * C.TICK_MS;
           // In the fog, the surveys a hex still needs (5b).
           if (v.fog === true && j >= v.at) { const g = hexAt(v.walk[j + 1].q, v.walk[j + 1].r); if (g !== undefined) ms += state.fog?.surveyMs?.(g) ?? 0; }
@@ -1559,9 +1627,12 @@ export function install(ctx, { state, C, model, storesModel: S, shipModel, rules
         }
         const state_ = j <= v.at ? 'done' : i <= v.at ? 'now' : 'next';
         legs.push(`<div class="voyage-clock-leg voyage-clock-leg-${state_}"><i class="fa ${state_ === 'done' ? 'fa-check text-success' : state_ === 'now' ? 'fa-circle text-info' : 'fa-circle-notch text-muted'}" aria-hidden="true"></i>`
-          + `<span>${esc(t(sea ? 'MOD_VOY_CLOCK_LEG_SEA' : 'MOD_VOY_CLOCK_LEG_LAND', { hexes: hexes(j - i) }))}</span><span class="text-muted">${esc(duration(ms))}</span></div>`);
+          + `<span>${esc(kind === 'hop' ? t(j - i === 1 ? 'MOD_VOY_PLAN_HOP' : 'MOD_VOY_PLAN_HOPS', { count: `${j - i}` }) : t(LEG_KEY[kind], { hexes: hexes(j - i) }))}</span><span class="text-muted">${esc(duration(ms))}</span></div>`);
         i = j;
       }
+      const allHops = hops.length > 0 && hops.every((h) => h);
+      // One step and no fog: the hex's bar would say what the voyage's says, so only the voyage's shows (review P11).
+      const oneBar = v.walk.length === 2 && v.fog !== true;
       // Under tow (5b part two): who tows you, no arrival picks and no Stop here.
       const tow = v.tow;
       const towFact = tow === undefined ? '' : `<div class="text-info"><i class="fa fa-fw fa-anchor" aria-hidden="true"></i>${esc(t(`MOD_VOY_ADRIFT_TOW_BY_${tow.kind.toUpperCase()}`))}</div>`;
@@ -1573,12 +1644,12 @@ export function install(ctx, { state, C, model, storesModel: S, shipModel, rules
         // build .241; icons as the panel on the map's).
         + '<div class="voyage-clock-facts">'
         + (where ? `<div class="voyage-clock-ground"><span class="voyage-swatch" style="background:${terrainMod.CLASS_INFO[rec.t]?.css ?? 'transparent'}"></span>${esc(where)}</div>` : '')
-        + `<div class="text-muted"><i class="fa fa-fw fa-route" aria-hidden="true"></i>${esc(t('MOD_VOY_CLOCK_HEX_OF', { at: `${v.at}`, of: `${v.walk.length - 1}` }))}</div>`
+        + `<div class="text-muted"><i class="fa fa-fw fa-route" aria-hidden="true"></i>${esc(t(allHops ? 'MOD_VOY_CLOCK_HOP_OF' : 'MOD_VOY_CLOCK_HEX_OF', { at: `${v.at}`, of: `${v.walk.length - 1}` }))}</div>`
         + `<div class="${aboard ? 'text-info' : 'text-muted'}"><i class="fa fa-fw fa-${aboard ? 'ship' : 'walking'}" aria-hidden="true"></i>${esc(how)}</div>${towFact}</div></div></div>`
         + '<div class="voyage-section voyage-clock-bars">'
-        + `<div class="voyage-clock-bar-row"><span data-voyage-clock="hex-label">${esc(t('MOD_VOY_CLOCK_THIS_HEX'))}</span><span class="text-muted" data-voyage-clock="hex-time"></span></div>`
+        + (oneBar ? '' : `<div class="voyage-clock-bar-row"><span data-voyage-clock="hex-label">${esc(t('MOD_VOY_CLOCK_THIS_HEX'))}</span><span class="text-muted" data-voyage-clock="hex-time"></span></div>`
         // Progress bars with a value to read (build .367): the hex's share done, the voyage's hexes behind.
-        + `<div class="progress voyage-clock-bar"><div class="progress-bar bg-info" data-voyage-clock="hex-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(t('MOD_VOY_CLOCK_THIS_HEX'))}"></div></div>`
+        + `<div class="progress voyage-clock-bar"><div class="progress-bar bg-info" data-voyage-clock="hex-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(t('MOD_VOY_CLOCK_THIS_HEX'))}"></div></div>`)
         + `<div class="voyage-clock-bar-row"><span>${esc(t('MOD_VOY_CLOCK_THE_VOYAGE'))}</span><span data-voyage-clock="left"></span></div>`
         + `<div class="progress voyage-clock-bar"><div class="progress-bar bg-success" data-voyage-clock="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(t('MOD_VOY_CLOCK_THE_VOYAGE'))}"></div></div></div>`
         + `<div class="voyage-section">${legs.join('')}</div>`
@@ -1664,7 +1735,7 @@ export function install(ctx, { state, C, model, storesModel: S, shipModel, rules
     // In the fog the hex's row tells the survey under way, its bar the survey action's.
     const surveying = v.fog === true && v.sv.length > 0 ? hexAt(v.sv[0].q, v.sv[0].r) : undefined;
     set('hex-label', (x) => {
-      const text = surveying === undefined ? t('MOD_VOY_CLOCK_THIS_HEX')
+      const text = surveying === undefined ? t(hopsOf(v)[v.at] === true ? 'MOD_VOY_CLOCK_THIS_HOP' : 'MOD_VOY_CLOCK_THIS_HEX')
         : t('MOD_VOY_FOG_SURVEYING', { at: at(surveying), level: `${surveying.surveyLevel}`, max: `${surveying.maxSurveyLevel}` });
       if (x.textContent !== text) x.textContent = text;
     });
@@ -1672,7 +1743,7 @@ export function install(ctx, { state, C, model, storesModel: S, shipModel, rules
     set('hex-bar', (x) => { aria(x, 1 - v.left / stepAll); x.style.width = pct(1 - v.left / stepAll); x.classList.toggle('bg-warning', surveying !== undefined); x.classList.toggle('bg-info', surveying === undefined); });
     // Written only on change (.308: 1,400 DOM writes in 30 s for a dozen real changes, scan C-17); the hourglass as everywhere (A2-16).
     set('hex-time', (x) => { const h = helpLayout.timeHtml(t('MOD_VOY_CLOCK_OF_TIME', { done: C.clockText((stepAll - v.left) * C.TICK_MS), all: C.clockText(stepAll * C.TICK_MS) })); if (x.innerHTML !== h) x.innerHTML = h; });
-    set('bar', (x) => { const all = Math.max(v.total, v.spent + left / C.TICK_MS) || 1; x.style.width = pct(v.spent / all); aria(x, v.spent / all, t('MOD_VOY_CLOCK_HEX_OF', { at: `${v.at}`, of: `${v.walk.length - 1}` })); });
+    set('bar', (x) => { const all = Math.max(v.total, v.spent + left / C.TICK_MS) || 1; x.style.width = pct(v.spent / all); aria(x, v.spent / all, t(hopsOf(v).length > 0 && hopsOf(v).every((h) => h) ? 'MOD_VOY_CLOCK_HOP_OF' : 'MOD_VOY_CLOCK_HEX_OF', { at: `${v.at}`, of: `${v.walk.length - 1}` })); });
     set('left', (x) => { const h = esc(t('MOD_VOY_CLOCK_LEFT', { time: clockAt(Date.now() + left), left: '\u0001' })).replace('\u0001', helpLayout.timeHtml(duration(left))); if (x.innerHTML !== h) x.innerHTML = h; });
   };
   document.addEventListener('click', (ev) => {

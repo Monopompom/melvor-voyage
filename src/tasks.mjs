@@ -250,10 +250,12 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
   const row = (n, lines, act, cls = '') => `<div class="voyage-cargo-row ${cls}">${art(n)}<div class="voyage-cargo-mid">${lines.join('')}</div>${payBlock(n)}<div class="voyage-cargo-act">${act}</div></div>`;
 
   /** The task's deadline line: the time left, or late in red; '' with none. */
+  // The deadline as a chip on the row, the cargo board's (the rule in the late chip's tooltip; the UI/UX review).
+  const dueChip = (key, vars, cls, tip) => `<div class="voyage-clock-chips"><span class="voyage-travel-chip ${cls}"${tip === undefined ? '' : ` title="${esc(tip)}"`}><i class="fa fa-hourglass-half mr-1" aria-hidden="true"></i>${esc(t(key, vars))}</span></div>`;
   const dueLine = (cur) => {
     if (!(cur.due > 0)) return '';
-    if (TM.isLate(cur, Date.now())) return `<div class="text-danger">${esc(t('MOD_VOY_TASK_LATE'))}</div>`;
-    return `<div class="text-warning">${esc(t('MOD_VOY_CARGO_DUE_IN', { time: state.clock?.duration?.(cur.due - Date.now()) ?? '' }))}</div>`;
+    if (TM.isLate(cur, Date.now())) return dueChip('MOD_VOY_CARGO_LATE_CHIP', {}, 'voyage-chip-hot', t('MOD_VOY_TASK_LATE'));
+    return dueChip('MOD_VOY_CARGO_DUE_IN', { time: state.clock?.duration?.(cur.due - Date.now()) ?? '' }, 'voyage-chip-warn');
   };
   const curRow = (cur, poi) => {
     const lines = [`<div>${what(cur)}</div>`, dueLine(cur)];
@@ -284,7 +286,7 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     if (n.k === 'reach') lines.push(`<div class="text-muted">${esc(t('MOD_VOY_TASK_REACH_LINE', { way: way(n) }))}</div>`);
     else lines.push(`<div class="text-muted">${esc(t(n.to === poi ? 'MOD_VOY_TASK_BRING_HERE' : 'MOD_VOY_TASK_BRING_THERE', { port: portName(n.to) }))}</div>`);
     const due = TM.dueAt(n, state.clock?.landHexMs?.(), 0);
-    if (due > 0) lines.push(`<div class="text-warning">${esc(t('MOD_VOY_TASK_DUE_WITHIN', { time: state.clock?.duration?.(due) ?? '' }))}</div>`);
+    if (due > 0) lines.push(dueChip('MOD_VOY_TASK_DUE_CHIP', { time: state.clock?.duration?.(due) ?? '' }, 'voyage-chip-warn', t('MOD_VOY_TASK_DUE_WITHIN', { time: state.clock?.duration?.(due) ?? '' })));
     return row(n, lines, button('btn-success', t('MOD_VOY_TASK_TAKE'), `data-task="take" data-id="${esc(n.id)}"`, why));
   };
   /**
@@ -321,8 +323,9 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     const list = board(poi);
     const wait = TM.waitLeft(d.wait, Date.now());
     const why = d.cur !== null ? t('MOD_VOY_TASK_ONE') : wait > 0 ? t('MOD_VOY_TASK_WAIT', { time: waitText(wait) }) : undefined;
+    // Why every Take is greyed, under the head and above the rows it greys, not after the list (the UI/UX review).
+    if (why !== undefined && list.length > 0) out += `<div class="voyage-cargo-rule text-warning">${esc(why)}</div>`;
     out += list.length === 0 ? `<div class="voyage-cargo-empty">${esc(t('MOD_VOY_TASK_NONE'))}</div>` : list.map((n) => noticeRow(n, poi, why)).join('');
-    if (why !== undefined && list.length > 0) out += `<div class="text-warning text-center">${esc(why)}</div>`;
     return `${out}<div class="voyage-cargo-foot text-muted">${esc(t('MOD_VOY_TASK_FOOT', { when: state.cargo?.untilNext?.() ?? '' }))}</div>`;
   };
   const onClick = (b, poi) => {

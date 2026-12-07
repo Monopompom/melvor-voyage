@@ -308,9 +308,13 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
         const media = mediaOf(x.h);
         const art = `<span class="voyage-cargo-art"><img class="voyage-cargo-box" src="${esc(media)}" alt=""></span>`;
         const where = x.hexes === 0 ? t('MOD_VOY_PLACES_HERE') : hexWords(x.hexes);
-        const pay = x.h.kind === 'festival' ? MULT_HTML() : x.h.kind === 'blockade' ? bountyHtml(x.h) : PCT_HTML();
+        // A shortage says its rate once, in the pay column with what it is a share of; its line keeps the rest
+        // (the Welcome Back lines keep wordsOf's own words; the UI/UX review, 7 Dec 2026).
+        const short = x.h.kind === 'shortage';
+        const pay = x.h.kind === 'festival' ? MULT_HTML() : x.h.kind === 'blockade' ? bountyHtml(x.h) : `${PCT_HTML()}</div><div class="text-muted">${esc(t('MOD_VOY_HAPPEN_OF_USUAL'))}`;
+        const line = short ? t('MOD_VOY_HAPPEN_ROW_SHORTAGE_WANT', { n: shortNumber(leftCount(x.h, itemOf(x.h.item))), time: timeLeft(x.h, now) }) : w.line;
         const more = w.more === undefined ? '' : `<div class="text-muted">${esc(w.more)}</div>`;
-        return `<div class="voyage-cargo-row">${art}<div class="voyage-cargo-mid"><div><b>${esc(w.title)}</b></div><div class="${x.h.kind === 'blockade' ? 'text-warning' : 'text-muted'}">${esc(w.line)}</div>${more}<div class="text-muted">${esc(where)}</div></div><div class="voyage-cargo-pay"><div>${pay}</div></div><div class="voyage-cargo-act"></div></div>`;
+        return `<div class="voyage-cargo-row">${art}<div class="voyage-cargo-mid"><div><b>${esc(w.title)}</b></div><div class="${x.h.kind === 'blockade' ? 'text-warning' : 'text-muted'}">${esc(line)}</div>${more}<div class="text-muted">${esc(where)}</div></div><div class="voyage-cargo-pay"><div>${pay}</div></div><div class="voyage-cargo-act"></div></div>`;
       });
       return `<div class="voyage-cargo-head">${esc(t('MOD_VOY_HAPPEN_WORD'))}</div>${rows.join('')}`;
     } catch (e) { log('board word failed', e); return ''; }

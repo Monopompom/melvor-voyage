@@ -586,8 +586,10 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const icon = (path, alt) => `<img class="voyage-plan-ico" src="${ctx.getResourceUrl(path)}" alt="${esc(alt)}">`;
     const arrow = `<span class="voyage-plan-arrow" aria-hidden="true">→</span>`;
     const tone = (v, low) => (v <= 0 ? 'text-danger' : v < low ? 'text-warning' : '');
-    const parts = [`<span class="voyage-plan-bit"><i class="fa fa-shoe-prints"></i>${esc(t('MOD_VOY_PLAN_LAND', { count: `${c.land}` }))}</span>`,
-      `<span class="voyage-plan-bit"><i class="fa fa-water"></i>${esc(t('MOD_VOY_PLAN_SEA', { count: `${c.sea}` }))}</span>`];
+    // Counts of zero drop out ("1 fast travel hop", not "0 on land · 0 at sea · 1 fast travel hop"; the UI/UX review).
+    const parts = [];
+    if (c.land > 0 || (c.sea === 0 && c.hops === 0)) parts.push(`<span class="voyage-plan-bit"><i class="fa fa-shoe-prints"></i>${esc(t('MOD_VOY_PLAN_LAND', { count: `${c.land}` }))}</span>`);
+    if (c.sea > 0) parts.push(`<span class="voyage-plan-bit"><i class="fa fa-water"></i>${esc(t('MOD_VOY_PLAN_SEA', { count: `${c.sea}` }))}</span>`);
     if (c.hops > 0) parts.push(`<span class="voyage-plan-bit"><i class="fa fa-ship"></i>${esc(t(c.hops === 1 ? 'MOD_VOY_PLAN_HOP' : 'MOD_VOY_PLAN_HOPS', { count: `${c.hops}` }))}</span>`); // one hop, singular (.308, A-23)
     // The route choice (round 4): the ship rules' own; the pressed one filled, the game's cheapest way by default.
     const choices = P.routeChoices({ rules: state.ship?.enabled?.() === true, timed: state.clock?.on?.() === true });
