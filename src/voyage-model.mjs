@@ -4,7 +4,7 @@
 export const SKILL_ID = 'voyage:Voyage';
 /** Marks the start of Voyage's own data inside the skill's save region ("VOYG"). */
 export const SAVE_MAGIC = 0x564f5947;
-export const SAVE_VERSION = 35;
+export const SAVE_VERSION = 36;
 
 /**
  * Base XP per hex entered (decided 15 Oct 2026: XP per hex travelled, water worth more). Placeholders for the balance
@@ -142,7 +142,7 @@ export const COMPASS_LEVELS = { steps: 10, name: 25 };
  * and `maps` (save v35) the treasure maps held and the prizes left guarded; both are checked where they are read.
  */
 export function defaultSave() {
-  return { v: SAVE_VERSION, landHexes: 0, waterHexes: 0, backfilled: false, boat: null, ship: null, shipChecked: false, stores: { food: 0, fuel: 0 }, kitGiven: false, unlockNotice: [], journal: emptyJournal(), navigator: false, visited: '', sign: '', cargo: { boards: {}, runs: [] }, charted: '', tasks: { boards: {}, cur: null, wait: 0 }, start: '', voyage: null, ending: null, adrift: null, adriftEnd: null, waiting: null, wind: 0, jobs: {}, walks: {}, couriers: {}, outposts: {}, folkTraits: {}, events: {}, gameMs: 0, enc: {}, supply: {}, spoil: {}, neverLoad: [], home: null, recent: [], receipts: [], slayer: { near: false, taken: {} }, pilotage: {}, routeBy: 'cheap', cairns: [], market: { p: {} }, happen: {}, maps: {} };
+  return { v: SAVE_VERSION, landHexes: 0, waterHexes: 0, backfilled: false, boat: null, ship: null, shipChecked: false, stores: { food: 0, fuel: 0 }, kitGiven: false, unlockNotice: [], journal: emptyJournal(), navigator: false, visited: '', sign: '', cargo: { boards: {}, runs: [] }, charted: '', tasks: { boards: {}, cur: null, wait: 0 }, start: '', voyage: null, ending: null, adrift: null, adriftEnd: null, waiting: null, wind: 0, jobs: {}, walks: {}, couriers: {}, outposts: {}, folkTraits: {}, events: {}, gameMs: 0, enc: {}, supply: {}, spoil: {}, neverLoad: [], home: null, recent: [], receipts: [], slayer: { near: false, taken: {} }, pilotage: {}, routeBy: 'cheap', cairns: [], market: { p: {} }, happen: {}, maps: {}, swap: null };
 }
 
 /** The guide pages, in the order the journal lists them. Each is written the first time its rule matters. */
@@ -255,6 +255,8 @@ export const MIGRATIONS = {
   33: (rec) => ({ ...rec, v: 34, cairns: [] }),
   // round 6: no market pressed yet, no happening touched, no treasure map held
   34: (rec) => ({ ...rec, v: 35, market: { p: {} }, happen: {}, maps: {} }),
+  // round 7: every vessel's fitting slots empty, no fitting being changed
+  35: (rec) => ({ ...rec, v: 36, swap: null }),
 };
 
 const count = (n) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
@@ -283,12 +285,26 @@ function cleanVessel(v, hulls) {
   if (v === null || typeof v !== 'object') return null;
   if (!hulls.includes(v.hull) || !Number.isInteger(v.q) || !Number.isInteger(v.r)) return null;
   const cond = Number.isFinite(v.cond) ? Math.min(100, Math.max(0, Math.round(v.cond))) : 100;
-  const out = { hull: v.hull, q: v.q, r: v.r, cond, hold: cleanHold(v.hold) };
+  const out = { hull: v.hull, q: v.q, r: v.r, cond, hold: cleanHold(v.hold), fit: cleanFitSlots(v.fit, v.hull) };
   // Careening (the flat mechanics): hauled out until `until`; the same rules as ship-model cleanCareen.
   const c = v.careen;
   if (c !== null && typeof c === 'object' && [c.at, c.until, c.from, c.to].every(Number.isFinite) && c.until >= c.at && c.from >= 0 && c.to <= 100 && c.to > c.from) {
     out.careen = { at: Math.round(c.at), until: Math.round(c.until), from: Math.round(c.from), to: Math.round(c.to) };
+    // The carpenter's locker's patch at sea (round 7): its steps stretched, and marked.
+    if (Number.isFinite(c.x) && c.x > 1 && c.x <= 4) out.careen.x = c.x;
+    if (c.patch === true) out.careen.patch = true;
   }
+  return out;
+}
+/**
+ * Fitting slots by hull (round 7, save v36; fittings-model.mjs SLOTS, kept in step by a test). The save keeps each
+ * slot's fitting id or null; which id fits which hull is checked by fittings-model cleanFit where it is read.
+ */
+export const FIT_SLOTS = { dinghy: 1, longboat: 2, brig: 2, galleon: 3 };
+function cleanFitSlots(fit, hull) {
+  const list = Array.isArray(fit) ? fit : [];
+  const out = [];
+  for (let i = 0; i < (FIT_SLOTS[hull] ?? 0); i++) out.push(typeof list[i] === 'string' && /^[a-z]{1,20}$/.test(list[i]) ? list[i] : null);
   return out;
 }
 /** The boat: aboard only with a big ship to ride on, and then on its hex. */
@@ -442,6 +458,8 @@ function clean(rec) {
     // Port happenings and treasure maps (round 6): checked where they are read.
     happen: plainObject(rec.happen) ?? {},
     maps: plainObject(rec.maps) ?? {},
+    // A fitting being changed (round 7): checked by fittings-model.mjs cleanSwap where it is read.
+    swap: plainObject(rec.swap),
   };
 }
 /** Foods a save keeps marked Never load at most: far more than the game has foods. */

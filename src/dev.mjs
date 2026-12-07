@@ -512,6 +512,39 @@ export function install(ctx, { state, terrainMod, rules, model, journalModel: jm
       if (cond !== undefined) sh.setCond(cond, kind);
       return { cond: sh.cond(kind), repair: sh.repairInfo(kind) };
     },
+    // ---- round 7: fittings and duties ----
+    /** Puts n of every fitting in the bank. */
+    fittings(n = 1) {
+      const F = state.fittingsModel;
+      if (F === undefined) return 'no fittings module';
+      for (const id of F.FITTING_IDS) { const it = game.items.getObjectByID(F.itemIdOf(id)); if (it !== undefined) game.bank.addItem(it, n, false, true, true, true, 'voyageDev'); }
+      return `added ${n} of ${F.FITTING_IDS.join(', ')}`;
+    },
+    /** Sets a vessel's fittings at once, no bank or timer: fit('ship', ['cannons', 'locker']). */
+    fit(kind = 'boat', ids = []) {
+      const v = state.ship?.vessel?.(kind);
+      if (v == null) return `no ${kind}`;
+      state.ship.setVessel(kind, { ...v, fit: state.fittingsModel.cleanFit(ids, v.hull) }, 'voyageDev fit');
+      return state.fittings.fitOf(kind);
+    },
+    /** Ends the fitting change under way now (it completes on the next tick). */
+    swapDone() {
+      const r = state.voyageSkill?.()?.record;
+      if (r?.swap == null) return 'no change under way';
+      r.swap.end = state.gameNow();
+      return r.swap;
+    },
+    /** The terms a voyage would sail with now (or sails with), and their effects per vessel. */
+    terms() {
+      const T = state.fittings?.terms?.() ?? {};
+      return { terms: T, effects: Object.fromEntries(Object.keys(T).map((k) => [k, state.fittings.effects(k)])), live: state.fittings?.liveTerms?.() };
+    },
+    /** Gives a crew Folk a duty by name or id (null: Carried). */
+    duty(who, duty = null) {
+      const f = state.crew?.list?.().find((x) => x.id === who || x.name === who);
+      if (f === undefined) return `no crew Folk ${who}`;
+      return state.duties?.set?.(f.id, duty) ?? 'no duties';
+    },
     /** Puts Pitch (and logs for the repairs) in the bank: pitch(n, logs?). */
     pitch(n = 10, logs = 0) {
       try {

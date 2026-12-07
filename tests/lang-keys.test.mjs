@@ -106,6 +106,12 @@ export const FAMILIES = {
   MOD_VOY_SUIT_: SUITS.map((s) => s.toUpperCase()),
   MOD_VOY_COMBO_: [...SUITS.flatMap((s) => [2, 3].map((k) => `${s.toUpperCase()}_${k}`)), 'MIXED_3', 'MIXED_4'].flatMap((k) => [k, `${k}_TEXT`]),
   MOD_VOY_ENC_KIND_: ATTACKS.map((k) => k.toUpperCase()),
+  // Round 7 (src/fittings.mjs, src/duties.mjs): refusals by reason, the duties, their steps and waits
+  MOD_VOY_FIT_WHY_: ['NOVESSEL', 'SLOT', 'UNDERWAY', 'CAREENING', 'EMPTY', 'SAME', 'TWICE', 'PORT', 'DECK', 'BEACH'],
+  MOD_VOY_DUTY_: ['COOK', 'NAVIGATOR', 'LOOKOUT', 'GUNNER', 'BOSUN'],
+  MOD_VOY_DUTY_WAIT_: ['ASHORE', 'PORT', 'OTHERVESSEL'],
+  MOD_VOY_DUTY_IDLE_: ['UNPAID', 'RESTING', 'NOSLOT'],
+  MOD_VOY_DUTY_ABOARD_: ['UNPAID', 'RESTING', 'NOSLOT'],
   MOD_VOY_RULE_LABEL_: localIds.filter((id, i) => rules.ruleLabelKey(Object.keys(rules.SKILL_RULES)[i]) !== undefined),
 };
 

@@ -102,6 +102,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
           else helpLayout.confirmBuy({ name: t(shipModel.tierNameKey(info.hull.tier)), picture: ctx.getResourceUrl(info.hull.media), didRender: state.popupDidRender, costs: up ? state.ship.upgradeCosts(k) : state.ship.buyCosts(), num: shortNumber }, go);
         }
         else if (target.dataset.voyageAction === 'find') showMap(true, kind);
+        else if (target.dataset.voyageAction === 'fit-slot') state.fitUi?.openFit?.(kind, Number(target.dataset.slot), render);
+        else if (target.dataset.voyageAction === 'fit-stop') state.fitUi?.openStop?.(kind, render);
       });
       // The land and sign squares (build .162): the shop and the sign's place on the map (planting and picking it up: the
       // Here panel, builds .166 and .169).
@@ -172,6 +174,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         else if (target.dataset.voyageAction === 'walk-stop') state.walks?.askStop(id, render);
         // Couriers (round 4): the route editor, on the map.
         else if (target.dataset.voyageAction === 'courier-route') state.routeEditor?.open(id);
+        // Crew duties (round 7): the duty picker.
+        else if (target.dataset.voyageAction === 'crew-duty') state.fitUi?.openDuty?.(id, render);
       });
       part('stores')?.addEventListener('click', (e) => {
         const target = e.target instanceof Element ? e.target.closest('[data-voyage-action], [data-voyage-preset]') : null;
@@ -378,11 +382,11 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const sendBtn = (f) => (wk === undefined || wk.sendRefusal(f) !== undefined ? ''
       : `<button type="button" class="btn btn-sm btn-outline-info" data-voyage-action="crew-send" data-folk="${esc(f.id)}">${esc(t('MOD_VOY_WALK_SEND_OPEN'))}</button>`);
     const buttons = (...parts) => { const b = parts.filter((x) => x !== ''); return b.length > 1 ? `<div class="voyage-crew-buttons">${b.join('')}</div>` : b.join(''); };
-    const ashoreBtn = (f) => buttons(ashoreWhy !== undefined ? ''
+    const ashoreBtn = (f) => buttons(state.fitUi?.dutyButton?.(f) ?? '', ashoreWhy !== undefined ? ''
       : `<button type="button" class="btn btn-sm btn-outline-info" data-voyage-action="crew-ashore" data-folk="${esc(f.id)}">${esc(t('MOD_VOY_CREW_ASHORE_BUTTON'))}</button>`, sendBtn(f));
     html += crew.length === 0
       ? `<div class="text-muted mt-2">${esc(t('MOD_VOY_CREW_NONE'))}</div>`
-      : `<div class="voyage-big-head">${esc(t('MOD_VOY_CREW_WITH_HEAD'))}</div>${crew.map((f) => row(f, '', ashoreBtn(f), true)).join('')}` +
+      : `<div class="voyage-big-head">${esc(t('MOD_VOY_CREW_WITH_HEAD'))}</div>${crew.map((f) => row(f, '', ashoreBtn(f), true, '', state.fitUi?.dutyNote?.(f) ?? '')).join('')}` +
         (ashoreWhy !== undefined && ashoreWhy !== busy ? `<small class="d-block text-warning mt-1">${esc(ashoreWhy)}</small>` : '');
     // A stowaway aboard (the flat mechanics): Hire at its share of the Shop's price, or it goes ashore at the next land
     // you stand on.
@@ -490,7 +494,9 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const find = api.inVessel() === kind || (kind === 'boat' && v.aboard === true) ? ''
       : `<button type="button" class="btn btn-sm btn-outline-info" data-voyage-action="find" data-kind="${kind}">${t('MOD_VOY_PAGE_FIND_SHIP')}</button>`;
     return section(`<div class="voyage-row"><div class="d-flex align-items-center"><img class="voyage-hull-icon mr-2" src="${ctx.getResourceUrl(hull.media)}" alt="">` +
-      `<div><div><b>${esc(t(shipModel.hullNameKey(hull.id)))}</b>${esc(t('MOD_VOY_COLON'))}${where}</div>${off}</div></div>${find}</div>`);
+      `<div><div><b>${esc(t(shipModel.hullNameKey(hull.id)))}</b>${esc(t('MOD_VOY_COLON'))}${where}</div>${off}</div></div>${find}</div>` +
+      // Its fittings (round 7): a slot a cell, tapped for the picker.
+      (state.fitUi?.slotsHtml?.(kind) ?? ''));
   };
   /**
    * The big ship (build .150): bought at a port, shown from the start with what it
@@ -598,7 +604,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     // Packed cargo sits in the grid but is never picked: it leaves the hold only where it is going.
     const items = all.filter((x) => x.entry?.cargo === undefined);
     const sealed = items.length < all.length ? `<div class="mt-2">${esc(t('MOD_VOY_HOLD_SEALED_NOTE'))}</div>` : '';
-    if (items.length === 0) return crates(all, h.slots(kind), undefined, kind) + (sealed || `<div class="voyage-section voyage-empty text-muted mt-2">${t('MOD_VOY_HOLD_EMPTY')}</div>`); // the one empty-state form: a band, centred, muted (.309, scan A-21)
+    // Empty: the crates say so ("18 empty"); how to stow is in the block's "?" (the user, 7 Dec 2026).
+    if (items.length === 0) return crates(all, h.slots(kind), undefined, kind) + sealed;
     if (!items.some((x) => x.item.id === holdPicked[kind])) holdPicked[kind] = items[0].item.id;
     const sel = items.find((x) => x.item.id === holdPicked[kind]);
     let html = crates(all, h.slots(kind), holdPicked[kind], kind) + sealed +
@@ -632,15 +639,17 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     if (info.careen != null) {
       const left = state.clock?.duration?.(info.left) ?? '';
       return section(`<div class="d-flex align-items-center"><img class="voyage-hull-icon mr-2" src="${ctx.getResourceUrl('assets/hull_condition.webp')}" alt="">` +
-        `<div class="flex-grow-1"><div><b>${label}</b>${gap(label)}${pctOf(c)} <span class="text-info">${esc(t('MOD_VOY_PAGE_HULL_CAREENING', { cond: `${info.careen.to}`, left }))}</span></div>` +
+        `<div class="flex-grow-1"><div><b>${label}</b>${gap(label)}${pctOf(c)} <span class="text-info">${esc(t(info.careen.patch === true ? 'MOD_VOY_PAGE_HULL_PATCHING' : 'MOD_VOY_PAGE_HULL_CAREENING', { cond: `${info.careen.to}`, left }))}</span></div>` +
         `<div class="progress voyage-hull-bar"><div class="progress-bar bg-info" style="width:${c}%"></div></div></div></div>` +
         // Not muted: it says the ship can't sail and what Stop loses, and what matters is never muted.
-        `<div class="mt-2">${esc(t('MOD_VOY_PAGE_HULL_CAREEN_NOTE'))}</div>` +
-        `<div class="voyage-hold-main"><button type="button" class="btn btn-outline-danger" data-voyage-action="careen-stop" data-kind="${kind}">${esc(t('MOD_VOY_PAGE_HULL_CAREEN_STOP'))}</button></div>`);
+        // A patch at sea (round 7) holds the ship the same way, unless a seasoned Bosun patches under way.
+        `<div class="mt-2">${esc(t(info.careen.patch !== true ? 'MOD_VOY_PAGE_HULL_CAREEN_NOTE' : state.fittings?.effects?.('ship')?.patchUnderWay === true ? 'MOD_VOY_PAGE_HULL_PATCH_UNDERWAY' : 'MOD_VOY_PAGE_HULL_PATCH_NOTE'))}</div>` +
+        `<div class="voyage-hold-main"><button type="button" class="btn btn-outline-danger" data-voyage-action="careen-stop" data-kind="${kind}">${esc(t(info.careen.patch === true ? 'MOD_VOY_PAGE_HULL_PATCH_STOP' : 'MOD_VOY_PAGE_HULL_CAREEN_STOP'))}</button></div>`);
     }
     const worn = c < storesModel.WORN ? `<div class="text-warning mt-2">${esc(t('MOD_VOY_PAGE_HULL_WORN', { worn: `${storesModel.WORN}`, pct: `${Math.round((shipModel.WORN_TIME - 1) * 100)}` }))}</div>` : '';
     const action = info.blocker === undefined
-      ? `<div class="voyage-hold-main"><button type="button" class="btn btn-success" data-voyage-action="repair" data-kind="${kind}">${t('MOD_VOY_PAGE_HULL_REPAIR_TIME', { cond: `${info.plan.to}`, time: state.clock?.duration?.(info.ms) ?? '' })}</button></div>`
+      ? `${info.patch ? `<div class="mt-2">${esc(t('MOD_VOY_PAGE_HULL_PATCH_WHAT', { cond: `${state.fittingsModel.LOCKER.upTo}` }))}</div>` : ''}` +
+        `<div class="voyage-hold-main"><button type="button" class="btn btn-success" data-voyage-action="repair" data-kind="${kind}">${t(info.patch ? 'MOD_VOY_PAGE_HULL_PATCH_TIME' : 'MOD_VOY_PAGE_HULL_REPAIR_TIME', { cond: `${info.plan.to}`, time: state.clock?.duration?.(info.ms) ?? '' })}</button></div>`
       : (c < 100 ? `<div class="text-warning mt-2">${esc(info.blocker)}</div>` : '');
     return section(`<div class="d-flex align-items-center"><img class="voyage-hull-icon mr-2" src="${ctx.getResourceUrl('assets/hull_condition.webp')}" alt="">` +
       `<div class="flex-grow-1"><div><b>${label}</b>${gap(label)}<span class="${c <= 0 ? 'text-danger' : c < storesModel.WORN ? 'text-warning' : ''}">${pctOf(c)}</span></div>` +
@@ -894,6 +903,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
             ...gearLine('MOD_VOY_HELP_GEAR_TOLL', 'pirateCut'),
           ] };
         })()]),
+        // Fittings (round 7).
+        ...(state.fitUi?.helpFit?.() ?? []),
       ];
     }
     // Outposts (phase 6e): the crafts a camp gives, read from the rule table, and the levels from the outpost model.
@@ -962,6 +973,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         // The haul (Worker Folks API 10, setting on): what a Folk in the wild keeps, and how it reaches your bank.
         ...(state.haul?.on?.() === true ? [{ head: t('MOD_VOY_HELP_HEAD_CREW_HAUL'), body: [t('MOD_VOY_HELP_CREW_HAUL'),
           t('MOD_VOY_HELP_CREW_HAUL_COLLECT', { rows: `${state.haul.rows}` }), t('MOD_VOY_HELP_CREW_HAUL_EMPTY'), t('MOD_VOY_HELP_CREW_HAUL_OFF')] }] : []),
+        // Duties aboard (round 7).
+        ...(state.fitUi?.helpDuties?.(rankName) ?? []),
         ...outpostHelp(),
         ...traitsHelp(),
         // A stowaway (the flat mechanics): with Worker Folks' hire.
@@ -981,7 +994,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
             ...shipModel.HOLD_ROW_LEVELS.map((level) => ({ cells: [t('MOD_VOY_HELP_HOLD_AT_LEVEL', { level: `${level}` }), `+${shipModel.HOLD_ROW}`], cls: ['text-success'] })),
           ] } },
         ] },
-        { head: t('MOD_VOY_HELP_HEAD_STOW'), body: [t('MOD_VOY_HELP_HOLD_WHERE'), t('MOD_VOY_HELP_HOLD_SELL')] },
+        { head: t('MOD_VOY_HELP_HEAD_STOW'), body: [t('MOD_VOY_HELP_HOLD_HOW'), t('MOD_VOY_HELP_HOLD_WHERE'), t('MOD_VOY_HELP_HOLD_SELL')] },
         { head: t('MOD_VOY_HELP_HEAD_CARGO'), body: [t('MOD_VOY_HELP_HOLD_CARGO')] },
         { head: t('MOD_VOY_HELP_HEAD_REMOVING'), warn: true, body: [{ text: t('MOD_VOY_HELP_HOLD_SAVE'), cls: 'text-warning' }] },
       ];

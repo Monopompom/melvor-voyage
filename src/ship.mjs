@@ -262,9 +262,14 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
       const storm = sea && !fastTravel ? state.weather?.stepStorm?.(rec) : undefined;
       // Pilotage (4.36): from level 60 a hex of a sea or land you know well takes less time (0.9 at 99); not a hop.
       const pilot = fastTravel ? 1 : state.pilotage?.speedAt?.(next) ?? 1;
+      // The vessel's terms (round 7: fittings and crew duties) on a sailed step: rations, the stove, rowing, wind, time.
+      let fx;
+      if (sea || hop > 0) {
+        try { fx = state.fittings?.stepFx?.(kind, state.weather?.windGap?.({ dq: next.q - prev.q, dr: next.r - prev.r, vessel: kind }, state.gameNow?.() ?? Date.now())); } catch { fx = undefined; }
+      }
       // A sea step's axial offset (phase 5c-2): its heading meets the wind (weather-model headingOf); the hex entered
       // (5c-3): the schedule asks whether a storm is on it when you get there.
-      steps.push({ water: sea, sea, cls: rec.t, fastTravel, hop, free, homeward, deep, ...(adrift ? { adrift } : {}), ...(sea || hop > 0 ? { vessel: kind, dq: next.q - prev.q, dr: next.r - prev.r, q: next.q, r: next.r } : {}), ...(wx !== undefined ? { wx } : {}), ...(storm !== undefined ? { storm } : {}), ...(pilot < 1 ? { pilot } : {}) });
+      steps.push({ water: sea, sea, cls: rec.t, fastTravel, hop, free, homeward, deep, ...(adrift ? { adrift } : {}), ...(sea || hop > 0 ? { vessel: kind, dq: next.q - prev.q, dr: next.r - prev.r, q: next.q, r: next.r } : {}), ...(wx !== undefined ? { wx } : {}), ...(storm !== undefined ? { storm } : {}), ...(pilot < 1 ? { pilot } : {}), ...(fx !== undefined ? { fx } : {}) });
     }
     return steps;
   };
@@ -459,7 +464,39 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     return out;
   };
   const pitchItem = () => { try { return game.items.getObjectByID('voyage:Pitch'); } catch { return undefined; } };
-  /** { cond, plan, logs, pitch, blocker }: what a repair here would do, and why it can't when it can't. */
+  /**
+   * Where a vessel may be worked on (mended or fitted): '' here, else why not: 'port' (the big ship, away from a port
+   * or from you), 'deck' (the small boat on the big ship's deck while you are not aboard her), 'beach' (the small boat
+   * not beached beside you).
+   */
+  const workPlace = (kind = 'boat') => {
+    const s = vessel(kind);
+    if (s == null) return 'port';
+    const p = player();
+    if (kind === 'ship') return p !== undefined && shipModel.canRepair(recOf(p), s, recOf({ q: s.q, r: s.r, isWater: true }), atPort() && shipModel.hexDist(recOf(p), s) <= 1) ? '' : 'port';
+    if (s.aboard === true) return inVessel() === 'ship' ? '' : 'deck';
+    return p !== undefined && shipModel.canRepair(recOf(p), s, recOf({ q: s.q, r: s.r, isWater: true })) ? '' : 'beach';
+  };
+  // ---- the carpenter's locker's patch (round 7) ----------------------------------------------------------------
+  /** You are in the big ship, it carries a locker and is below the patch's 50%. */
+  const patchable = (kind, c) => {
+    if (kind !== 'ship' || inVessel() !== 'ship') return false;
+    const L = state.fittingsModel?.LOCKER;
+    return L !== undefined && c < L.upTo && (state.fittings?.fitOf?.('ship') ?? []).includes('locker');
+  };
+  /** A seasoned Bosun with the locker patches under way: the patch holds the ship at no stop. */
+  const patchUnderWay = () => { try { return state.fittings?.effects?.('ship')?.patchUnderWay === true; } catch { return false; } };
+  const patchOpt = (patch) => (patch ? { x: state.fittingsModel?.LOCKER?.timeX ?? 2, patch: true } : {});
+  /** A repair plan held to the patch's `to`. */
+  const patchCap = (plan, c, to) => {
+    const step = shipModel.REPAIR.step;
+    const want = Math.max(0, Math.ceil((to - c) / step));
+    const steps = Math.min(plan.steps, want);
+    return { steps, want, to: Math.min(to, c + steps * step), logs: steps * shipModel.REPAIR.logs, pitch: steps * shipModel.REPAIR.pitch, full: { logs: want * shipModel.REPAIR.logs, pitch: want * shipModel.REPAIR.pitch } };
+  };
+  /** The vessel's careen holds it: every careen does, a patch not with a seasoned Bosun aboard. */
+  const careenHolds = (v) => v?.careen != null && !(v.careen.patch === true && patchUnderWay());
+  /** { cond, plan, logs, pitch, blocker, patch }: what a repair here would do, and why it can't when it can't. */
   const repairInfo = (kind = 'boat') => {
     const s = vessel(kind);
     if (s == null) return undefined;
@@ -467,17 +504,21 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     const item = pitchItem();
     const pitch = item === undefined ? 0 : game.bank.getQty(item);
     const c = shipModel.condOf(s);
-    const plan = shipModel.repairPlan(c, logs, pitch);
+    let plan = shipModel.repairPlan(c, logs, pitch);
     let blocker;
-    const p = player();
+    const where = s.careen != null || c >= 100 ? '' : workPlace(kind);
+    // The carpenter's locker (round 7): in the big ship away from a port, below 50%, an emergency patch to 50% only.
+    const patch = where === 'port' && patchable(kind, c);
+    if (patch) plan = patchCap(plan, c, state.fittingsModel.patchPlan(c, shipModel.REPAIR.step).to);
     if (s.careen != null) blocker = t('MOD_VOY_HULL_CAREENING', { left: duration(shipModel.careenLeft(s, now())) });
     else if (c >= 100) blocker = t('MOD_VOY_HULL_BLOCK_SOUND');
-    else if (kind === 'ship' && (p === undefined || !shipModel.canRepair(recOf(p), s, recOf({ q: s.q, r: s.r, isWater: true }), atPort() && shipModel.hexDist(recOf(p), s) <= 1))) blocker = t('MOD_VOY_HULL_BLOCK_PORT', { hull: hullWord(HULLS[s.hull]) });
+    else if (patch && state.clock?.running?.() === true && !patchUnderWay()) blocker = t('MOD_VOY_HULL_BLOCK_PATCH_STOP');
+    else if (where === 'port' && !patch) blocker = t('MOD_VOY_HULL_BLOCK_PORT', { hull: hullWord(HULLS[s.hull]) });
     // A boat on the big ship's deck is mended there while you are aboard the big ship.
-    else if (kind !== 'ship' && s.aboard === true && inVessel() !== 'ship') blocker = t('MOD_VOY_HULL_BLOCK_DECK', { hull: hullWord(HULLS[s.hull]), ship: hullWord(HULLS[big()?.hull]) });
-    else if (kind !== 'ship' && s.aboard !== true && (p === undefined || !shipModel.canRepair(recOf(p), s, recOf({ q: s.q, r: s.r, isWater: true })))) blocker = t('MOD_VOY_HULL_BLOCK_BEACH', { hull: hullWord(HULLS[s.hull]) });
+    else if (where === 'deck') blocker = t('MOD_VOY_HULL_BLOCK_DECK', { hull: hullWord(HULLS[s.hull]), ship: hullWord(HULLS[big()?.hull]) });
+    else if (where === 'beach') blocker = t('MOD_VOY_HULL_BLOCK_BEACH', { hull: hullWord(HULLS[s.hull]) });
     else if (plan.steps === 0) blocker = t('MOD_VOY_HULL_BLOCK_MATERIALS', { logs: `${shipModel.REPAIR.logs}`, pitch: `${shipModel.REPAIR.pitch}`, step: `${shipModel.REPAIR.step}` });
-    return { cond: c, plan, logs, pitch, blocker, careen: s.careen, left: shipModel.careenLeft(s, now()), ms: shipModel.careenOf(c, plan.to, 0).until };
+    return { cond: c, plan, logs, pitch, blocker, patch, careen: s.careen, left: shipModel.careenLeft(s, now()), ms: shipModel.careenOf(c, plan.to, 0, patchOpt(patch)).until };
   };
   /** Repairing is careening (the flat mechanics): the materials go now, the hull mends over time, the vessel hauled out. */
   const repair = (kind = 'boat') => {
@@ -492,9 +533,9 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
       logs -= n;
     }
     game.bank.removeItemQuantity(pitchItem(), info.plan.pitch, true);
-    const careen = shipModel.careenOf(info.cond, info.plan.to, now());
-    setVessel(kind, { ...vessel(kind), careen }, `careening to ${info.plan.to}%`);
-    try { game.notifications.createInfoNotification('voyage:hull', t('MOD_VOY_HULL_CAREEN_BEGUN', { hull: hullWord(HULLS[vessel(kind).hull]), cond: `${info.plan.to}`, time: duration(careen.until - careen.at) }), ctx.getResourceUrl('assets/hull_condition.webp')); } catch {}
+    const careen = shipModel.careenOf(info.cond, info.plan.to, now(), patchOpt(info.patch));
+    setVessel(kind, { ...vessel(kind), careen }, `${info.patch ? 'patching' : 'careening'} to ${info.plan.to}%`);
+    try { game.notifications.createInfoNotification('voyage:hull', t(info.patch ? 'MOD_VOY_HULL_PATCH_BEGUN' : 'MOD_VOY_HULL_CAREEN_BEGUN', { hull: hullWord(HULLS[vessel(kind).hull]), cond: `${info.plan.to}`, time: duration(careen.until - careen.at) }), ctx.getResourceUrl('assets/hull_condition.webp')); } catch {}
     return true;
   };
   /** Ends a careen: done (its time is up) or stopped early, the whole steps done kept. */
@@ -525,13 +566,23 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
       if (!sailed) continue;
       const kind = st.vessel ?? 'boat';
       const s = vessel(kind);
-      if (s?.careen != null) return { vessel: kind, left: shipModel.careenLeft(s, now()) };
+      if (careenHolds(s)) return { vessel: kind, left: shipModel.careenLeft(s, now()), patch: s.careen.patch === true };
+      // A fitting being changed holds its vessel at the quay the same way (round 7).
+      const fitting = state.fittings?.swapLeft?.(kind);
+      if (fitting > 0) return { vessel: kind, left: fitting, fitting: true };
       // The boat aboard the big ship sails only with it.
-      if (kind === 'boat' && s?.aboard === true && vessel('ship')?.careen != null) return { vessel: 'ship', left: shipModel.careenLeft(vessel('ship'), now()) };
+      if (kind === 'boat' && s?.aboard === true && careenHolds(vessel('ship'))) return { vessel: 'ship', left: shipModel.careenLeft(vessel('ship'), now()), patch: vessel('ship').careen.patch === true };
+      if (kind === 'boat' && s?.aboard === true && state.fittings?.swapLeft?.('ship') > 0) return { vessel: 'ship', left: state.fittings.swapLeft('ship'), fitting: true };
     }
     return undefined;
   };
-  const careenWhy = (r) => t('MOD_VOY_HULL_CAREEN_REFUSED', { hull: hullWord(HULLS[vessel(r.vessel)?.hull]), left: duration(r.left) });
+  // The refusal and, for a careen or a patch, how to sail anyway: two parts, so the route planner can put the hint on
+  // its own line (the user, 7 Dec 2026); a toast reads them as one text.
+  const careenWhyParts = (r) => [
+    t(r.fitting ? 'MOD_VOY_FIT_REFUSED' : r.patch ? 'MOD_VOY_HULL_PATCH_REFUSED' : 'MOD_VOY_HULL_CAREEN_REFUSED', { hull: hullWord(HULLS[vessel(r.vessel)?.hull]), left: duration(r.left) }),
+    t(r.fitting ? 'MOD_VOY_FIT_STOP_HINT' : r.patch ? 'MOD_VOY_HULL_PATCH_STOP_HINT' : 'MOD_VOY_HULL_CAREEN_STOP_HINT'),
+  ];
+  const careenWhy = (r) => careenWhyParts(r).filter((x) => x !== '').reduce((a, b) => (/[。！？]$/.test(a) ? `${a}${b}` : `${a} ${b}`));
   const refuseCareen = (r) => notifyPlayer(skill(), careenWhy(r), 'danger');
 
   // ---- existing characters ----------------------------------------------------------------------
@@ -699,7 +750,7 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
   const api = {
     boat: ship, big, vessel, inVessel, aboard, enabled, setShip, setVessel, demoNotice,
     hullName: (s) => hullWord(HULLS[s?.hull]), stepsOf, searchRoute, afterMove, homeOf, dockOf, isHop, build, buildBlocker, buildCosts, canFish, launchSpot, whereIs, recOf,
-    startOverseas, cond, setCond, repairInfo, repair, stopCareen, careenTick, careenRefusal, careenWhy, refuseCareen, upgradeInfo, upgrade, buyInfo, buy, buyCosts: () => costsOf(BIG_SHIPS.brig),
+    startOverseas, cond, setCond, workPlace, repairInfo, repair, stopCareen, careenTick, careenRefusal, careenWhy, careenWhyParts, refuseCareen, upgradeInfo, upgrade, buyInfo, buy, buyCosts: () => costsOf(BIG_SHIPS.brig),
     upgradeCosts: (kind = 'boat') => { const i = upgradeInfo(kind); return i === undefined ? undefined : costsOf(i.upgrade); },
     onChange: (fn) => listeners.push(fn),
     /** The step rule's map facts (ship-model seaIndex), or undefined before a character is loaded. */

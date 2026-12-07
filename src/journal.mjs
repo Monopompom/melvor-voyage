@@ -373,9 +373,13 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       if (typeof it === 'string') return `<p class="vj-p">${esc(it)}</p>`;
       if (it.table !== undefined) {
         const spec = d?.figs?.[nth++];
-        if (spec !== undefined) return figures.figureTable(spec, it.table.cols.map((c) => esc(c)), it.table.rows.map((r) => ({ cells: r.cells.map((c, i) => ({ html: esc(c), text: c, cls: i === 0 ? '' : r.cls?.[i - 1] ?? '' })) })));
-        const rows = it.table.rows.map((r) => r.cells.map((c, i) => (i === 0 ? { text: c } : { text: c, cls: `vj-num${FIGURE.test(c) ? '' : ' vj-wraps'} ${r.cls?.[i - 1] ?? ''}` })));
-        rows.numeric = it.table.cols.map((_, i) => i > 0);
+        // 'plain' keeps the ledger; 'stack' is a ledger whose rows stack under their first cell on a phone.
+        if (spec !== undefined && spec.kind !== 'plain' && spec.kind !== 'stack') return figures.figureTable(spec, it.table.cols.map((c) => esc(c)), it.table.rows.map((r) => ({ cells: r.cells.map((c, i) => ({ html: esc(c), text: c, cls: i === 0 ? '' : r.cls?.[i - 1] ?? '' })) })));
+        // A stacked table's cells are words under their label, left as text, not centred as figures.
+        const stack = spec?.kind === 'stack';
+        const rows = it.table.rows.map((r) => r.cells.map((c, i) => (i === 0 ? { text: c } : { text: c, cls: `${stack ? '' : `vj-num${FIGURE.test(c) ? '' : ' vj-wraps'}`} ${r.cls?.[i - 1] ?? ''}` })));
+        rows.numeric = it.table.cols.map((_, i) => i > 0 && !stack);
+        if (stack) rows.stack = 'words';
         return ledger(it.table.cols, rows);
       }
       if (it.html !== undefined) return `<p class="vj-p ${it.cls ?? ''}">${it.html}</p>`;

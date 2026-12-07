@@ -7,7 +7,7 @@
 
 const SUPPORTED = ['en', 'de', 'fr', 'zh-CN', 'zh-TW', 'ja'];
 
-export async function install(ctx, { mergeLang, overEnglish, quoteGermanNames }) {
+export async function install(ctx, { mergeLang, overEnglish, quoteNamesFor }) {
   const read = async (lang) => {
     try {
       return await ctx.loadData(`languages/${lang}.json`);
@@ -45,13 +45,14 @@ export async function install(ctx, { mergeLang, overEnglish, quoteGermanNames })
     };
   }
 
-  // German: a place name with its own article goes in quotes after a preposition. Only the mod's own texts.
+  // German and French: a place name with its own article goes in quotes after a preposition. Only the mod's own texts.
   const template = globalThis.templateLangString;
-  if (typeof template === 'function' && typeof quoteGermanNames === 'function') {
+  if (typeof template === 'function' && typeof quoteNamesFor === 'function') {
     globalThis.templateLangString = function (id, vars, ...rest) {
       try {
         // eslint-disable-next-line no-undef
-        if (typeof setLang === 'string' && setLang === 'de' && typeof id === 'string' && id.startsWith('MOD_VOY_')) vars = quoteGermanNames(getLangString(id), vars);
+        const quote = typeof setLang === 'string' && typeof id === 'string' && id.startsWith('MOD_VOY_') ? quoteNamesFor(setLang) : undefined;
+        if (quote !== undefined) vars = quote(getLangString(id), vars);
       } catch {}
       return template.call(this, id, vars, ...rest);
     };

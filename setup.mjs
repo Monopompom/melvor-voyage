@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-07.760';
+export const BUILD = '2026-12-08.777';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = true;
 
@@ -28,8 +28,8 @@ export async function setup(ctx) {
   const log = DEV ? (...args) => console.log('[Voyage]', ...args) : () => {};
   console.info(`[Voyage] Far Shores — build ${BUILD}`);
   // Every player-facing text comes from languages/<code>.json (Translatable text); merged before anything reads it.
-  const { mergeLang, overEnglish, quoteGermanNames, TEXT_ITEMS, TEXT_SHOP } = await ctx.loadModule('src/lang-merge.mjs');
-  await (await ctx.loadModule('src/lang.mjs')).install(ctx, { mergeLang, overEnglish, quoteGermanNames });
+  const { mergeLang, overEnglish, quoteNamesFor, TEXT_ITEMS, TEXT_SHOP } = await ctx.loadModule('src/lang-merge.mjs');
+  await (await ctx.loadModule('src/lang.mjs')).install(ctx, { mergeLang, overEnglish, quoteNamesFor });
 
   // Hard requirement: Atlas of Discovery. Without it the mod registers nothing and never throws.
   const hasAoD = () => {
@@ -462,8 +462,17 @@ export async function setup(ctx) {
   const { shortNumber, decimal, wideCount } = await ctx.loadModule('src/number-format.mjs');
   // Every popup we open runs this on render: skill names get their icon and bold.
   const skillNamesMod = await ctx.loadModule('src/skill-names.mjs');
+  // German and French: a place's own article after a preposition goes in quotes in marked popup lines too (the set-off
+  // title).
+  helpLayout.setMarkQuote((key, marks) => {
+    // eslint-disable-next-line no-undef
+    const quote = typeof setLang === 'string' && key.startsWith('MOD_VOY_') ? quoteNamesFor(setLang) : undefined;
+    return quote === undefined ? marks : quote(getLangString(key), marks);
+  });
   state.popupDidRender = (popup) => {
     skillNamesMod.didRender(popup);
+    // eslint-disable-next-line no-undef
+    try { if (setLang === 'zh-CN' || setLang === 'zh-TW') helpLayout.phraseBreaks(popup?.querySelector?.('.swal2-title'), setLang); } catch (e) { log('title breaks failed', e); }
     try { state.tips?.popup(popup); } catch (e) { log('popup tooltips failed', e); }
   };
   // A tap on a greyed option says why, on a phone too, where a tooltip needs a long press.
@@ -518,8 +527,13 @@ export async function setup(ctx) {
   unlocks.install(ctx, { state, log });
   // The ship keeps its state in the skill's save, so without the skill it stays inert and travel is vanilla.
   const ship = shipMod.install(ctx, { state, model, shipModel, terrainMod, helpLayout, log });
-  // Careening (the flat mechanics) ends on the skill's passive tick, online and offline.
-  { const s = voyageSkill(); if (s !== undefined) s.shipTick = () => ship.careenTick(); }
+  // Ship fittings and the voyage's terms (round 7). A failure: no fittings, every vessel sails bare.
+  try {
+    state.fittingsModel = await ctx.loadModule('src/fittings-model.mjs');
+    (await ctx.loadModule('src/fittings.mjs')).install(ctx, { state, F: state.fittingsModel, log });
+  } catch (e) { console.error('[Voyage] fittings failed to load; vessels sail without them', e); state.fittings = undefined; }
+  // Careening (the flat mechanics) and fitting changes end on the skill's passive tick, online and offline.
+  { const s = voyageSkill(); if (s !== undefined) s.shipTick = () => { ship.careenTick(); state.fittings?.tick?.(); }; }
   state.markers = markers.install(ctx, { state, log });
   // Land upgrades and the Crossroads Sign (build .162). A failure leaves the game's prices and buffs.
   try {
@@ -541,6 +555,15 @@ export async function setup(ctx) {
     crew = (await ctx.loadModule('src/crew.mjs')).install(ctx, { state, CM: crewModel, shipModel, terrainMod, helpLayout, log });
     state.crewModel = crewModel;
   } catch (e) { console.error('[Voyage] the crew failed to load; Folks stay ashore', e); state.crew = undefined; }
+  // Crew duties (round 7): Worker Folks jobs worked aboard. A failure: no duties, the crew is carried.
+  try {
+    state.dutiesModel = await ctx.loadModule('src/duties-model.mjs');
+    (await ctx.loadModule('src/duties.mjs')).install(ctx, { state, D: state.dutiesModel, log });
+  } catch (e) { console.error('[Voyage] crew duties failed to load; the crew is carried', e); state.duties = undefined; }
+  // Fittings and duties on screen (round 7): slots, pickers, the Set off band. A failure: nothing drawn, the rules hold.
+  try {
+    if (state.fittingsModel !== undefined) (await ctx.loadModule('src/fit-ui.mjs')).install(ctx, { state, F: state.fittingsModel, D: state.dutiesModel, shipModel, helpLayout, decimal, log });
+  } catch (e) { console.error('[Voyage] the fittings screens failed to load', e); state.fitUi = undefined; }
   // Folks walking alone (phase 6d): the road over known land and the walks in the save. A failure: nobody walks.
   try {
     state.walks = (await ctx.loadModule('src/walks.mjs')).install(ctx, { state, W: await ctx.loadModule('src/walk-model.mjs'), S: storesModel, C: await ctx.loadModule('src/clock-model.mjs'), helpLayout, log });

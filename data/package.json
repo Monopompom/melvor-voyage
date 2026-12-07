@@ -343,6 +343,84 @@
         "tier": 3,
         "action": "voyage:Voyage",
         "consumesOn": []
+      },
+      {
+        "itemType": "Item",
+        "id": "Galley_Stove",
+        "name": "Galley Stove",
+        "category": "Voyage",
+        "type": "Misc",
+        "media": "assets/hot_meal.webp",
+        "customDescription": "A ship’s fitting: by day the rations aboard go further, and it burns fuel. Put it in a vessel’s slot on the Voyage page, at a port.",
+        "ignoreCompletion": true,
+        "obtainFromItemLog": false,
+        "golbinRaidExclusive": false,
+        "sellsFor": 2000
+      },
+      {
+        "itemType": "Item",
+        "id": "Sweeps",
+        "name": "Sweeps",
+        "category": "Voyage",
+        "type": "Misc",
+        "media": "assets/hull_dinghy.webp",
+        "customDescription": "A small boat’s fitting: long oars to row into the wind. Put it in a slot on the Voyage page, at a port.",
+        "ignoreCompletion": true,
+        "obtainFromItemLog": false,
+        "golbinRaidExclusive": false,
+        "sellsFor": 1500
+      },
+      {
+        "itemType": "Item",
+        "id": "Copper_Sheathing",
+        "name": "Copper Sheathing",
+        "category": "Voyage",
+        "type": "Misc",
+        "media": "assets/hull_condition.webp",
+        "customDescription": "A ship’s fitting: the hull wears less, but sails a little slower. Put it in a slot on the Voyage page, at a port.",
+        "ignoreCompletion": true,
+        "obtainFromItemLog": false,
+        "golbinRaidExclusive": false,
+        "sellsFor": 3000
+      },
+      {
+        "itemType": "Item",
+        "id": "Cannon_Deck",
+        "name": "Cannon Deck",
+        "category": "Voyage",
+        "type": "Misc",
+        "media": "assets/grapeshot.webp",
+        "customDescription": "A big ship’s fitting: more Broadsides in a fight at sea, a heavier ship. Put it in a slot on the Voyage page, at a port.",
+        "ignoreCompletion": true,
+        "obtainFromItemLog": false,
+        "golbinRaidExclusive": false,
+        "sellsFor": 12000
+      },
+      {
+        "itemType": "Item",
+        "id": "Carpenters_Locker",
+        "name": "Carpenter’s Locker",
+        "category": "Voyage",
+        "type": "Misc",
+        "media": "assets/pitch.webp",
+        "customDescription": "A big ship’s fitting: patch the hull at sea. It takes hold slots. Put it in a slot on the Voyage page, at a port.",
+        "ignoreCompletion": true,
+        "obtainFromItemLog": false,
+        "golbinRaidExclusive": false,
+        "sellsFor": 6000
+      },
+      {
+        "itemType": "Item",
+        "id": "Smugglers_Hold",
+        "name": "Smuggler’s Hold",
+        "category": "Voyage",
+        "type": "Misc",
+        "media": "assets/crate.webp",
+        "customDescription": "A big ship’s fitting: a toll misses the goods worth most, unless a fight finds them. Put it in a slot on the Voyage page, at a port.",
+        "ignoreCompletion": true,
+        "obtainFromItemLog": false,
+        "golbinRaidExclusive": false,
+        "sellsFor": 8000
       }
     ],
     "skillData": [
@@ -421,6 +499,52 @@
                 }
               ],
               "currencyCosts": []
+            },
+            {
+              "id": "Carpenters_Locker",
+              "level": 50,
+              "productID": "voyage:Carpenters_Locker",
+              "baseQuantity": 1,
+              "baseExperience": 400,
+              "categoryID": "melvorF:Bags",
+              "itemCosts": [
+                {
+                  "id": "melvorD:Teak_Logs",
+                  "quantity": 60
+                },
+                {
+                  "id": "melvorD:Leather",
+                  "quantity": 10
+                },
+                {
+                  "id": "voyage:Pitch",
+                  "quantity": 20
+                }
+              ],
+              "currencyCosts": []
+            },
+            {
+              "id": "Smugglers_Hold",
+              "level": 55,
+              "productID": "voyage:Smugglers_Hold",
+              "baseQuantity": 1,
+              "baseExperience": 500,
+              "categoryID": "melvorF:Bags",
+              "itemCosts": [
+                {
+                  "id": "melvorD:Maple_Logs",
+                  "quantity": 80
+                },
+                {
+                  "id": "melvorD:Leather",
+                  "quantity": 20
+                },
+                {
+                  "id": "voyage:Pitch",
+                  "quantity": 30
+                }
+              ],
+              "currencyCosts": []
             }
           ]
         }
@@ -448,6 +572,67 @@
                 {
                   "id": "voyage:Sack",
                   "quantity": 50
+                }
+              ],
+              "currencyCosts": []
+            },
+            {
+              "id": "Galley_Stove",
+              "level": 40,
+              "productID": "voyage:Galley_Stove",
+              "baseQuantity": 1,
+              "baseExperience": 250,
+              "categoryID": "melvorD:SteelGear",
+              "itemCosts": [
+                {
+                  "id": "melvorD:Steel_Bar",
+                  "quantity": 30
+                },
+                {
+                  "id": "melvorD:Iron_Bar",
+                  "quantity": 20
+                }
+              ],
+              "currencyCosts": []
+            },
+            {
+              "id": "Copper_Sheathing",
+              "level": 45,
+              "productID": "voyage:Copper_Sheathing",
+              "baseQuantity": 1,
+              "baseExperience": 300,
+              "categoryID": "melvorD:SteelGear",
+              "itemCosts": [
+                {
+                  "id": "melvorD:Bronze_Bar",
+                  "quantity": 60
+                },
+                {
+                  "id": "melvorD:Steel_Bar",
+                  "quantity": 30
+                }
+              ],
+              "currencyCosts": []
+            },
+            {
+              "id": "Cannon_Deck",
+              "level": 60,
+              "productID": "voyage:Cannon_Deck",
+              "baseQuantity": 1,
+              "baseExperience": 600,
+              "categoryID": "melvorD:MithrilGear",
+              "itemCosts": [
+                {
+                  "id": "melvorD:Mithril_Bar",
+                  "quantity": 50
+                },
+                {
+                  "id": "melvorD:Steel_Bar",
+                  "quantity": 40
+                },
+                {
+                  "id": "melvorD:Iron_Bar",
+                  "quantity": 100
                 }
               ],
               "currencyCosts": []
@@ -533,6 +718,28 @@
                 },
                 {
                   "id": "voyage:Pitch",
+                  "quantity": 50
+                }
+              ],
+              "currencyCosts": []
+            }
+          ]
+        }
+      },
+      {
+        "skillID": "melvorD:Fletching",
+        "data": {
+          "recipes": [
+            {
+              "id": "Sweeps",
+              "level": 35,
+              "productID": "voyage:Sweeps",
+              "baseQuantity": 1,
+              "baseExperience": 200,
+              "categoryID": "melvorF:Longbows",
+              "itemCosts": [
+                {
+                  "id": "melvorD:Maple_Logs",
                   "quantity": 50
                 }
               ],

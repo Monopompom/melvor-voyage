@@ -24,3 +24,23 @@ test('message body: always centred, however many lines', () => {
   assert.match(msgHtml(['a', 'b', 'c', 'd']), /text-center/);
   assert.doesNotMatch(msgHtml(['a', 'b', 'c', 'd']), /text-left/);
 });
+
+test('message marks: the language may touch the marked names (German quotes an article after a preposition)', async () => {
+  const { setMarkQuote } = await import('../src/help-layout.mjs');
+  const { quoteGermanNames } = await import('../src/lang-merge.mjs');
+  const de = 'Nach ${name} aufbrechen?';
+  setMarkQuote((key, marks) => quoteGermanNames(key, marks));
+  try {
+    const s = marked((key, vars) => tf(key, vars), de, {}, { name: '<span class="t">Der unheilvolle Hafen</span>' });
+    assert.equal(s, 'Nach <span class="t">„Der unheilvolle Hafen“</span> aufbrechen?');
+    assert.equal(marked(tf, 'Ziel: ${name}', {}, { name: '<b>Der Hafen</b>' }), 'Ziel: <b>Der Hafen</b>');
+  } finally { setMarkQuote(null); }
+});
+
+test('Chinese title breaks: between words, never before closing or after opening punctuation', async () => {
+  const { breakPoints } = await import('../src/help-layout.mjs');
+  assert.deepEqual(breakPoints(['停止', '你的', '小艇', '上', '的', '施工', '？']), [1, 2, 3, 4, 5]);
+  assert.deepEqual(breakPoints(['出发', '前往', '恶兆', '港口', '？']), [1, 2, 3]);
+  assert.deepEqual(breakPoints(['（', '船体', '）', '好']), [3]);
+  assert.deepEqual(breakPoints(['一']), []);
+});

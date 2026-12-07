@@ -137,7 +137,7 @@ export function install(ctx, { state, G, log }) {
     /** A band's toll with the cut on it. */
     tollOf: (toll) => G.tollOf(toll, effects()),
     /** Hull wear points given back after a move that took `taken`. */
-    forgiveWear: (taken) => G.forgiveWear(taken, effects().wearCut),
+    forgiveWear: (taken, extra = 0) => G.forgiveWear(taken, effects().wearCut + (Number.isFinite(extra) && extra > 0 ? extra : 0)),
     /** The night sight with the gear's hexes on a lit sea hex. */
     sightWith: (d) => G.sightWith(d, effects()),
     afterMove,

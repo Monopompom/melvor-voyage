@@ -368,6 +368,7 @@ div:has(> .voyage-stores-note:not(.d-none)) { flex-wrap: wrap; }
    label on its own line, the values under it in their columns (the UI/UX review, 7 Dec 2026). */
 .voyage-ui .swal2-html-container, .voyage-ui .swal2-title { overflow-wrap: normal; word-break: normal; }
 html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-title { word-break: auto-phrase; } /* Japanese keeps its phrase breaks */
+.swal2-title.voyage-phrases, .voyage-ui .swal2-title.voyage-phrases { word-break: keep-all; } /* Chinese titles break only at the <wbr> between words */
 @media (max-width: 575.98px) {
   .voyage-help-table.voyage-help-wide { grid-template-columns: repeat(var(--voyage-help-cols, 1), minmax(0, 1fr)); }
   .voyage-help-wide > .voyage-help-first { grid-column: 1 / -1; border-bottom: 0; padding-bottom: 0; }
@@ -405,7 +406,7 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
 }
 /* Every green button on the page one width (build .157, the user). Alone at a band's foot it is centred (hull repairs .158, the ship block's build, upgrade and buy .182, the user); in an amount row
    it sits at the row's right (.voyage-hold-go above). */
-:root { --voyage-main-width: 15rem; } /* 15rem (was 13): "Stock up (+12,345 food)" on one line (the user, 4 Nov 2026) */
+:root { --voyage-main-width: 18rem; } /* 18rem (15 since 4 Nov 2026, 13 before): German "Reparieren auf 100 % (1h 12m)" on one line (the user, 7 Dec 2026); still the page's one green width, full width on a phone */
 .voyage-hold-main { display: flex; justify-content: center; padding-top: 12px; }
 #voyage-container .voyage-hold-main .btn-success, #voyage-container .voyage-hold-go, #voyage-container .voyage-plan-buttons .btn-success { width: var(--voyage-main-width); max-width: 100%; min-height: 40px; }
 /* Two vessels (build .150): the bank's choice of hold, the brig's heading on the Ship tab, and both holds side by side. */
@@ -1131,6 +1132,9 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 }
 .voyage-plan-by-note { width: 100%; font-size: .875rem; margin-top: 4px; }
 @media (pointer: coarse) { .voyage-plan-by .btn { min-height: 40px; } }
+/* Chinese labels break only where the string marks it (a zero-width space between words), never inside a word
+   such as 海克斯 in a narrow button. */
+.voyage-plan-by .btn:lang(zh) { word-break: keep-all; }
 .voyage-plan-bit { display: inline-flex; align-items: center; margin-right: 16px; white-space: nowrap; }
 .voyage-plan-bit i { width: 1.2em; margin-right: 6px; color: var(--voyage-label); text-align: center; }
 .voyage-plan-ico { width: 20px; height: 20px; margin-right: 6px; }
@@ -1356,7 +1360,6 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 .voyage-cargo-empty { padding: 10px 12px; border-radius: 6px; background: var(--voyage-well); text-align: center; }
 .voyage-cargo-foot { text-align: center; margin-top: 6px; }
 /* Under the page's Errands the note sits left, with the text above it (the user, build .239); the board's stay centred. */
-.voyage-errands-foot { text-align: left; }
 .voyage-errand { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; margin-bottom: 8px; border-radius: 6px; background: var(--voyage-well); }
 .voyage-harbour-line { display: flex; flex-direction: column; align-items: stretch; gap: 6px; } /* the note on its line, the board button full width under it like Manage voyage (.308, the user) */
 /* The harbour and outpost rows are rows like Crew and Stock up (the user, 29 Oct 2026): the label and its text on one
@@ -2336,3 +2339,45 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
   .voyage-route-icon { width: 40px; height: 40px; }
   #voyage-route .btn { min-height: 40px; }
 }
+
+/* Ship fittings and crew duties (round 7). A vessel's slots: the hold's recessed crate cell, the fitting's icon in it,
+   its name under it; an empty slot a plus, a locked one the lock and the hull that opens it. */
+/* Three columns at most (a galleon's 3 slots, or 2 and the locked one): one row on a phone too, a column shrinking
+   from 6rem to fit (the user, 8 Dec 2026: "Can we fit all 3 on one row?"). */
+.voyage-fit-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 6rem)); gap: 8px; }
+.voyage-fit-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.voyage-fit-slot { cursor: pointer; }
+.voyage-fit-slot > .fa { font-size: 1.25rem; position: relative; }
+.voyage-fit-empty { color: var(--voyage-label); border-style: dashed; }
+@media (hover: hover) { .voyage-fit-empty:hover { color: var(--voyage-label-hover); border-color: rgba(84, 166, 232, .6); } }
+.voyage-fit-locked { cursor: default; opacity: var(--voyage-locked-alpha); }
+.voyage-fit-busy { cursor: pointer; } /* a tap asks to stop the change (.770) */
+.voyage-fit-busy img { position: relative; width: 58%; height: 58%; object-fit: contain; opacity: .55; }
+.voyage-fit-name { font-size: .9rem; line-height: 1.25; text-align: center; word-break: normal; overflow-wrap: normal; hyphens: auto; text-wrap: balance; max-width: 100%; }
+/* The pickers: a row's second line (what it does, or why it can't), and the about box under the pick. */
+.voyage-pick-two { display: inline-flex; flex-direction: column; min-width: 0; white-space: normal; text-align: left; }
+.voyage-pick-two small { font-size: .9rem; line-height: 1.3; }
+/* On the picked row's blue the muted note reads in the row's own white (Light's grey is under 3:1 there). */
+.dropdown-item.active .voyage-pick-two small.text-muted, .dropdown-item:active .voyage-pick-two small.text-muted { color: rgba(255, 255, 255, .85) !important; }
+.voyage-fit-pick .dropdown-item { display: flex; align-items: flex-start; gap: 0; white-space: normal; }
+.voyage-fit-pick .dropdown-item .voyage-plan-pick-ico { margin-top: 2px; }
+.voyage-pick-off { opacity: 1; }
+.voyage-pick-off > .voyage-plan-pick-ico, .voyage-pick-off .voyage-pick-two > span { opacity: var(--voyage-locked-alpha); }
+.voyage-fit-about { line-height: 1.45; }
+.voyage-fit-row { display: flex; align-items: flex-start; gap: 8px; line-height: 1.45; }
+.voyage-fit-row + .voyage-fit-row { margin-top: 8px; }
+/* Crew rows: the duty line under the name. */
+.voyage-crew-duty { line-height: 1.35; margin-top: 2px; }
+/* Set off: the Aboard band. */
+.voyage-aboard-row { display: flex; align-items: flex-start; gap: 8px; line-height: 1.45; }
+.voyage-aboard-row .voyage-clock-icon { margin-top: 2px; }
+.voyage-aboard-row + .voyage-aboard-row { margin-top: 4px; }
+.voyage-aboard-idle { margin-top: 4px; }
+.voyage-aboard-fx { display: block; } /* the duty's effect on its own line under the Folk (the user, 7 Dec 2026) */
+
+/* A fitting ready (round 7, the user 7 Dec 2026): an icon-only button after the vessel's name in the Here panel, in the
+   "?" button's form (no band or border, 32px target, 40px on touch), green as a thing you can do now. */
+#voyage-here .voyage-fit-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; margin: -6px 0 -6px 2px; padding: 0; border: 0; background: none; color: #30c78d; font-size: 1rem; line-height: 1; vertical-align: middle; }
+@media (hover: hover) { #voyage-here .voyage-fit-badge:hover { color: #5ee0ab; } }
+#voyage-here .voyage-fit-badge:focus-visible { outline: 2px solid #5cace5; outline-offset: 1px; }
+@media (pointer: coarse) { #voyage-here .voyage-fit-badge { min-width: 40px; min-height: 40px; margin: -10px 0 -10px 0; } }

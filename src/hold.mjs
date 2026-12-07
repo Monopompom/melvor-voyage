@@ -283,7 +283,22 @@ export function install(ctx, { state, shipModel, helpLayout, log }) {
     log(`${dropped.length} crate(s) overboard from the ${kind}'s hold: ${dropped.map((e) => `${e.qty} ${e.id}`).join(', ')}`);
     return dropped.map((e) => ({ item: game.items.getObjectByID(e.id), qty: e.qty, cargo: e.cargo }));
   };
-  const api = { hold, slots, contents, blocker, stow: stowItem, take: takeItem, sell: sellItem, jettison, kinds, reachable, defaultKind, hullName, refuseAmount };
+  /** The GP a hold slot would sell for (0 for an item the game no longer knows or that sells for another currency). */
+  const worthOf = (e) => { try { const it = game.items.getObjectByID(e.id); return it !== undefined && it.sellsFor.currency === game.gp ? it.sellsFor.quantity * e.qty : 0; } catch { return 0; } };
+  /** Each slot's worth, in the hold's order (the smuggler's hold hides the best of them, round 7). */
+  const slotWorths = (kind = 'ship') => hold(kind).map(worthOf);
+  /** A band finds the smuggler's hold (round 7): the `n` slots worth most are taken. Returns what went, as jettison. */
+  const seizeBest = (n, kind = 'ship') => {
+    if (!(n > 0) || !usable()) return [];
+    const h = hold(kind);
+    const best = h.map((e, i) => [worthOf(e), i]).filter((x) => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, n).map((x) => x[1]);
+    if (best.length === 0) return [];
+    write(kind, h.filter((_, i) => !best.includes(i)));
+    const taken = best.map((i) => h[i]);
+    log(`the smuggler's hold found: ${taken.map((e) => `${e.qty} ${e.id}`).join(', ')}`);
+    return taken.map((e) => ({ item: game.items.getObjectByID(e.id), qty: e.qty, cargo: e.cargo }));
+  };
+  const api = { hold, slots, contents, blocker, stow: stowItem, take: takeItem, sell: sellItem, jettison, slotWorths, seizeBest, kinds, reachable, defaultKind, hullName, refuseAmount };
   state.hold = api;
   return api;
 }

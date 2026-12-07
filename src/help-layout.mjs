@@ -49,7 +49,14 @@ export const mark = {
  * with no media gets the pause icon (doing nothing). `labelId` names the pick. Wire it in the popup's didOpen with
  * bindPick.
  */
-const pickFace = (c) => `${c?.media ? `<img class="voyage-plan-pick-ico" src="${esc(c.media)}" alt="">` : '<i class="fa fa-pause-circle voyage-plan-pick-ico" aria-hidden="true"></i>'}<span>${esc(c?.label ?? '')}</span>`;
+const pickIcon = (c) => (c?.media ? `<img class="voyage-plan-pick-ico" src="${esc(c.media)}" alt="">` : `<i class="fa ${c?.fa ?? 'fa-pause-circle'} voyage-plan-pick-ico" aria-hidden="true"></i>`);
+const pickFace = (c) => `${pickIcon(c)}<span>${esc(c?.label ?? '')}</span>`;
+/**
+ * A menu row: the face, and under the words a `note` (round 7: what a duty or fitting does, or why it can't be picked,
+ * in view, never tooltip-only). An `off` choice is greyed and can't be picked; its note is the reason, amber.
+ */
+const pickRow = (c) => (c.note === undefined ? pickFace(c)
+  : `${pickIcon(c)}<span class="voyage-pick-two"><span>${esc(c.label ?? '')}</span><small class="d-block ${c.off ? 'text-warning' : 'text-muted'}">${esc(c.note)}</small></span>`);
 /**
  * The mod's one dropdown: a light toggle showing the pick, named by its label and the pick, over a menu. `before` sits
  * ahead of the toggle (a hidden value), `attrs` go on the toggle.
@@ -58,10 +65,12 @@ export const dropdownHtml = ({ id, labelId, face, items, before = '', attrs = ''
   + `${before}<button type="button" id="${id}-toggle" class="btn btn-light dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" aria-labelledby="${labelId} ${id}-toggle"${attrs}>${face}</button>`
   + `<div class="dropdown-menu overflow-y-auto" aria-labelledby="${id}-toggle">${items}</div></div>`;
 export const pickHtml = (id, labelId, choices, value) => {
-  const on = choices.find((c) => c.value === value) ?? choices[0];
+  const on = choices.find((c) => c.value === value && !c.off) ?? choices.find((c) => !c.off) ?? choices[0];
   return dropdownHtml({
     id, labelId, face: pickFace(on), before: `<input type="hidden" id="${id}" value="${esc(on?.value ?? '')}">`, attrs: ` data-voyage-pick="${id}"`,
-    items: choices.map((c) => `<a class="dropdown-item pointer-enabled${c === on ? ' active' : ''}" role="button" data-voyage-pick-for="${id}" data-value="${esc(c.value)}">${pickFace(c)}</a>`).join(''),
+    items: choices.map((c) => (c.off
+      ? `<a class="dropdown-item disabled voyage-pick-off" role="button" aria-disabled="true" tabindex="-1">${pickRow(c)}</a>`
+      : `<a class="dropdown-item pointer-enabled${c === on ? ' active' : ''}" role="button" data-voyage-pick-for="${id}" data-value="${esc(c.value)}" data-face="${esc(pickFace(c))}">${pickRow(c)}</a>`)).join(''),
   });
 };
 /** Wires a pickHtml inside `el`: a choice sets the hidden value, the toggle's face and the menu's active row. */
@@ -70,7 +79,9 @@ export const bindPick = (el, id) => {
   const toggle = el.querySelector(`[data-voyage-pick="${id}"]`);
   el.querySelectorAll(`[data-voyage-pick-for="${id}"]`).forEach((a) => a.addEventListener('click', () => {
     if (input !== null) input.value = a.dataset.value ?? '';
-    if (toggle !== null) toggle.innerHTML = a.innerHTML;
+    // The toggle shows the face only (icon and words), not a row's note.
+    if (toggle !== null) toggle.innerHTML = a.dataset.face ?? a.innerHTML;
+    input?.dispatchEvent(new Event('change'));
     el.querySelectorAll(`[data-voyage-pick-for="${id}"]`).forEach((b) => b.classList.toggle('active', b === a));
   }));
 };
@@ -104,11 +115,47 @@ export const titleName = (s) => `<span class="voyage-title-name">${esc(s)}</span
 export const waysHtml = (head, rows) => `<div class="voyage-section voyage-ways text-left">${head ? `<div class="voyage-clock-head">${esc(head)}</div>` : ''}`
   + rows.map((r) => `<div class="voyage-adrift-way${r.cls ? ` ${r.cls}` : ''}">${r.icon.startsWith('<') ? r.icon : `<i class="fa fa-fw ${r.icon} text-muted" aria-hidden="true"></i>`}<span><b>${esc(r.lead)}</b> ${r.html}</span></div>`).join('')
   + '</div>';
+let markQuote = null;
+/** Set once at load: `(key, marks) → marks`, the language's touch on marked names (German quotes). */
+export const setMarkQuote = (fn) => { markQuote = typeof fn === 'function' ? fn : null; };
+
+// Chinese titles break at words, not inside one ("停止你的小|艇上的施工"): the game keeps <html lang="en">, and CSS has
+// no phrase breaks for Chinese (auto-phrase is Japanese only). The browser's word segmenter finds the words, a <wbr>
+// goes between them (never before closing punctuation or after opening), and the title breaks only there
+// (`.voyage-phrases`: word-break: keep-all). Without Intl.Segmenter the title keeps the normal breaks.
+const CJK = /[㐀-鿿豈-﫿]/;
+const NO_BREAK_BEFORE = /^[\p{Pe}\p{Pf}\p{Po}\s]/u;
+const NO_BREAK_AFTER = /[\p{Ps}\p{Pi}\s]$/u;
+/** Where a <wbr> goes between word segments: the indexes of the segments a break may come before. */
+export const breakPoints = (parts) => parts.map((p, i) => i > 0 && !NO_BREAK_BEFORE.test(p) && !NO_BREAK_AFTER.test(parts[i - 1])).flatMap((ok, i) => (ok ? [i] : []));
+export const phraseBreaks = (el, lang) => {
+  if (!el || typeof Intl === 'undefined' || typeof Intl.Segmenter !== 'function') return;
+  if (el.dataset.voyageWords === el.textContent) return;
+  const seg = new Intl.Segmenter(lang, { granularity: 'word' });
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    if (!CJK.test(node.data)) continue;
+    const parts = [...seg.segment(node.data)].map((s) => s.segment);
+    const at = new Set(breakPoints(parts));
+    if (at.size === 0) continue;
+    const frag = document.createDocumentFragment();
+    parts.forEach((p, i) => { if (at.has(i)) frag.append(document.createElement('wbr')); frag.append(p); });
+    node.replaceWith(frag);
+  }
+  el.classList.add('voyage-phrases');
+  el.dataset.voyageWords = el.textContent;
+};
+
 /**
  * A lang string as one escaped HTML line, with some of its vars marked: `marks` maps a var to its HTML (from `mark`),
  * the other vars go in as plain text. `tf` is the file's `t(key, vars)`.
  */
 export const marked = (tf, key, vars, marks = {}) => {
+  // The lang string sees placeholders here, not the names, so the language's own touch on names (German quotes a
+  // place's article after a preposition) is applied to the marks themselves.
+  if (markQuote !== null) { try { marks = markQuote(key, marks) ?? marks; } catch {} }
   const keys = Object.keys(marks);
   const ph = Object.fromEntries(keys.map((k, i) => [k, `\u0000${i}\u0000`]));
   let s = esc(tf(key, { ...vars, ...ph }));

@@ -430,7 +430,8 @@ export function moveText(s, m) {
 // ---- a fight --------------------------------------------------------------------------------------------------------
 /**
  * opt: { band, tier, seed, strength?, deck: [card ids], where: 'land'|'sea', cannons, hull, charms: [ids], tilt:
- * { skill: ±1 }, gp, toll, battered, folk, know: [trick ids] or 'all', learn }. Without `strength` the band has the
+ * { skill: ±1 }, gp, toll, battered, folk, know: [trick ids] or 'all', learn, broadsideN, firstHand, peek }. The last three
+ * are the voyage's terms (round 7): a Gunner's Broadside and opening draw, a seasoned Lookout's first look. Without `strength` the band has the
  * tier's fixed strength × a random 0.8 to 1.2.
  */
 export function newFight(opt) {
@@ -475,7 +476,9 @@ export function tiltOf(s, id) {
 export function cardN(s, c) {
   const d = CARDS[c.id];
   if (d.n == null) return null;
-  let n = d.n + tiltOf(s, c.id);
+  // A Gunner aboard (round 7, the voyage's terms): the big ship's Broadside hits harder.
+  const base = c.id === 'broadside' && Number.isFinite(s?.opt?.broadsideN) && s.opt.broadsideN > d.n ? s.opt.broadsideN : d.n;
+  let n = base + tiltOf(s, c.id);
   if (d.skill === 'Defence' && s.charms.has('cape')) n += 1;
   return Math.max(1, n);
 }
@@ -485,7 +488,8 @@ function startRound(s) {
   s.round += 1;
   s.plays = PLAYS; s.suits = {}; s.cardsThisRound = 0; s.dealt = 0;
   s.evade = false; s.calledOff = false; s.outfoxed = false; s.steelBonus = 0; s.lastSuit = null;
-  s.mixed = 0; s.tossed = false; s.revealed = s.charms.has('lantern');
+  // A seasoned Lookout (round 7) shows the band's first move, as the lantern shows every one.
+  s.mixed = 0; s.tossed = false; s.revealed = s.charms.has('lantern') || (s.round === 1 && s.opt.peek === true);
   log(s, 'sys', 'MOD_VOY_ENC_LOG_ROUND', { n: s.round, of: s.maxRounds });
   if (s.fuse) {
     const f = s.fuse; s.fuse = 0;
@@ -494,7 +498,9 @@ function startRound(s) {
     log(s, 'you', 'MOD_VOY_ENC_LOG_KEG', { n: f });
     if (checkWin(s)) return;
   }
-  draw(s, Math.max(0, (s.round === 1 && s.charms.has('albatross') ? HAND + 1 : HAND) - s.hand.length));
+  // Round 1: the Albatross and a seasoned Gunner (round 7) each draw one more.
+  const first = s.round === 1 ? (s.charms.has('albatross') ? 1 : 0) + (Number.isInteger(s.opt.firstHand) && s.opt.firstHand > 0 ? s.opt.firstHand : 0) : 0;
+  draw(s, Math.max(0, HAND + first - s.hand.length));
 }
 
 /** Whether the card at hand index `i` can be played: `{ ok }` or `{ ok: false, why: key }`. */

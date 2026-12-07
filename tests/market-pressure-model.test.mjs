@@ -105,7 +105,7 @@ test('drained entries are pruned; the save keeps the newest, junk dropped', () =
 test('save v34 to v35: no market pressed, no happening, no map; the fields survive a reload', () => {
   const { market, happen, maps, ...old } = defaultSave();
   const { save, report } = loadSave(JSON.stringify({ ...old, v: 34 }));
-  assert.deepEqual(report.applied, [34]);
+  assert.deepEqual(report.applied, [34, 35]);
   assert.equal(save.v, SAVE_VERSION);
   assert.deepEqual(save.market, { p: {} });
   assert.deepEqual(save.happen, {});

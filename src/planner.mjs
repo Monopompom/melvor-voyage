@@ -216,8 +216,14 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     // The crew's berths and a hull hauled out to careen (build .386): refused here, with the reason, never mid-sea.
     let refused;
     try { const b = state.crew?.berthRefusal?.(steps); if (b !== undefined) refused = state.crew.berthWhy?.(b); } catch (e) { log('plan berth check failed', e); }
-    try { if (refused === undefined) { const c = state.ship?.careenRefusal?.(steps); if (c !== undefined) refused = state.ship.careenWhy?.(c); } } catch (e) { log('plan careen check failed', e); }
-    return { ...r, walk, steps, split, costs, counts, refused };
+    let refusedHint;
+    try {
+      if (refused === undefined) {
+        const c = state.ship?.careenRefusal?.(steps);
+        if (c !== undefined) { const parts = state.ship.careenWhyParts?.(c) ?? [state.ship.careenWhy?.(c), '']; refused = parts[0]; refusedHint = parts[1] || undefined; }
+      }
+    } catch (e) { log('plan careen check failed', e); }
+    return { ...r, walk, steps, split, costs, counts, refused, refusedHint };
   };
 
   // ---- arrival -----------------------------------------------------------------------------------------------------
@@ -598,7 +604,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const BY_SAME = { fast: 'MOD_VOY_PLAN_BY_SAME_FAST', hexes: 'MOD_VOY_PLAN_BY_SAME_HEXES' };
     const byNote = by !== 'cheap' && plan.same === true ? `<div class="voyage-plan-by-note text-muted">${esc(t(BY_SAME[by]))}</div>` : '';
     let rows = choices.length === 0 ? '' : row(t('MOD_VOY_PLAN_ROW_BY'), `<div class="voyage-plan-by" role="group" aria-label="${esc(t('MOD_VOY_PLAN_ROW_BY'))}">${choices.map((c) =>
-      `<button type="button" class="btn btn-sm btn-outline-info${c === by ? ' active' : ''}" aria-pressed="${c === by}" data-voyage-plan="by" data-by="${c}">${esc(t(BY_LABEL[c]))}</button>`).join('')}</div>${byNote}`);
+      `<button type="button" class="btn btn-sm btn-outline-info${c === by ? ' active' : ''}" lang="${esc(typeof setLang === 'string' ? setLang : 'en')}" aria-pressed="${c === by}" data-voyage-plan="by" data-by="${c}">${esc(t(BY_LABEL[c]))}</button>`).join('')}</div>${byNote}`);
     rows += row(t('MOD_VOY_PLAN_ROW_ROUTE'), parts.join(''));
     // Timed travel (phase 5a): how long the route takes and when you arrive.
     const clock = state.clock;
@@ -669,7 +675,9 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
       const lead = t(asked ? 'MOD_VOY_PLAN_REFUSE_WARN' : 'MOD_VOY_PLAN_REFUSE_WARN_ALL', { name: warn.label });
       warnHtml = `<div class="text-warning mb-2">${esc(lead)} ${warn.why}</div>`;
     }
-    out += section(`<div class="font-w600 mb-2 ${good ? 'text-success' : 'text-danger'}">${esc(verdict)}</div>${warnHtml}` +
+    // A hull hauled out: how to sail anyway goes on its own line under the refusal (the user, 7 Dec 2026).
+    const hint = plan.refused !== undefined && plan.refusedHint !== undefined ? `<span class="d-block font-w400 mt-1">${esc(plan.refusedHint)}</span>` : '';
+    out += section(`<div class="font-w600 mb-2 ${good ? 'text-success' : 'text-danger'}">${esc(verdict)}${hint}</div>${warnHtml}` +
       `<div class="voyage-plan-ledger">${rows}</div>`);
     // Then the buttons: Set off green, the rest blue outline (confirm green, navigation blue).
     if (opts.length > 1) {

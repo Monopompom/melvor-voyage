@@ -74,7 +74,7 @@ test('a saved galleon loads as one, the boat aboard kept', () => {
 
 test('a saved longboat loads as one', () => {
   const { save } = loadSave(JSON.stringify({ ...defaultSave(), boat: { hull: 'longboat', q: 3, r: -2, cond: 80 } }));
-  assert.deepEqual(save.boat, { hull: 'longboat', q: 3, r: -2, cond: 80, hold: [], aboard: false });
+  assert.deepEqual(save.boat, { hull: 'longboat', q: 3, r: -2, cond: 80, hold: [], fit: [null, null], aboard: false });
   assert.equal(holdSlots(save.boat, 1), 12);
 });
 
@@ -210,10 +210,10 @@ test('every water and shoal hex has a shore distance; land has none', async () =
 
 test('save v1 migrates up with no ship; a ship round-trips; a bad ship is dropped', () => {
   const { save, report } = loadSave(JSON.stringify({ v: 1, landHexes: 4, waterHexes: 0, backfilled: true }));
-  assert.deepEqual(report.applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
+  assert.deepEqual(report.applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
   // An old character has long since started, and has opened its journal.
   assert.deepEqual(save, { ...defaultSave(), landHexes: 4, backfilled: true, start: 'game', journal: { ...defaultSave().journal, opened: true } });
-  const withShip = { ...defaultSave(), boat: { ...dinghy(3, 7), cond: 64, hold: [], aboard: false }, ship: { hull: 'brig', q: 9, r: 1, cond: 70, hold: [] }, shipChecked: true };
+  const withShip = { ...defaultSave(), boat: { ...dinghy(3, 7), cond: 64, hold: [], fit: ['stove'], aboard: false }, ship: { hull: 'brig', q: 9, r: 1, cond: 70, hold: [], fit: [null, 'copper'] }, shipChecked: true };
   assert.deepEqual(loadSave(serializeSave(withShip)).save, withShip);
   assert.equal(loadSave(JSON.stringify({ ...withShip, boat: { hull: 'raft', q: 1, r: 1 } })).save.boat, null);
   assert.equal(loadSave(JSON.stringify({ ...withShip, boat: { hull: 'dinghy', q: 1.5, r: 1 } })).save.boat, null);
@@ -580,7 +580,7 @@ test('a hull below half sails each hex a quarter longer; a sound one, or none, a
 
 test('the save keeps a careen, and drops a broken one', () => {
   const careen = careenOf(30, 60, 5);
-  const boat = { hull: 'dinghy', q: 3, r: -2, cond: 30, hold: [], aboard: false, careen };
+  const boat = { hull: 'dinghy', q: 3, r: -2, cond: 30, hold: [], fit: [null], aboard: false, careen };
   assert.deepEqual(loadSave(JSON.stringify({ ...defaultSave(), boat })).save.boat, boat);
   assert.equal(loadSave(JSON.stringify({ ...defaultSave(), boat: { ...boat, careen: { at: 'x' } } })).save.boat.careen, undefined);
 });
@@ -620,4 +620,13 @@ test('Pitch goes on every log of the realm once, shared lists included, and on n
   assert.equal(has.length, 1);
   assert.ok(!abyssal.includes(pitch));
   assert.equal(S.addPitchToLogs(logs, 'm', pitch), 0);
+});
+
+test('careen: the locker\'s patch at sea takes ×2 a step and is kept in the save', () => {
+  const c = careenOf(30, 50, 1000, { x: 2, patch: true });
+  assert.deepEqual(c, { at: 1000, until: 1000 + 2 * CAREEN_STEP_MS * 2, from: 30, to: 50, x: 2, patch: true });
+  assert.equal(careenDone(c, 1000 + CAREEN_STEP_MS), 30, 'one plain step is half a patch step');
+  assert.equal(careenDone(c, 1000 + 2 * CAREEN_STEP_MS), 40);
+  assert.deepEqual(cleanCareen(c), c);
+  assert.deepEqual(careenOf(30, 50, 0), { at: 0, until: 2 * CAREEN_STEP_MS, from: 30, to: 50 }, 'a careen at a port is as it was');
 });

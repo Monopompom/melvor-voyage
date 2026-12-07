@@ -37,3 +37,14 @@ test('German names with an article are quoted after a preposition only', async (
   assert.equal(q('bei ${n}', vars), vars, 'numbers untouched, same object');
   assert.deepEqual(q('(jetzt bei ${name})', { name: 'Die Mine' }), { name: '„Die Mine“' });
 });
+
+test('French names with an article go in guillemets after a preposition only', async () => {
+  const { quoteFrenchNames: q, quoteNamesFor } = await import('../src/lang-merge.mjs');
+  assert.deepEqual(q('Appareiller vers ${name} ?', { name: 'Le port menaçant' }), { name: '« Le port menaçant »' });
+  assert.deepEqual(q('Tente près de <b>${name}</b>', { name: '<b>L’ascension périlleuse</b>' }), { name: '<b>« L’ascension périlleuse »</b>' });
+  assert.deepEqual(q('Partir d’${name}', { name: 'La mine' }), { name: '« La mine »' });
+  assert.deepEqual(q('${name} : port', { name: 'Le port' }), { name: 'Le port' }, 'not after a preposition');
+  assert.deepEqual(q('vers ${name}', { name: 'Lecture' }), { name: 'Lecture' }, 'a word that only starts like one');
+  assert.equal(quoteNamesFor('de')('bei ${name}', { name: 'Die Mine' }).name, '„Die Mine“');
+  assert.equal(quoteNamesFor('en'), undefined);
+});

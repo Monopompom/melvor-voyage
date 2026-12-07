@@ -76,7 +76,17 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
     if (step == null) return 1;
     const from = windAt(ms);
     if (from === undefined) return 1;
-    return W.windFactor(from, W.headingOf(step.dq ?? 0, step.dr ?? 0), (step.vessel ?? 'boat') === 'boat');
+    const heading = W.headingOf(step.dq ?? 0, step.dr ?? 0);
+    const f = W.windFactor(from, heading, (step.vessel ?? 'boat') === 'boat');
+    // The vessel's terms (round 7): sweeps and a Navigator take some of a foul wind's time off.
+    if (step.fx === undefined || heading === undefined) return f;
+    try { return state.fittings?.windWith?.(f, W.windGap(from, heading), step.fx) ?? f; } catch { return f; }
+  };
+  /** How a sailed step's heading meets the wind at `ms` (0 with it to 3 against), or undefined with no wind. */
+  const windGap = (step, ms) => {
+    const from = windOn() ? windAt(ms) : undefined;
+    const heading = W.headingOf(step?.dq ?? 0, step?.dr ?? 0);
+    return from === undefined || heading === undefined ? undefined : W.windGap(from, heading);
   };
   /**
    * The wind for the panel, strip and page: { from (a side index), side ("NW"), word ("north-west"), toward (the side it
@@ -535,6 +545,7 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
     },
     windOn,
     windFactor,
+    windGap,
     wind,
     /** The memo key of anything timed by the wind: '' when it does not apply. */
     windKey: () => (windOn() ? `${forced ?? ''}:${windNow()?.seed ?? ''}` : ''),

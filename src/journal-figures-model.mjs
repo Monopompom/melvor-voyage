@@ -93,6 +93,8 @@ export function figureTable(spec, cols, rows) {
 
 /** The Voyage page's help sections in the book: a heading's icon and how its tables are drawn, in order. */
 export const HELP_DRESS = {
+  // Round 7's word tables stack on a phone (a Chinese name column was one character a line at 375 px).
+  MOD_VOY_FIT_HEAD: { icon: 'fa-tools', figs: [{ kind: 'plain' }, { kind: 'stack' }] },
   MOD_VOY_HELP_HEAD_BANDS: { icon: 'fa-skull-crossbones' },
   MOD_VOY_HELP_HEAD_BERTHS: { icon: 'fa-bed', figs: [{ kind: 'pips', col: 1 }] },
   MOD_VOY_HELP_HEAD_CARGO: { icon: 'fa-box' },
@@ -105,6 +107,7 @@ export const HELP_DRESS = {
   MOD_VOY_HELP_HEAD_CREW_TRAITS: { icon: 'fa-certificate', figs: [{ kind: 'words' }] },
   MOD_VOY_HELP_HEAD_CREW_WALK: { icon: 'fa-walking' },
   MOD_VOY_HELP_HEAD_DISCOUNT: { icon: 'fa-tag' },
+  MOD_VOY_HELP_HEAD_DUTIES: { icon: 'fa-users-cog', figs: [{ kind: 'stack' }] },
   MOD_VOY_HELP_HEAD_FORAGE: { icon: 'fa-leaf', figs: [{ kind: 'bars', cols: [1, 2] }] },
   MOD_VOY_HELP_HEAD_LOADING: { icon: 'fa-dolly', figs: [{ kind: 'bars', cols: [1, 2] }] },
   MOD_VOY_HELP_HEAD_NIGHT: { icon: 'fa-moon', figs: [{ kind: 'tiles' }] },

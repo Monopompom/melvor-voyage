@@ -203,10 +203,23 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
 
   // ---- how strong a band is ------------------------------------------------------------------------------------------
   /** The fight's options for your kit, before the band (the calibration's and the fight's). */
-  const kitOpt = (where, tier) => {
+  const kitOpt = (where, tier, fight = false) => {
     const e = enc();
     const ship = where === 'sea' ? shipNow() : D.shipKit(undefined);
-    return { tier, where, deck: e === undefined ? E.STARTER.slice() : deckNow(), cannons: ship.cannons, hull: ship.hull, charms: charmsNow(), tilt: tilt(), gp: 50000, toll: 0 };
+    const out = { tier, where, deck: e === undefined ? E.STARTER.slice() : deckNow(), cannons: ship.cannons, hull: ship.hull, charms: charmsNow(), tilt: tilt(), gp: 50000, toll: 0 };
+    // The big ship's terms (round 7) count in a fight met, never in the measure of your strength: the cannon deck's
+    // Broadsides, the Gunner's hit and opening draw, a seasoned Lookout's first look.
+    if (fight && where === 'sea' && ship.hull) {
+      let fx;
+      try { fx = state.fittings?.effects?.('ship'); } catch { fx = undefined; }
+      if (fx !== undefined) {
+        out.cannons += fx.broadsides;
+        if (fx.hit > 9) out.broadsideN = fx.hit;
+        if (fx.firstHand > 0) out.firstHand = fx.firstHand;
+        if (fx.peek) out.peek = true;
+      }
+    }
+    return out;
   };
   // The ship counts in the key on land too, so one key covers both grounds (a new hull measures again). Supplies don't
   // count (the measure leaves them out), so using one up measures nothing again.
@@ -273,11 +286,22 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     let sum = 0;
     const kinds = ['ship', ...(state.ship?.vessel?.('boat')?.aboard === true ? ['boat'] : [])];
     for (const kind of kinds) {
+      // A smuggler's hold (round 7) keeps the big ship's four best crates out of the count.
+      if (kind === 'ship' && smuggling()) { sum += state.fittingsModel.smugglerSplit(state.hold?.slotWorths?.('ship') ?? []).counted; continue; }
       for (const it of state.hold?.contents?.(kind) ?? []) {
         try { if (it.item.sellsFor.currency === game.gp) sum += it.item.sellsFor.quantity * it.qty; } catch {}
       }
     }
     return sum;
+  };
+  /** The big ship sails with a smuggler's hold (the voyage's terms, or what is fitted now). */
+  const smuggling = () => { try { return state.fittings?.effects?.('ship')?.smuggler === true && state.fittingsModel !== undefined; } catch { return false; } };
+  /** A lost fight at sea, or a run from one: 1 time in 4 the band finds the smuggler's hold and takes all in it. */
+  const smugglerFound = (f, lines) => {
+    if (f.opt.where !== 'sea' || !smuggling() || Math.random() >= state.fittingsModel.SMUGGLER.found) return;
+    let gone = [];
+    try { gone = state.hold?.seizeBest?.(state.fittingsModel.SMUGGLER.crates, 'ship') ?? []; } catch (e) { log('encounters: smuggler\'s hold failed', e); }
+    if (gone.length > 0) lines.push(k('MOD_VOY_ENC_RES_SMUGGLER_FOUND', { n: `${gone.length}` }));
   };
   const seed = () => 1 + Math.floor(Math.random() * 0x7ffffffe);
   /** The toll band `b` asks at `p` from the GP you carry now (`{ toll, rule, gp, debt }`): ten points more if you owe it there. */
@@ -299,7 +323,7 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     const b = band ?? R.pickBand(E.bandsOf(p.where), Math.random());
     const roll = R.bandRoll(Math.random());
     const { toll, rule, gp, debt } = tollAt(p, b, hexGp);
-    const kit = kitOpt(p.where, p.tier);
+    const kit = kitOpt(p.where, p.tier, true);
     // The rival captain (round 5): his deck of captain cards, a little stronger for each he gained from you.
     const rival = b === 'rival' ? { rival: V.deckOf(e.rival, E) } : {};
     const more = b === 'rival' ? V.strengthMul(e.rival) : 1;
@@ -340,13 +364,21 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
    * (twice the odds on ground where you owe a band). True when a band is met and its popup opens; offline a band met
    * waits for your return and the trip goes on.
    */
+  /** A sea band's odds with the big ship's Lookout by day: its factor (1 on land, at night, in the small boat). */
+  const lookoutOdds = (p) => {
+    if (p.where !== 'sea' || state.ship?.inVessel?.() !== 'ship' || state.stores?.night?.() === true) return 1;
+    let f = 1;
+    try { f = state.fittings?.effects?.('ship')?.lookout ?? 1; } catch { f = 1; }
+    return Number.isFinite(f) && f > 0 && f <= 1 ? f : 1;
+  };
   const roll = (step, hex, hexGp = 0) => {
     const e = enc();
     if (e === undefined || e.fight !== null) return false;
     if (e.calm > 0 && !forced) { e.calm -= 1; return false; }
     const p = placeOf(step, hex);
     if (p === undefined || p.tier < 1) return false;
-    const m = forced ? { band: undefined } : R.meetOn(p.tier, Math.random(), owedOn(e, p));
+    // A Lookout on the big ship (round 7) spots sails by day: a sea band's odds lower.
+    const m = forced ? { band: undefined } : R.meetOn(p.tier, Math.random() / lookoutOdds(p), owedOn(e, p));
     if (m === undefined) return false;
     forced = false;
     // Bands met at sea bring the rival captain out (round 5); online, a sea band may be him, more often on the seas
@@ -370,7 +402,7 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     const roll = R.bandRoll(Math.random());
     // Bands that met only your walking Folks claim nothing of your GP: you answer for them with your deck.
     const gp = R.foldMine(e.away) ? Math.max(0, Math.floor(game.gp.amount)) : 0;
-    const kit = kitOpt(lead.where, lead.tier);
+    const kit = kitOpt(lead.where, lead.tier, true);
     e.fight = {
       opt: { ...kit, band: lead.band, seed: seed(), strength: strengthFor(lead.where, lead.tier) * roll, gp, toll: fold.toll, battered: e.battered, know: e.tricks.slice(), learn: true },
       actions: [], stage: 'meet', roll, rule: 'gp', purse: fold.purse, ground: lead.ground, debt: R.foldMine(e.away) ? R.debtOf(e.debts, lead.band, lead.ground) : 0,
@@ -740,6 +772,7 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
         lines.push(k('MOD_VOY_ENC_RES_LOSE_TAKE', { pct: `${Math.round(st.left * 100)}`, stake: st.stake }, -st.take));
         res.owed = oweFor(f, st.short, lines);
         if (you) batter(lines);
+        if (you) smugglerFound(f, lines);
       }
       // The walking Folks the fold's bands met lose as they would have on the road: a share of the pack and the wound.
       for (const x of folks) { folkTake(x, R.folkTakeShare('lose', x.tier, st.left), lines); folkWound(x, lines); }
@@ -886,6 +919,7 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
       try { gone = state.hold?.jettison?.(EM.seaRunLoss(state.hold?.hold?.('ship')?.length ?? 0), 'ship') ?? []; } catch (e) { log('encounters: jettison failed', e); }
       lines.push(k('MOD_VOY_ENC_RES_RUN_HULL', { wear: `${wear}`, cond: `${to}` }));
       if (gone.length > 0) lines.push(k('MOD_VOY_ENC_RES_RUN_CRATES', { n: `${gone.length}` }));
+      smugglerFound(f, lines);
     } else {
       const st = state.stores?.stores?.();
       if (st !== undefined && (st.food > 0 || st.fuel > 0)) {
@@ -1269,7 +1303,7 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     const { toll, gp } = tollAt({ where: p.where, tier: p.tier, ground: '' }, p.band, 0);
     return { gp, toll, purse: R.purseOf(p.where, p.tier), stake: R.stakeOf(toll, gp) };
   };
-  const practiceKit = (p) => ({ kit: kitOpt(p.where, p.tier), strength: strengthFor(p.where, p.tier), roll: R.bandRoll(Math.random()), seed: seed(), know: enc().tricks.slice() });
+  const practiceKit = (p) => ({ kit: kitOpt(p.where, p.tier, true), strength: strengthFor(p.where, p.tier), roll: R.bandRoll(Math.random()), seed: seed(), know: enc().tricks.slice() });
 
   const api = {
     practiceCost, practiceKit,

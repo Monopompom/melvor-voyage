@@ -174,7 +174,20 @@ export function crewMul(crew) {
  *  - `wx`: the weather on the hex (phase 5c, weather-model.mjs effectsOf): its band multiplies the fuel and adds
  *    rations on land; in Lemon season rations at sea go further (`seaFood`, hops too).
  */
-export function stepCost(step, fmLevel, crew = 0, mods) {
+export function stepCost(step, fmLevel, crew = 0, mods, lit = false) {
+  if (step.free) return { food: 0, fuel: 0 };
+  const plain = stepCostBare(step, fmLevel, crew, mods);
+  const fx = step.fx;
+  if (fx === undefined || plain.food === 0) return plain;
+  // The vessel's terms (round 7, fittings-model stepFx): the Cook and the galley stove (lit: by day, with fuel for it)
+  // make the rations go further; the stove burns its fuel; rowing with sweeps eats half a ration more.
+  const stove = lit === true && Number.isFinite(fx.lit) && fx.stoveFuel > 0;
+  const mul = stove ? fx.lit : Number.isFinite(fx.food) ? fx.food : 1;
+  const row = Number.isFinite(fx.row) && fx.row > 0 ? Math.round(fx.row * RATION_HP) : 0;
+  return { food: Math.round(plain.food * mul) + row, fuel: stove ? roundFuel(plain.fuel + fx.stoveFuel) : plain.fuel, ...(stove ? { stove: true } : {}) };
+}
+/** A step's cost before the vessel's terms. */
+function stepCostBare(step, fmLevel, crew = 0, mods) {
   if (step.free) return { food: 0, fuel: 0 };
   const m = crewMul(crew);
   const g = gearMul(mods);
@@ -225,7 +238,7 @@ export function pathCost(steps, fmLevel, crew = 0, mods) {
  * has `conds` = { boat?, ship? }, a refusal names the `vessel`. `hull` alone is the boat's.
  * `crew` (phase 6c): the Folks with you; every step costs them too (stepCost). `reserve` is given for all of you.
  */
-export function planMove(stores, steps, { fmLevel = 1, reserve = 0, hull, hulls, crew = 0, mods } = {}) {
+export function planMove(stores, steps, { fmLevel = 1, reserve = 0, hull, hulls, crew = 0, mods, dark = false } = {}) {
   let food = Math.max(0, stores?.food ?? 0);
   let fuel = Math.max(0, stores?.fuel ?? 0);
   const hs = hulls ?? (hull === undefined ? {} : { boat: hull });
@@ -235,7 +248,9 @@ export function planMove(stores, steps, { fmLevel = 1, reserve = 0, hull, hulls,
   let outward = false;
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
-    const c = stepCost(s, fmLevel, crew, mods);
+    // A galley stove (round 7) is lit by day when the stores have its fuel too; else it stays out, never a refusal.
+    let c = stepCost(s, fmLevel, crew, mods, !dark && s.fx?.stoveFuel > 0);
+    if (c.stove && !(food >= c.food && fuel + 1e-9 >= c.fuel)) c = stepCost(s, fmLevel, crew, mods, false);
     if (s.sea && !s.free && !s.homeward) outward = true;
     const v = s.vessel ?? 'boat';
     const cond = conds[v];

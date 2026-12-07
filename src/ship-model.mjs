@@ -160,18 +160,30 @@ export function repairPlan(cond, logs, pitch) {
 // A repair takes time: the vessel is hauled out for CAREEN_STEP_MS every 10% it mends, out of use meanwhile (you walk
 // on, Folks work on), online and offline. The logs and Pitch go when it begins. Stopped early, the steps done stand.
 export const CAREEN_STEP_MS = 6 * 60 * 1000;
-/** A careen begun at `now`, from `from`% to `to`%: { at, until, from, to }. */
-export const careenOf = (from, to, now) => ({ at: now, until: now + Math.ceil(Math.max(0, to - from) / REPAIR.step) * CAREEN_STEP_MS, from, to });
+/**
+ * A careen begun at `now`, from `from`% to `to`%: { at, until, from, to }. `opt.x` stretches every step (the
+ * carpenter's locker's patch at sea takes ×2), `opt.patch` marks that patch.
+ */
+export const careenOf = (from, to, now, opt = {}) => {
+  const x = Number.isFinite(opt.x) && opt.x > 1 ? opt.x : 1;
+  const c = { at: now, until: now + Math.ceil(Math.max(0, to - from) / REPAIR.step) * CAREEN_STEP_MS * x, from, to };
+  if (x > 1) c.x = x;
+  if (opt.patch === true) c.patch = true;
+  return c;
+};
 /** Ms left of a vessel's careen at `now`; 0 with none (or one that is over). */
 export const careenLeft = (v, now) => (v?.careen == null ? 0 : Math.max(0, v.careen.until - now));
 /** The condition a careen has reached by `now`: its whole steps done, all of them once it is over. */
-export const careenDone = (c, now) => Math.min(c.to, c.from + Math.floor(Math.max(0, now - c.at) / CAREEN_STEP_MS) * REPAIR.step);
+export const careenDone = (c, now) => Math.min(c.to, c.from + Math.floor(Math.max(0, now - c.at) / (CAREEN_STEP_MS * (c.x ?? 1))) * REPAIR.step);
 /** A saved careen, or undefined when it is missing or malformed. */
 export function cleanCareen(c) {
   if (c === null || typeof c !== 'object') return undefined;
   const { at, until, from, to } = c;
   if (![at, until, from, to].every(Number.isFinite) || until < at || from < 0 || to > 100 || to <= from) return undefined;
-  return { at: Math.round(at), until: Math.round(until), from: Math.round(from), to: Math.round(to) };
+  const out = { at: Math.round(at), until: Math.round(until), from: Math.round(from), to: Math.round(to) };
+  if (Number.isFinite(c.x) && c.x > 1 && c.x <= 4) out.x = c.x;
+  if (c.patch === true) out.patch = true;
+  return out;
 }
 /** Below this condition (stores-model WORN, the same 50%) a hull sails WORN_TIME as long a hex. */
 export const WORN_COND = 50;
@@ -530,9 +542,12 @@ export function seaIndex(terrain) {
 export const HOLD_SLOTS = { dinghy: 6, longboat: 12, brig: 18, galleon: 24 };
 export const HOLD_ROW = 6;
 export const HOLD_ROW_LEVELS = [35, 55]; // the balance pass; was 40, 80
+/** A carpenter's locker fitted (round 7) takes this many crates of the hold (fittings-model LOCKER, kept in step by a test). */
+export const LOCKER_CRATES = 3;
 export function holdSlots(ship, voyageLevel = 1) {
   if (ship == null) return 0;
-  return (HOLD_SLOTS[ship.hull] ?? 0) + HOLD_ROW * HOLD_ROW_LEVELS.filter((l) => voyageLevel >= l).length;
+  const locker = Array.isArray(ship.fit) && ship.fit.includes('locker') ? LOCKER_CRATES : 0;
+  return (HOLD_SLOTS[ship.hull] ?? 0) + HOLD_ROW * HOLD_ROW_LEVELS.filter((l) => voyageLevel >= l).length - locker;
 }
 /**
  * The shipwright's bill (build .178, the journal's hull chapter): every hull in the order you meet it,

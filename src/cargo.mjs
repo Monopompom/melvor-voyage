@@ -716,7 +716,9 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     const task = state.tasks?.errandHtml?.() ?? '';
     if (task !== '') rows.unshift(task);
     if (rows.length === 0) rows.push(`<div class="text-muted">${esc(t('MOD_VOY_CARGO_NO_RUNS'))}</div>`);
-    return rows.join('') + `<div class="voyage-cargo-foot voyage-errands-foot text-muted">${esc(t('MOD_VOY_CARGO_ERRANDS_FOOT'))}</div>`;
+    // Where new runs come from is in the Errands "?" (the Journal's harbour board guide), not a foot on every visit
+    // (the user, 7 Dec 2026).
+    return rows.join('');
   };
   const onPageClick = (e) => {
     const b = e.target instanceof Element ? e.target.closest('[data-cargo-page]') : null;

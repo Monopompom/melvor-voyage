@@ -128,7 +128,8 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
   const priceSteps = (have, steps, dest) => {
     const ends = endKind(steps);
     // The reserve feeds the crew at its sea share (build .399: the road share before, a Folk's sea trait left out).
-    const opts = { fmLevel: fmLevel(), reserve: Math.ceil(reserveAt(dest, ends) * (1 + (crew().seaFood ?? crew().food))), crew: crew(), mods: mods() };
+    // `dark` (round 7): the galley stove is out at night.
+    const opts = { fmLevel: fmLevel(), reserve: Math.ceil(reserveAt(dest, ends) * (1 + (crew().seaFood ?? crew().food))), crew: crew(), mods: mods(), dark: night() };
     if (state.ship?.big?.() != null) {
       const hulls = {};
       for (const kind of ['boat', 'ship']) {
@@ -168,7 +169,8 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     // The gear's wear cut (4.31): the plan took the full wear; some of it is given back now, by luck, point by point.
     const settle = (kind, to) => {
       let back = 0;
-      try { const taken = (state.ship?.cond?.(kind) ?? to) - to; back = taken > 0 ? state.gear?.forgiveWear?.(taken) ?? 0 : 0; } catch { back = 0; }
+      // Copper and a Bosun (round 7) give back more, inside the same cap.
+      try { const taken = (state.ship?.cond?.(kind) ?? to) - to; back = taken > 0 ? state.gear?.forgiveWear?.(taken, state.fittings?.wearCut?.(kind) ?? 0) ?? 0 : 0; } catch { back = 0; }
       if (back > 0) log(`${kind}: ${back}% of hull wear forgiven`);
       state.ship?.setCond?.(to + back, kind);
     };

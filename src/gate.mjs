@@ -1201,6 +1201,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     const yoursOnAssign = ({ action, folk, skillId }) => (action === 'assign' ? yoursAlone(folk, skillId) : undefined);
     // The Quartermaster (Worker Folks' job, API v11) fills your combat slots from your bank: it has to come along with
     // you to do it (the user, 10 Nov 2026). Other jobs follow the 1-hex rule of promote, gear and fire.
+    const isDuty = (jobId) => typeof jobId === 'string' && jobId.startsWith('voyage:Duty_');
     const notAlong = (folk) => (folk !== undefined && folk.travel !== 'with'
       ? { reason: line('MOD_VOY_FOLK_QM_ALONG', { name: esc(folk.name) }).text } : undefined);
     api.registerGuard('staff', guard('staff', ({ action, folk, skillId, jobId }) => {
@@ -1208,6 +1209,8 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       const aboard = packetRefusal(folk);
       if (aboard !== undefined) return aboard;
       if (action === 'job' && jobId === QUARTERMASTER) return walkingRefusal(folk) ?? notAlong(folk);
+      // A crew duty (round 7) is given aboard: its own refusal asks for a Folk with you (duties.mjs).
+      if (action === 'job' && isDuty(jobId)) return walkingRefusal(folk);
       // A Folk with a saved route takes the job back from anywhere, as a kept job: a strike far away needs no trip.
       if (action === 'job' && jobId === COURIER && state.couriers?.hasRoute?.(folk?.id)) return walkingRefusal(folk);
       // A Folk arriving from a walk (6d) is given the work it was sent for: only the hex it reached has to allow it.
@@ -1229,8 +1232,9 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       return locked === undefined ? undefined : { reason: describe(game.skills.getObjectByID(skillId), skillId, locked).lines[0].text };
     }, yoursOnAssign));
     api.registerGuard('gear', guard('gear', ({ folk }) => packetRefusal(folk) ?? walkingRefusal(folk) ?? farRefusal(folk)));
+    // A crew duty is never held off: it is paid in port and ashore too, and says itself why it waits (duties.mjs).
     api.registerGuard('work', guard('work', ({ folk, skillId, skill, jobId }) => (jobId === QUARTERMASTER ? notAlong(folk)
-      : jobId === COURIER ? undefined : walkingRefusal(folk) ?? workRefusal(folk, skillId, skill)),
+      : jobId === COURIER || isDuty(jobId) ? undefined : walkingRefusal(folk) ?? workRefusal(folk, skillId, skill)),
       ({ folk, skillId }) => yoursAlone(folk, skillId)));
     // A new Folk stands where it was hired; a Folk picked for a skill moves to your hex.
     const placeHere = (folk, why) => {

@@ -33,13 +33,15 @@ export function stepMs(step, { hullOf = () => undefined, mountSpeed = 1, slowOf 
   const slow = (kind) => { const f = slowOf(kind); return Number.isFinite(f) && f > 0 ? f : 1; };
   // The gear's pace (gear-model.mjs): a factor on every hex, land and sea alike, applied last.
   const g = Number.isFinite(pace) && pace > 0 ? pace : 1;
+  // The vessel's terms (round 7): copper and a cannon deck make a sailed step slower.
+  const fit = Number.isFinite(step.fx?.time) && step.fx.time > 0 ? step.fx.time : 1;
   if (step.fastTravel) {
     const p = g;
     const n = step.hop > 0 ? step.hop : Math.max(1, Math.round(step.dist ?? 1));
-    return Math.round(n * seaMs(hullOf(step.vessel ?? 'boat')) * slow(step.vessel ?? 'boat') * p);
+    return Math.round(n * seaMs(hullOf(step.vessel ?? 'boat')) * slow(step.vessel ?? 'boat') * fit * p);
   }
   const p = g * (Number.isFinite(step.pilot) && step.pilot > 0 && step.pilot <= 1 ? step.pilot : 1);
-  if (step.sea || SEA_CLASSES.includes(step.cls)) return Math.round(seaMs(hullOf(step.vessel ?? 'boat')) * slow(step.vessel ?? 'boat') * p);
+  if (step.sea || SEA_CLASSES.includes(step.cls)) return Math.round(seaMs(hullOf(step.vessel ?? 'boat')) * slow(step.vessel ?? 'boat') * fit * p);
   const speed = Number.isFinite(mountSpeed) && mountSpeed > 0 ? mountSpeed : 1;
   // The weather's band (phase 5c): snowdrifts in the bitter cold, resting at noon in the scorching heat.
   const wx = Number.isFinite(step.wx?.time) && step.wx.time > 0 ? step.wx.time : 1;
@@ -226,6 +228,9 @@ export function cleanVoyage(v) {
     ...(v.enc === 1 ? { enc: 1 } : {}),
     // The walk index where a stowaway climbs out (events-model stowawayAt), until it does.
     ...(isInt(v.stw) && v.stw > at && v.stw < walk.length ? { stw: v.stw } : {}),
+    // The terms it set off with (round 7): each vessel's fittings and the duties worked, { boat?, ship? }, checked by
+    // fittings-model.mjs cleanTerms where it is read. The whole voyage, offline included, reads these.
+    ...(v.terms !== null && typeof v.terms === 'object' && !Array.isArray(v.terms) ? { terms: v.terms } : {}),
   };
 }
 

@@ -637,7 +637,10 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     // The destination's own name gets its hex, so it is said in the player's language later (build .703).
     let nameAt;
     try { if (tow === undefined && name === nameOfHex(path[0])) nameAt = { q: walk[walk.length - 1].q, r: walk[walk.length - 1].r }; } catch {}
-    const v = C.cleanVoyage({ walk, at: 0, left: 1, total: 1, name, nameAt, chain, loads, began: state.gameNow(), xp: s.xp, gp: game.gp.amount, cx: cartXp(), worn: wornNow(),
+    // The terms (round 7): each vessel's fittings and the duties worked, fixed for the whole voyage, offline included.
+    let terms;
+    try { terms = tow === undefined ? state.fittings?.liveTerms?.() : undefined; } catch (e) { log('terms failed', e); }
+    const v = C.cleanVoyage({ walk, at: 0, left: 1, total: 1, name, nameAt, chain, loads, began: state.gameNow(), xp: s.xp, gp: game.gp.amount, cx: cartXp(), worn: wornNow(), terms,
       ...(fogged ? { fog: true, side: fog.side ?? 0, sv: [] } : {}), ...(tow !== undefined ? { tow } : {}) });
     if (v === null) return false;
     // A stowaway may be hiding aboard for a long crossing (events.mjs): the hex where it climbs out.
@@ -940,6 +943,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       + `<div class="voyage-clock-tile voyage-clock-tile-wide">${head('<i class="fa fa-coins voyage-clock-fa" aria-hidden="true"></i>', 'MOD_VOY_CLOCK_COSTS')}`
       + `${costRows.length > 0 ? `<div class="voyage-stores-rows voyage-clock-rows text-info">${costRows.join('')}</div>` : ''}${hungryNote}${fogCostNote}</div>`
       + '</div>'
+      // What sails with you (round 7): the fittings and the duties worked, in the vessels this voyage sails.
+      + (state.fitUi?.setOffHtml?.([...new Set(steps.filter((st) => st.sea || st.hop > 0 || C.SEA_CLASSES.includes(st.cls)).map((st) => st.vessel ?? 'boat'))]) ?? '')
       + tentLeftHtml()
       + (state.treasure?.digLeftHtml?.() ?? '')
       + stormHtml(info)

@@ -495,8 +495,10 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
       const c = sh.cond?.(kind) ?? 100;
       const wide = templateLangString('MOD_VOY_PAREN', { name: '', detail: '' }).startsWith('（');
       const hull = c >= 100 ? '' : `${wide ? '' : ' '}<span class="voyage-keep ${c <= 0 ? 'text-danger' : c < 50 ? 'text-warning' : 'text-muted'}">${wide ? '（' : '('}${esc(templateLangString('MOD_VOY_PANEL_HULL', { cond: `${c}` }))}${wide ? '）' : ')'}</span>`;
-      if (sh.inVessel() === kind) return `<div class="voyage-here-ship text-info"><span><i class="fa fa-ship mr-1"></i>${esc(templateLangString('MOD_VOY_PANEL_ABOARD', { hull: name }))}${hull}</span></div>`;
-      return `<div class="voyage-here-ship voyage-ship-moored"><span><i class="fa fa-anchor mr-1"></i>${esc(templateLangString('MOD_VOY_PANEL_MOORED', { hull: name, where: sh.whereIs(v, true) }))}${hull}</span>` +
+      // A fitting ready: an icon after the name (round 7); the ship's line speaks for the boat on its deck too.
+      const fit = state.fitUi?.fitBadge?.(kind === 'ship' && sh.vessel('boat')?.aboard === true ? ['ship', 'boat'] : [kind]) ?? '';
+      if (sh.inVessel() === kind) return `<div class="voyage-here-ship text-info"><span><i class="fa fa-ship mr-1"></i>${esc(templateLangString('MOD_VOY_PANEL_ABOARD', { hull: name }))}${hull}${fit}</span></div>`;
+      return `<div class="voyage-here-ship voyage-ship-moored"><span><i class="fa fa-anchor mr-1"></i>${esc(templateLangString('MOD_VOY_PANEL_MOORED', { hull: name, where: sh.whereIs(v, true) }))}${hull}${fit}</span>` +
         `<button type="button" class="btn btn-sm btn-outline-info voyage-row-btn voyage-find-ship" data-kind="${kind}">${esc(getLangString('MOD_VOY_PANEL_SHOW_SHIP'))}</button></div>`;
     }).join('');
   };
@@ -1311,6 +1313,16 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
       if (e.target instanceof Element && e.target.closest('.voyage-debt-pay')) {
         e.preventDefault();
         if (e.target.closest('.voyage-debt-pay').getAttribute('aria-disabled') !== 'true') state.encounters?.payOff?.();
+      }
+      // A fitting ready for a vessel (round 7, the icon on its line): the Voyage page at that vessel's slots.
+      const fitLink = e.target instanceof Element ? e.target.closest('.voyage-fit-link') : null;
+      if (fitLink !== null) {
+        e.preventDefault();
+        try {
+          state.openPage(game.pages.getObjectByID('voyage:Voyage'));
+          setTimeout(() => document.querySelector(`#voyage-container [data-voyage-action="fit-slot"][data-kind="${fitLink.dataset.kind}"]`)?.scrollIntoView({ block: 'center' }), 100);
+        } catch (err) { log('fit link failed', err); }
+        return;
       }
       if (e.target instanceof Element && e.target.closest('.voyage-shipyard-link')) {
         e.preventDefault();

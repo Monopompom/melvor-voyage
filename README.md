@@ -99,6 +99,20 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
   the big ship at a port. Repairing is careening: the hull is hauled out 6 minutes for every 10% and can't sail
   meanwhile (offline too; Stop keeps the work done so far, and the logs and Pitch for the rest are lost). Below 50% a
   sea hex takes 25% longer and the hull keeps out of deep water. A worn-out hull can always limp back to the coast.
+- **Fittings.** Six fittings are made in Smithing, Crafting and Fletching and go into a vessel's slots in the Voyage
+  page's Ship block: the dinghy has 1, the longboat 2, the brig 2, the galleon 3, and a hull upgrade keeps them. A
+  fitting goes in or comes out where the vessel is mended (the big ship at a port, the small boat on a beach or on the
+  big ship's deck) and takes 12 hours of game time, offline too; the vessel can't sail meanwhile. Tap the slot at work
+  to stop: everything goes back as it was. What is fitted when you set off counts for the whole voyage.
+  - **Galley Stove:** by day the rations aboard ×0.85; it burns 0.25 fuel a hex while lit, and is out at night or
+    with no fuel.
+  - **Sweeps** (small boat): rows into the wind at calm-weather time, half a ration more for each rowed hex.
+  - **Copper Sheathing:** 25 more hull wear given back; sea hexes take ×1.08 the time.
+  - **Cannon Deck** (big ship): 2 more Broadsides in a fight at sea; sea hexes take ×1.1 the time.
+  - **Carpenter's Locker** (big ship): patch the hull up to 50% at sea, at twice the careening time; it takes 3 hold
+    slots.
+  - **Smuggler's Hold** (big ship): a toll leaves out the 4 hold slots worth most, but a lost fight or a run at sea
+    finds it 1 time in 4 and takes those 4 slots.
 - **Bands on road and sea.** Six bands (Highwaymen, Deserters, Smugglers, Corsairs, Cultists and Wreckers) wait on
   the rough ground and in deep water, timed travel or not. On land the ground sets a hex's tier (0 to 4), at sea the
   chart's sea; the land within 2 hexes of Bandit Hideout is a tier worse, and at sea they meet only the big ship in
@@ -271,6 +285,13 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
   each eats from the stores by its rank and burns fuel as you do. On empty stores they go hungry and lose a tenth of
   their HP every hex, and hunger can kill. Put them ashore on land and pick their work there. The Crew block on the
   Voyage page lists them.
+  A Folk with you can take one duty aboard from its Duty button in the Crew block, one Folk a duty: Cook (rations go
+  further, more at a lit Galley Stove), Navigator (sailing into the wind slows you less), Lookout (fewer sea bands by
+  day), Gunner (Broadsides hit harder) and Bosun (more hull wear given back). A duty is a paid job: the Folk's wage,
+  and Hiring XP while you sail. Each rank works a duty better, and Hiring mastery 99 counts as one rank up; a Foreman
+  adds more: the Lookout shows a band's first card, the Gunner gives a card more in round 1, and the Bosun with a
+  Carpenter's Locker patches under way. The duties worked when you set off count for the whole voyage; a Folk unpaid,
+  on strike, cooling down or without a free Shift Slot does nothing, and the Set off popup says so.
   With Walking Orders from the Voyage shop (Voyage level 30), a Folk with you or within a hex can be sent alone to
   work at a place your Journal found: pick the skill, the resource and the place, or press Send a Folk here on a
   Journal resource page. It walks on foot over land you know, packing its food and fuel from the stores, and starts
