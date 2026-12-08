@@ -18,9 +18,18 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
   const itemOf = (id) => fits()?.itemOf?.(id);
   const fitName = (id) => itemOf(id)?.name ?? id;
   const fitMedia = (id) => itemOf(id)?.media ?? '';
-  // A slot's name is marked with the game's language, so a long German compound hyphenates at a syllable
-  // ("Zimmer-mannskiste") in its narrow cell; the page itself stays lang="en".
+  // A slot's name is marked with the game's language (the page itself stays lang="en").
   const nameLang = () => esc(typeof setLang === 'string' ? setLang : 'en');
+  // Under its slot a fitting's name may break only where its language string puts a soft hyphen (German compounds:
+  // "Zimmermanns-/kiste"), never where the browser guesses ("Cop-/per"). The item's own name stays whole, so a bank
+  // search still finds it; a caption that no longer spells the name (a renamed item) falls back to the name.
+  const cellName = (id) => {
+    const name = fitName(id);
+    const key = `MOD_VOY_FIT_CELL_${String(id).toUpperCase()}`;
+    let cell;
+    try { cell = getLangString(key); } catch { cell = undefined; }
+    return typeof cell === 'string' && cell.replace(/­/g, '') === name ? cell : name;
+  };
   const hullWord = (hull) => t(shipModel.hullNameKey(hull));
   const hullMedia = (hull) => ctx.getResourceUrl(shipModel.HULLS[hull].media);
   const customClass = (extra = {}) => (typeof createSwalCustomClass === 'function' ? createSwalCustomClass({ ...SWAL_CLASS, ...extra }) : { ...SWAL_CLASS, ...extra });
@@ -99,10 +108,11 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
       }
       const id = fit[i];
       const name = id === null ? t('MOD_VOY_FIT_SLOT_EMPTY') : fitName(id);
+      const caption = id === null ? name : cellName(id);
       const aria = t('MOD_VOY_FIT_SLOT_ARIA', { n: `${i + 1}`, name });
       cells.push(`<div class="voyage-fit-cell"><button type="button" class="voyage-crate voyage-fit-slot${id === null ? ' voyage-fit-empty' : ' voyage-crate-full'}" data-voyage-action="fit-slot" data-kind="${kind}" data-slot="${i}" aria-label="${esc(aria)}"`
         + `${id === null ? '' : ` data-tip-lines="${esc(tipLines(id))}"`}>${id === null ? '<i class="fa fa-plus" aria-hidden="true"></i>' : `<img src="${esc(fitMedia(id))}" alt="">`}</button>`
-        + `<div class="voyage-fit-name${id === null ? ' text-muted' : ''}" lang="${nameLang()}">${esc(name)}</div></div>`);
+        + `<div class="voyage-fit-name${id === null ? ' text-muted' : ''}" lang="${nameLang()}">${esc(caption)}</div></div>`);
     }
     return `<div class="voyage-fit"><div class="voyage-big-head">${esc(t('MOD_VOY_FIT_HEAD'))}</div><div class="voyage-fit-slots">${cells.join('')}</div></div>`;
   };

@@ -122,6 +122,8 @@ export function install(ctx, { state, D, log }) {
       }
       const ok = a.setJob(id, duty === null ? null : D.jobIdOf(duty)) === true;
       if (ok) { log(`${f.name} duty → ${duty ?? 'none'}`); try { state.onSettingsChange?.(); } catch {} }
+      // The Guide's "Ship and crew" page, the first time a Folk takes a duty.
+      if (ok && duty !== null) { try { state.journal?.learn?.('shipcrew'); } catch {} }
       return ok;
     },
     media: (duty) => ctx.getResourceUrl(`assets/${MEDIA[duty]}`),
@@ -130,5 +132,5 @@ export function install(ctx, { state, D, log }) {
   return api;
 }
 
-/** Placeholder art until the duty badges are drawn and picked: existing Voyage icons. */
-const MEDIA = { cook: 'hot_meal.webp', navigator: 'sea_chart.webp', lookout: 'trophy_spyglass.webp', gunner: 'grapeshot.webp', bosun: 'pitch.webp' };
+/** Each duty's badge. */
+const MEDIA = { cook: 'duty_cook.webp', navigator: 'duty_navigator.webp', lookout: 'duty_lookout.webp', gunner: 'duty_gunner.webp', bosun: 'duty_bosun.webp' };

@@ -110,6 +110,7 @@ export const FAMILIES = {
   MOD_VOY_FIT_WHY_: ['NOVESSEL', 'SLOT', 'UNDERWAY', 'CAREENING', 'EMPTY', 'SAME', 'TWICE', 'PORT', 'DECK', 'BEACH'],
   MOD_VOY_DUTY_: ['COOK', 'NAVIGATOR', 'LOOKOUT', 'GUNNER', 'BOSUN'],
   MOD_VOY_DUTY_WAIT_: ['ASHORE', 'PORT', 'OTHERVESSEL'],
+  MOD_VOY_FIT_CELL_: ['STOVE', 'SWEEPS', 'COPPER', 'CANNONS', 'LOCKER', 'SMUGGLER'], // a slot's caption (src/fit-ui.mjs)
   MOD_VOY_DUTY_IDLE_: ['UNPAID', 'RESTING', 'NOSLOT'],
   MOD_VOY_DUTY_ABOARD_: ['UNPAID', 'RESTING', 'NOSLOT'],
   MOD_VOY_RULE_LABEL_: localIds.filter((id, i) => rules.ruleLabelKey(Object.keys(rules.SKILL_RULES)[i]) !== undefined),

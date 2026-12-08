@@ -146,7 +146,7 @@ export function defaultSave() {
 }
 
 /** The guide pages, in the order the journal lists them. Each is written the first time its rule matters. */
-export const JOURNAL_GUIDES = ['terrain', 'zone', 'grace', 'trade', 'combat', 'dig', 'compass', 'stranded', 'supply', 'spoil', 'dinghy', 'island', 'longboat', 'brig', 'galleon', 'planning', 'cargo', 'board', 'ports', 'market', 'notices', 'charts', 'rumour', 'stars', 'adrift', 'weather', 'bands', 'outfit', 'albatross', 'relics', 'happenings', 'treasure'];
+export const JOURNAL_GUIDES = ['terrain', 'zone', 'grace', 'trade', 'combat', 'dig', 'compass', 'stranded', 'supply', 'spoil', 'dinghy', 'island', 'longboat', 'brig', 'galleon', 'planning', 'cargo', 'board', 'ports', 'market', 'notices', 'charts', 'rumour', 'stars', 'adrift', 'weather', 'bands', 'outfit', 'albatross', 'relics', 'happenings', 'treasure', 'shipcrew'];
 /**
  * Kinds of place the journal records. `island`: a named island (ship-model ISLANDS) or the mainland, at the first hex
  * you stood on it; `port`: a port whose harbour board you used (phase 4 wrap-up).
@@ -557,7 +557,7 @@ export const RECEIPTS_MAX = 5;
  * encounters, `loot` their items' sale value in GP, `pay` cargo pay collected where the voyage ended, before the next
  * one set off. The clock's running tally (clock-model.mjs TALLY_FIELDS) has the same names.
  */
-export const RECEIPT_FIELDS = ['gp', 'food', 'fuel', 'rotFood', 'rotFuel', 'wear', 'toll', 'xp', 'cx', 'foundFood', 'foundFuel', 'purse', 'loot', 'pay'];
+export const RECEIPT_FIELDS = ['gp', 'food', 'fuel', 'rotFood', 'rotFuel', 'wear', 'toll', 'xp', 'cx', 'foundFood', 'foundFuel', 'purse', 'loot', 'pay', 'saved', 'wearBack', 'kept', 'gunned'];
 export const RECEIPT_HOW = ['arrived', 'stopped', 'refused', 'adrift'];
 const figure = (n) => (Number.isFinite(n) && n > 0 ? Math.round(n * 1000) / 1000 : 0);
 /**

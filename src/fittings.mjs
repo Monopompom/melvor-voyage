@@ -89,6 +89,8 @@ export function install(ctx, { state, F, log }) {
     if (out !== null) { const fit = fitOf(kind); fit[slot] = null; setFit(kind, fit); }
     notify(t(id === null ? 'MOD_VOY_FIT_BEGUN_OUT' : 'MOD_VOY_FIT_BEGUN', { item: (id === null ? itemOf(out) : itemOf(id))?.name ?? '', hull: hullName(vessel(kind)), time: duration(F.SWAP_MS) }), 'info', itemOf(id ?? out)?.media);
     log(`fitting ${kind} slot ${slot}: ${out ?? '-'} -> ${id ?? '-'}`);
+    // The Guide's "Ship and crew" page, the first time a fitting goes in.
+    if (id !== null) { try { state.journal?.learn?.('shipcrew'); } catch {} }
     changed();
     return true;
   };

@@ -350,7 +350,7 @@
         "name": "Galley Stove",
         "category": "Voyage",
         "type": "Misc",
-        "media": "assets/hot_meal.webp",
+        "media": "assets/fit_galley_stove.webp",
         "customDescription": "A ship’s fitting: by day the rations aboard go further, and it burns fuel. Put it in a vessel’s slot on the Voyage page, at a port.",
         "ignoreCompletion": true,
         "obtainFromItemLog": false,
@@ -363,7 +363,7 @@
         "name": "Sweeps",
         "category": "Voyage",
         "type": "Misc",
-        "media": "assets/hull_dinghy.webp",
+        "media": "assets/fit_sweeps.webp",
         "customDescription": "A small boat’s fitting: long oars to row into the wind. Put it in a slot on the Voyage page, at a port.",
         "ignoreCompletion": true,
         "obtainFromItemLog": false,
@@ -376,7 +376,7 @@
         "name": "Copper Sheathing",
         "category": "Voyage",
         "type": "Misc",
-        "media": "assets/hull_condition.webp",
+        "media": "assets/fit_copper_sheathing.webp",
         "customDescription": "A ship’s fitting: the hull wears less, but sails a little slower. Put it in a slot on the Voyage page, at a port.",
         "ignoreCompletion": true,
         "obtainFromItemLog": false,
@@ -389,7 +389,7 @@
         "name": "Cannon Deck",
         "category": "Voyage",
         "type": "Misc",
-        "media": "assets/grapeshot.webp",
+        "media": "assets/fit_cannon_deck.webp",
         "customDescription": "A big ship’s fitting: more Broadsides in a fight at sea, a heavier ship. Put it in a slot on the Voyage page, at a port.",
         "ignoreCompletion": true,
         "obtainFromItemLog": false,
@@ -402,7 +402,7 @@
         "name": "Carpenter’s Locker",
         "category": "Voyage",
         "type": "Misc",
-        "media": "assets/pitch.webp",
+        "media": "assets/fit_carpenters_locker.webp",
         "customDescription": "A big ship’s fitting: patch the hull at sea. It takes hold slots. Put it in a slot on the Voyage page, at a port.",
         "ignoreCompletion": true,
         "obtainFromItemLog": false,
@@ -415,7 +415,7 @@
         "name": "Smuggler’s Hold",
         "category": "Voyage",
         "type": "Misc",
-        "media": "assets/crate.webp",
+        "media": "assets/fit_smugglers_hold.webp",
         "customDescription": "A big ship’s fitting: a toll misses the goods worth most, unless a fight finds them. Put it in a slot on the Voyage page, at a port.",
         "ignoreCompletion": true,
         "obtainFromItemLog": false,
@@ -624,15 +624,11 @@
               "itemCosts": [
                 {
                   "id": "melvorD:Mithril_Bar",
-                  "quantity": 50
+                  "quantity": 60
                 },
                 {
                   "id": "melvorD:Steel_Bar",
-                  "quantity": 40
-                },
-                {
-                  "id": "melvorD:Iron_Bar",
-                  "quantity": 100
+                  "quantity": 50
                 }
               ],
               "currencyCosts": []

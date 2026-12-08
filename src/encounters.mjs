@@ -324,6 +324,8 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     const roll = R.bandRoll(Math.random());
     const { toll, rule, gp, debt } = tollAt(p, b, hexGp);
     const kit = kitOpt(p.where, p.tier, true);
+    // A Gunner at the guns (round 7) on the voyage's receipt.
+    if (kit.broadsideN > 0) { try { state.clock?.tally?.({ gunned: 1 }); } catch {} }
     // The rival captain (round 5): his deck of captain cards, a little stronger for each he gained from you.
     const rival = b === 'rival' ? { rival: V.deckOf(e.rival, E) } : {};
     const more = b === 'rival' ? V.strengthMul(e.rival) : 1;
@@ -377,9 +379,15 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     if (e.calm > 0 && !forced) { e.calm -= 1; return false; }
     const p = placeOf(step, hex);
     if (p === undefined || p.tier < 1) return false;
-    // A Lookout on the big ship (round 7) spots sails by day: a sea band's odds lower.
-    const m = forced ? { band: undefined } : R.meetOn(p.tier, Math.random() / lookoutOdds(p), owedOn(e, p));
-    if (m === undefined) return false;
+    // A Lookout on the big ship (round 7) spots sails by day: a sea band's odds lower. A band the same roll would have
+    // met without it counts on the voyage's receipt as kept off.
+    const r = Math.random();
+    const look = lookoutOdds(p);
+    const m = forced ? { band: undefined } : R.meetOn(p.tier, r / look, owedOn(e, p));
+    if (m === undefined) {
+      if (look < 1 && R.meetOn(p.tier, r, owedOn(e, p)) !== undefined) { try { state.clock?.tally?.({ kept: 1 }); } catch {} }
+      return false;
+    }
     forced = false;
     // Bands met at sea bring the rival captain out (round 5); online, a sea band may be him, more often on the seas
     // you sail most. Never a band you owe (it came for its debt), never offline: he waits to meet you in person.
@@ -403,6 +411,8 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     // Bands that met only your walking Folks claim nothing of your GP: you answer for them with your deck.
     const gp = R.foldMine(e.away) ? Math.max(0, Math.floor(game.gp.amount)) : 0;
     const kit = kitOpt(lead.where, lead.tier, true);
+    // A Gunner at the guns (round 7) in a fold you answer goes on the newest receipt, as its tolls do.
+    if (kit.broadsideN > 0 && R.foldYou(e.away)) { try { state.clock?.tally?.({ gunned: 1 }, { orLast: true }); } catch {} }
     e.fight = {
       opt: { ...kit, band: lead.band, seed: seed(), strength: strengthFor(lead.where, lead.tier) * roll, gp, toll: fold.toll, battered: e.battered, know: e.tricks.slice(), learn: true },
       actions: [], stage: 'meet', roll, rule: 'gp', purse: fold.purse, ground: lead.ground, debt: R.foldMine(e.away) ? R.debtOf(e.debts, lead.band, lead.ground) : 0,

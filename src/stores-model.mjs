@@ -184,7 +184,9 @@ export function stepCost(step, fmLevel, crew = 0, mods, lit = false) {
   const stove = lit === true && Number.isFinite(fx.lit) && fx.stoveFuel > 0;
   const mul = stove ? fx.lit : Number.isFinite(fx.food) ? fx.food : 1;
   const row = Number.isFinite(fx.row) && fx.row > 0 ? Math.round(fx.row * RATION_HP) : 0;
-  return { food: Math.round(plain.food * mul) + row, fuel: stove ? roundFuel(plain.fuel + fx.stoveFuel) : plain.fuel, ...(stove ? { stove: true } : {}) };
+  const food = Math.round(plain.food * mul);
+  // `saved`: the food the Cook and the stove kept in the stores on this step (the voyage's receipt).
+  return { food: food + row, fuel: stove ? roundFuel(plain.fuel + fx.stoveFuel) : plain.fuel, ...(stove ? { stove: true } : {}), ...(plain.food > food ? { saved: plain.food - food } : {}) };
 }
 /** A step's cost before the vessel's terms. */
 function stepCostBare(step, fmLevel, crew = 0, mods) {
@@ -232,7 +234,8 @@ export function pathCost(steps, fmLevel, crew = 0, mods) {
  * With a ship (`hull`: { cond, reserve }, phase 3d) every sea step wears it (wearOf). A step it can't take refuses:
  * 'deep' (deep water below WORN %), 'hull' (worn through); a step closer to a coast always goes, down to 0. A voyage
  * ending at sea keeps `hull.reserve` % for the way back ('hullAshore').
- * On success: { ok: true, food, fuel, spent: { food, fuel }, hungry: [step indices], cond (with a hull) }.
+ * On success: { ok: true, food, fuel, spent: { food, fuel }, hungry: [step indices], cond (with a hull), saved (HP of
+ * food the vessel's terms saved, when some) }.
  * Two vessels (build .150): `hulls` = { boat?, ship? }, each { cond, reserve }, and
  * each step names the `vessel` it is sailed in ('boat' when it doesn't); a step wears its own vessel. The result then
  * has `conds` = { boat?, ship? }, a refusal names the `vessel`. `hull` alone is the boat's.
@@ -246,6 +249,7 @@ export function planMove(stores, steps, { fmLevel = 1, reserve = 0, hull, hulls,
   for (const [v, h] of Object.entries(hs)) if (h !== undefined) conds[v] = Math.max(0, h.cond);
   const hungry = [];
   let outward = false;
+  let saved = 0;
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
     // A galley stove (round 7) is lit by day when the stores have its fuel too; else it stays out, never a refusal.
@@ -264,6 +268,7 @@ export function planMove(stores, steps, { fmLevel = 1, reserve = 0, hull, hulls,
     if (food >= c.food && fuel + 1e-9 >= c.fuel) {
       food -= c.food;
       fuel = roundFuel(Math.max(0, fuel - c.fuel));
+      saved += c.saved ?? 0;
       continue;
     }
     // At sea the homeward floor walks you on hungry, except where Adrift applies (5b part two: `adrift`, the step
@@ -288,6 +293,8 @@ export function planMove(stores, steps, { fmLevel = 1, reserve = 0, hull, hulls,
   const out = { ok: true, food, fuel, spent: { food: start.food - food, fuel: roundFuel(start.fuel - fuel) }, hungry };
   if (hulls !== undefined) out.conds = conds;
   else if (conds.boat !== undefined) out.cond = conds.boat;
+  // HP of food the vessel's terms saved on the steps paid in full (round 7: the Cook, the galley stove).
+  if (saved > 0) out.saved = saved;
   return out;
 }
 

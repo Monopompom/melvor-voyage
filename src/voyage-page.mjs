@@ -542,9 +542,10 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     return section(`<div class="d-flex align-items-center"><img class="voyage-hull-icon mr-2" src="${ctx.getResourceUrl(hull.media)}" alt="">` +
         `<div><div class="voyage-big-head my-0">${esc(t('MOD_VOY_PAGE_UPGRADE_COST', { hull: word }))}</div><small class="text-muted">${esc(t(shipModel.hullBlurbKey(hull.id)))}</small></div></div>` +
       `<div class="d-flex flex-wrap align-items-center mt-2">${costs.join('')}</div>` +
+      // Blue, not green: spending to make the ship better for good is an upgrade (the user, 8 Dec 2026).
       (blocker !== undefined
         ? (why === 'cost' ? '' : `<div class="text-warning mt-2">${esc(blocker)}</div>`)
-        : `<div class="voyage-hold-main"><button type="button" class="btn btn-success" data-voyage-action="upgrade" data-kind="${kind}">${esc(t('MOD_VOY_PAGE_UPGRADE_BUTTON', { hull: word }))}</button></div>` +
+        : `<div class="voyage-hold-main"><button type="button" class="btn btn-primary" data-voyage-action="upgrade" data-kind="${kind}">${esc(t('MOD_VOY_PAGE_UPGRADE_BUTTON', { hull: word }))}</button></div>` +
           `<small class="d-block text-center text-muted mt-1">${esc(t('MOD_VOY_PAGE_UPGRADE_HINT', { old }))}</small>`));
   };
 

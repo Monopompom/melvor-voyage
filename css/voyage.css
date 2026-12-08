@@ -408,7 +408,7 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
    it sits at the row's right (.voyage-hold-go above). */
 :root { --voyage-main-width: 18rem; } /* 18rem (15 since 4 Nov 2026, 13 before): German "Reparieren auf 100 % (1h 12m)" on one line (the user, 7 Dec 2026); still the page's one green width, full width on a phone */
 .voyage-hold-main { display: flex; justify-content: center; padding-top: 12px; }
-#voyage-container .voyage-hold-main .btn-success, #voyage-container .voyage-hold-go, #voyage-container .voyage-plan-buttons .btn-success { width: var(--voyage-main-width); max-width: 100%; min-height: 40px; }
+#voyage-container .voyage-hold-main .btn-success, #voyage-container .voyage-hold-main .btn-primary, #voyage-container .voyage-hold-go, #voyage-container .voyage-plan-buttons .btn-success { width: var(--voyage-main-width); max-width: 100%; min-height: 40px; }
 /* Two vessels (build .150): the bank's choice of hold, the brig's heading on the Ship tab, and both holds side by side. */
 .voyage-hold-pickers { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
 .voyage-hold-pickers .btn { min-height: 40px; min-width: 96px; font-size: .9rem; }
@@ -2353,7 +2353,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-fit-locked { cursor: default; opacity: var(--voyage-locked-alpha); }
 .voyage-fit-busy { cursor: pointer; } /* a tap asks to stop the change (.770) */
 .voyage-fit-busy img { position: relative; width: 58%; height: 58%; object-fit: contain; opacity: .55; }
-.voyage-fit-name { font-size: .9rem; line-height: 1.25; text-align: center; word-break: normal; overflow-wrap: normal; hyphens: auto; text-wrap: balance; max-width: 100%; }
+.voyage-fit-name { font-size: .9rem; line-height: 1.25; text-align: center; word-break: normal; overflow-wrap: normal; hyphens: manual; text-wrap: balance; max-width: 100%; } /* breaks only at the caption's soft hyphens */
 /* The pickers: a row's second line (what it does, or why it can't), and the about box under the pick. */
 .voyage-pick-two { display: inline-flex; flex-direction: column; min-width: 0; white-space: normal; text-align: left; }
 .voyage-pick-two small { font-size: .9rem; line-height: 1.3; }

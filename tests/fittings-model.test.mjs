@@ -170,6 +170,30 @@ test('fittings: the stores pay the terms: a Cook, a lit stove by day, rowing', a
   assert.deepEqual(noFuel.spent, { food: 2 * bare.food, fuel: 0 });
 });
 
+test('fittings: the plan counts the food the Cook and a lit stove saved, for the receipt; rowing saves nothing', async () => {
+  const { stepCost, planMove } = await import('../src/stores-model.mjs');
+  const sea = { cls: 'water', sea: true, vessel: 'boat' };
+  const bare = stepCost(sea, 1, 0);
+  assert.equal(bare.saved, undefined, 'no terms: nothing saved');
+  assert.equal(stepCost({ ...sea, fx: { food: 0.9 } }, 1, 0).saved, bare.food - Math.round(bare.food * 0.9));
+  assert.equal(stepCost({ ...sea, fx: { row: 0.5 } }, 1, 0).saved, undefined, 'rowing costs, it saves nothing');
+  const stoveFx = { lit: 0.85, stoveFuel: 0.25 };
+  const steps = [{ ...sea, fx: stoveFx }, { ...sea, fx: stoveFx }];
+  assert.equal(planMove({ food: 1000, fuel: 5 }, steps, {}).saved, 2 * (bare.food - Math.round(bare.food * 0.85)));
+  assert.equal(planMove({ food: 1000, fuel: 5 }, steps, { dark: true }).saved, undefined, 'out at night: none');
+  assert.equal(planMove({ food: 1000, fuel: 5 }, [sea, sea], {}).saved, undefined, 'no terms: the plan has no figure');
+});
+
+test('fittings: the receipt keeps the crew and fittings figures, the tally adds them', async () => {
+  const { cleanTally, addTally } = await import('../src/clock-model.mjs');
+  const { cleanReceipt } = await import('../src/voyage-model.mjs');
+  const t = addTally(addTally(cleanTally({}), { saved: 30, wearBack: 1.5, kept: 1 }), { saved: 15, kept: 1, gunned: 1 });
+  assert.deepEqual([t.saved, t.wearBack, t.kept, t.gunned], [45, 1.5, 2, 1]);
+  const r = cleanReceipt({ name: 'X', how: 'arrived', hexes: 3, ms: 1, at: 1, q: 0, r: 0, ...t });
+  assert.deepEqual([r.saved, r.wearBack, r.kept, r.gunned], [45, 1.5, 2, 1]);
+  assert.equal(cleanReceipt({ name: 'X', how: 'arrived', hexes: 3, ms: 1, at: 1, q: 0, r: 0 }).kept, 0, 'an older receipt reads 0');
+});
+
 test('fittings: copper and a cannon deck slow a sailed step, never a land one', async () => {
   const { stepMs } = await import('../src/clock-model.mjs');
   const o = { hullOf: () => 'brig' };

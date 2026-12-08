@@ -138,6 +138,16 @@ export function install(ctx, { state, G, log }) {
     tollOf: (toll) => G.tollOf(toll, effects()),
     /** Hull wear points given back after a move that took `taken`. */
     forgiveWear: (taken, extra = 0) => G.forgiveWear(taken, effects().wearCut + (Number.isFinite(extra) && extra > 0 ? extra : 0)),
+    /**
+     * The part of the wear given back that `extra` (the ship's terms: copper, a Bosun) brought: its share of the capped
+     * chance, 0 to 1, for the voyage's receipt.
+     */
+    wearShare: (extra) => {
+      const cap = G.CAPS.wearCut;
+      const own = Math.min(cap, Math.max(0, effects().wearCut));
+      const all = Math.min(cap, own + (Number.isFinite(extra) && extra > 0 ? extra : 0));
+      return all > own ? (all - own) / all : 0;
+    },
     /** The night sight with the gear's hexes on a lit sea hex. */
     sightWith: (d) => G.sightWith(d, effects()),
     afterMove,

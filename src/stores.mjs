@@ -160,6 +160,8 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
   const afterMove = (planned) => {
     if (planned === undefined || !planned.plan.ok) return;
     for (const i of planned.plan.hungry) planned.steps[i].hungry = true;
+    // The Cook and the galley stove's saving (round 7) on the voyage's receipt.
+    if (planned.plan.saved > 0) { try { state.clock?.tally?.({ saved: planned.plan.saved }); } catch {} }
     for (const i of planned.plan.lit ?? []) planned.steps[i].lit = true;
     set(planned.plan.food, planned.plan.fuel);
     if ((planned.plan.lit ?? []).length > 0) log(`lit ${planned.plan.lit.length} hex(es) at night for ${planned.plan.light} fuel`);
@@ -169,9 +171,14 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     // The gear's wear cut (4.31): the plan took the full wear; some of it is given back now, by luck, point by point.
     const settle = (kind, to) => {
       let back = 0;
+      let extra = 0;
       // Copper and a Bosun (round 7) give back more, inside the same cap.
-      try { const taken = (state.ship?.cond?.(kind) ?? to) - to; back = taken > 0 ? state.gear?.forgiveWear?.(taken, state.fittings?.wearCut?.(kind) ?? 0) ?? 0 : 0; } catch { back = 0; }
+      try { extra = state.fittings?.wearCut?.(kind) ?? 0; const taken = (state.ship?.cond?.(kind) ?? to) - to; back = taken > 0 ? state.gear?.forgiveWear?.(taken, extra) ?? 0 : 0; } catch { back = 0; }
       if (back > 0) log(`${kind}: ${back}% of hull wear forgiven`);
+      // The receipt's share of it that copper and the Bosun gave: their part of the capped chance, as an average.
+      if (back > 0 && extra > 0) {
+        try { const share = state.gear?.wearShare?.(extra) ?? 0; if (share > 0) state.clock?.tally?.({ wearBack: back * share }); } catch {}
+      }
       state.ship?.setCond?.(to + back, kind);
     };
     if (planned.plan.cond !== undefined) settle('boat', planned.plan.cond);

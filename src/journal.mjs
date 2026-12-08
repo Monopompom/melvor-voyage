@@ -266,6 +266,13 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       // Marked New, as the pages are to this reader.
       if (['cargo', 'notices', 'charts'].some((g) => j.guides.includes(g)) && jm.learn(j, 'board', model.JOURNAL_GUIDES)) unread(j, 'g:board', 'new');
       if (state.planner !== undefined && (state.voyageSkill?.()?.level ?? 1) >= model.PLAN_LEVEL && jm.learn(j, 'planning', model.JOURNAL_GUIDES)) unread(j, 'g:planning', 'new');
+      // Ship and crew (round 7): a save that fitted a slot or gave a duty before the page was written.
+      try {
+        const rec = state.voyageSkill?.()?.record;
+        const fitted = [rec?.boat, rec?.ship].some((v) => Array.isArray(v?.fit) && v.fit.some((x) => x != null)) || rec?.swap != null;
+        const duty = Object.keys(state.duties?.dutiesIn?.('galleon')?.duties ?? {}).length > 0;
+        if ((fitted || duty) && jm.learn(j, 'shipcrew', model.JOURNAL_GUIDES)) unread(j, 'g:shipcrew', 'new');
+      } catch {}
     } catch (e) { log('journal load failed', e); }
   });
 
@@ -1130,7 +1137,11 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     row('MOD_VOY_JOURNAL_RECEIPT_FUEL', some(r.fuel, fuel), some(r.foundFuel, fuel));
     const rot = [some(r.rotFood, food), some(r.rotFuel, fuel)].filter((x) => x !== '');
     row('MOD_VOY_JOURNAL_RECEIPT_SPOILED', rot.length === 0 ? '' : { html: rot.map((x) => `<span class="vj-nobr">${esc(x)}</span>`).join(getLangString('MOD_VOY_GATE_LIST_SEP')), cls: 'vj-num vj-wraps' }, '');
-    row('MOD_VOY_JOURNAL_RECEIPT_WEAR', some(r.wear, (n) => t('MOD_VOY_JOURNAL_RECEIPT_WEAR_N', { n: n < 1 ? '<1' : `${Math.round(n)}` })), '');
+    const wearN = (n) => t('MOD_VOY_JOURNAL_RECEIPT_WEAR_N', { n: n < 1 ? '<1' : `${Math.round(n)}` });
+    row('MOD_VOY_JOURNAL_RECEIPT_WEAR', some(r.wear, wearN), '');
+    // Round 7: what the Cook and the galley stove kept in the stores, and the wear copper and a Bosun gave back.
+    row('MOD_VOY_JOURNAL_RECEIPT_SAVED', '', some(r.saved, food));
+    row('MOD_VOY_JOURNAL_RECEIPT_WEAR_BACK', '', some(r.wearBack, wearN));
     row('MOD_VOY_JOURNAL_RECEIPT_VOYAGE_XP', '', some(r.xp, xp), true);
     row('MOD_VOY_JOURNAL_RECEIPT_CARTO_XP', '', some(r.cx, xp), true);
     const g = model.receiptGp(r);
@@ -1143,6 +1154,13 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     let html = head + `<p class="vj-p"><b>${esc(line(r))}</b></p>`
       + ledger([t('MOD_VOY_JOURNAL_COL_RECEIPT_WHAT'), t('MOD_VOY_JOURNAL_COL_RECEIPT_SPENT'), t('MOD_VOY_JOURNAL_COL_RECEIPT_EARNED')], rows)
       + `<p class="vj-p ${g.net > 0 ? 'text-success' : g.net < 0 ? 'text-danger' : ''}">${esc(net)}</p>`;
+    // The Lookout's and the Gunner's work (round 7), a line under the balance when either counted.
+    const crewWork = [
+      r.kept >= 1 ? t(r.kept === 1 ? 'MOD_VOY_JOURNAL_RECEIPT_KEPT_ONE' : 'MOD_VOY_JOURNAL_RECEIPT_KEPT_MANY', { n: numberWithCommas(Math.floor(r.kept)) }) : '',
+      r.gunned >= 1 ? t(r.gunned === 1 ? 'MOD_VOY_JOURNAL_RECEIPT_GUNNED_ONE' : 'MOD_VOY_JOURNAL_RECEIPT_GUNNED_MANY', { n: numberWithCommas(Math.floor(r.gunned)) }) : '',
+    ].filter((x) => x !== '');
+    // Sentences join with a space, with none after a full-width stop (Chinese, Japanese), as ship.mjs careenWhy does.
+    if (crewWork.length > 0) html += `<p class="vj-p">${esc(crewWork.reduce((a, b) => (/[。！？]$/.test(a) ? `${a}${b}` : `${a} ${b}`)))}</p>`;
     if (list.length > 1) {
       const signed = (n) => `${n > 0 ? '+' : n < 0 ? '\u2212' : ''}${shortNumber(Math.abs(n))}`;
       const older = list.slice(1).map((x) => { const n = model.receiptGp(x).net; return [{ text: placeOf(x) }, { text: numberWithCommas(x.hexes), cls: 'vj-num' }, { text: signed(n), cls: `vj-num ${n > 0 ? 'text-success' : n < 0 ? 'text-danger' : ''}` }, { text: xp(x.xp), cls: 'vj-num' }]; });

@@ -237,10 +237,12 @@ export function cleanVoyage(v) {
 /**
  * A voyage's running tally (voyage-model.mjs RECEIPT_FIELDS, the same names; modules here can't import each other):
  * the fares, stores eaten and burned, spoilage, hull wear and encounter tolls it cost, the XP, foraging, encounter
- * purses and loot it earned. Every figure 0 or more, to three decimals as the stores keep fuel (a step's few
+ * purses and loot it earned; round 7's crew and fittings: `saved` HP of food the Cook and the galley stove saved,
+ * `wearBack` hull wear points copper and a Bosun gave back, `kept` sea bands the Lookout kept off, `gunned` fights
+ * a Gunner fought in. Every figure 0 or more, to three decimals as the stores keep fuel (a step's few
  * hundredths summed without drift).
  */
-export const TALLY_FIELDS = ['gp', 'food', 'fuel', 'rotFood', 'rotFuel', 'wear', 'toll', 'xp', 'cx', 'foundFood', 'foundFuel', 'purse', 'loot', 'pay'];
+export const TALLY_FIELDS = ['gp', 'food', 'fuel', 'rotFood', 'rotFuel', 'wear', 'toll', 'xp', 'cx', 'foundFood', 'foundFuel', 'purse', 'loot', 'pay', 'saved', 'wearBack', 'kept', 'gunned'];
 const tallyFigure = (n) => (Number.isFinite(n) && n > 0 ? Math.round(n * 1000) / 1000 : 0);
 export function cleanTally(raw) {
   const out = {};
