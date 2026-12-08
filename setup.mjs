@@ -22,7 +22,7 @@
 /** Bumped on every zip build so the console shows which build is running. */
 export const BUILD = '2026-12-08.782';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
-const DEV = true;
+const DEV = false;
 
 export async function setup(ctx) {
   const log = DEV ? (...args) => console.log('[Voyage]', ...args) : () => {};

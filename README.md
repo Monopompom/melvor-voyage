@@ -230,7 +230,8 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
   while the game is closed, and Welcome Back tells where it ended. It is a setting, on by default; off, travel is
   instant as in the base game. The journal's Miles behind me keeps a receipt for each of the last five voyages: the
   fares, food, fuel, spoilage, hull wear and encounter tolls against the XP, foraging, encounter purses and loot, and
-  the cargo pay collected where it ended.
+  the cargo pay collected where it ended, and what the fittings and duties did: the food the Cook and the stove saved,
+  the wear the copper and the Bosun saved, the bands the Lookout kept off and the fights the Gunner was at the guns.
 - **Plan a voyage.** From Voyage 15, Plan voyage (on a journal page, a cargo run, your Slayer task or a popup that sends you elsewhere)
   shows the route, the stops to stock up and the cost. Choose the cheapest way, the fastest (it weighs the wind, storms and
   the ground; with Timed travel on) or the fewest hexes (a hop between ports counts as one). With Navigator's Charts (Voyage 50, bought once at a port for
@@ -288,7 +289,7 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
   A Folk with you can take one duty aboard from its Duty button in the Crew block, one Folk a duty: Cook (rations go
   further, more at a lit Galley Stove), Navigator (sailing into the wind slows you less), Lookout (fewer sea bands by
   day), Gunner (Broadsides hit harder) and Bosun (more hull wear given back). A duty is a paid job: the Folk's wage,
-  and Hiring XP while you sail. Each rank works a duty better, and Hiring mastery 99 counts as one rank up; a Foreman
+  and Hiring XP while you sail (Worker Folks 1.15.0 or later; with an older one a duty earns Hiring XP in port too). Each rank works a duty better, and Hiring mastery 99 counts as one rank up; a Foreman
   adds more: the Lookout shows a band's first card, the Gunner gives a card more in round 1, and the Bosun with a
   Carpenter's Locker patches under way. The duties worked when you set off count for the whole voyage; a Folk unpaid,
   on strike, cooling down or without a free Shift Slot does nothing, and the Set off popup says so.
