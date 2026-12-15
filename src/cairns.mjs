@@ -169,6 +169,7 @@ export function install(ctx, { state, C, log }) {
     const cs = near();
     if (cs.length === 0) return '';
     const why = collectWhy();
+    const pos = state.position?.();
     return cs.map((c) => {
       const guard = c.guard === undefined ? ''
         : ` <span class="text-warning voyage-keep"><i class="fa fa-shield-alt mr-1" aria-hidden="true"></i>${esc(t('MOD_VOY_CAIRN_GUARD', { band: state.encounters?.bandName?.(c.guard.band) ?? c.guard.band }))}</span>`;
@@ -177,7 +178,7 @@ export function install(ctx, { state, C, log }) {
         ? `<button type="button" class="btn btn-sm ${c.guard === undefined ? 'btn-success' : 'btn-warning'} voyage-row-btn voyage-cairn-btn" data-cairn="${esc(c.id)}"${c.guard === undefined ? '' : ` title="${esc(getLangString('MOD_VOY_CAIRN_COLLECT_GUARDED'))}"`}>${label}</button>`
         : `<button type="button" class="btn btn-sm btn-outline-secondary disabled voyage-row-btn voyage-cairn-btn" data-cairn="${esc(c.id)}" aria-disabled="true" title="${esc(getLangString(CAIRN_WHY[why]))}">${label}</button>`;
       return `<div class="voyage-here-ship voyage-cairn-row"><span><span class="voyage-here-label">${esc(getLangString('MOD_VOY_CAIRN_LABEL'))}</span> `
-        + `<span class="voyage-keep"${(() => { const l = holds(c); return l.length === 0 ? '' : ` data-tip-lines="${esc(JSON.stringify(l))}"`; })()}><i class="fa fa-monument mr-1" aria-hidden="true"></i>${esc(t('MOD_VOY_CAIRN_OF', { name: c.name }))} <small class="text-muted">${esc(hexText(c))}</small></span>${guard}</span>${btn}</div>`;
+        + `<span class="voyage-keep"${(() => { const l = holds(c); return l.length === 0 ? '' : ` data-tip-lines="${esc(JSON.stringify(l))}"`; })()}><i class="fa fa-monument mr-1" aria-hidden="true"></i>${esc(t('MOD_VOY_CAIRN_OF', { name: c.name }))} <small class="text-muted">${esc(c.q === pos?.q && c.r === pos?.r ? getLangString('MOD_VOY_PLACES_HERE') : hexText(c))}</small></span>${guard}</span>${btn}</div>`; // "here" on your own hex (the UI/UX scan)
     }).join('');
   };
   const click = (btn) => {

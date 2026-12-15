@@ -284,15 +284,29 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
         const hull = b(state.ship?.hullName?.(state.ship.vessel(p.vessel ?? 'boat')) ?? t('MOD_VOY_SHIP_BOAT'));
         if (p.why === 'deep') lines.push(t('MOD_VOY_STORES_REFUSE_DEEP', { hull, cond: red(p.cond), worn: b(S.WORN) }));
         else if (p.why === 'hullAshore') lines.push(t('MOD_VOY_STORES_REFUSE_HULL_ASHORE', { hull, need: b(p.reserve), cond: red(p.cond) }));
-        else lines.push(t('MOD_VOY_STORES_REFUSE_HULL', { hull, cond: red(p.cond), need: b(p.need), hexes: along }));
+        else {
+          // The numbers in a small table, not one sentence (the UI/UX scan, 15 Dec 2026).
+          lines.push(t('MOD_VOY_STORES_REFUSE_HULL_LEAD', { hull, hexes: along }));
+          lines.push(helpLayout.tableHtml({ rows: [
+            { cells: [t('MOD_VOY_REFUSE_HULL_NOW'), t('MOD_VOY_PERCENT', { n: `${p.cond}` })], cls: ['text-danger'] },
+            { cells: [t('MOD_VOY_REFUSE_HULL_WEAR'), t('MOD_VOY_PERCENT', { n: `${p.need}` })] },
+          ] }));
+        }
         lines.push(t('MOD_VOY_STORES_REFUSE_HULL_HINT'));
         swal({ title: t('MOD_VOY_STORES_REFUSE_HULL_TITLE'), html: body(lines), imageUrl: ctx.getResourceUrl('assets/hull_condition.webp'), ...helpLayout.MSG_IMAGE, confirmButtonText: t('MOD_VOY_BUTTON_OK') });
         return;
       }
       if (p.why === 'ashore') lines.push(t('MOD_VOY_STORES_REFUSE_ASHORE', { trip: b(hp(total.food)), left: red(hp(Math.max(0, have.food - total.food))), need: b(hp(p.reserve)), have: b(hp(have.food)) }));
-      else if (step?.hop > 0) lines.push(t('MOD_VOY_STORES_REFUSE_HOP', { hexes: `${step.hop}`, need: b(hp(p.need.food)), have: red(hp(have.food)) }));
-      else if (p.why === 'food') lines.push(t('MOD_VOY_STORES_REFUSE_FOOD', { terrain: b(terrain), need: b(hp(total.food)), have: red(hp(have.food)), hexes: along }));
-      else lines.push(t('MOD_VOY_STORES_REFUSE_FUEL', { terrain: b(terrain), need: b(fuelText(total.fuel)), have: red(fuelText(have.fuel)), hexes: along }));
+      else {
+        // What runs out where, then the trip against the stores as a small table (the UI/UX scan, 15 Dec 2026).
+        const food = step?.hop > 0 || p.why === 'food';
+        const need = step?.hop > 0 ? p.need.food : food ? total.food : total.fuel;
+        const num = (n) => (food ? `${hp(n)}\u00a0HP` : fuelText(n));
+        lines.push(step?.hop > 0 ? t('MOD_VOY_STORES_REFUSE_HOP_LEAD', { hexes: `${step.hop}` })
+          : t(food ? 'MOD_VOY_STORES_REFUSE_FOOD_OUT' : 'MOD_VOY_STORES_REFUSE_FUEL_OUT', { terrain: b(terrain), hexes: along }));
+        lines.push(helpLayout.tableHtml({ cols: ['', t('MOD_VOY_REFUSE_COL_TRIP'), t('MOD_VOY_REFUSE_COL_HAVE')],
+          rows: [{ cells: [t(food ? 'MOD_VOY_PLAN_ROW_FOOD' : 'MOD_VOY_PLAN_ROW_FUEL'), num(need), num(food ? have.food : have.fuel)], cls: ['', 'text-danger'] }] }));
+      }
       const help = rescue();
       if (help === undefined) {
         // At sea, walking on empty stores is no way out (3c check, 16 Oct 2026).

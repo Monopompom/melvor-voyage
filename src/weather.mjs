@@ -272,6 +272,7 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
         const fire = () => SwalLocale.fire({
           title: t('MISC_STRING_3'),
           html: helpLayout.msgHtml(lines),
+          confirmButtonText: t('MOD_VOY_BUTTON_GOT_IT'),
           imageUrl: ctx.getResourceUrl('assets/icon.webp'),
           ...helpLayout.MSG_IMAGE,
           didRender: state.popupDidRender,

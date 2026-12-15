@@ -173,7 +173,8 @@ div.form-inline:has(> .dropdown > [id="voyage:strictness"]) > .dropdown { width:
 .voyage-stats { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--voyage-rule); }
 .voyage-stat { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; column-gap: 12px; }
 .voyage-stat + .voyage-stat { margin-top: 6px; }
-.voyage-stat-label { display: inline-flex; align-items: center; }
+.voyage-stat-label { display: inline-flex; align-items: center; flex: 1 1 0; min-width: 0; }
+.voyage-stat > .font-w600 { flex: none; margin-left: auto; white-space: nowrap; } /* the value stays on the right; the label wraps (the user, 15 Dec 2026) */
 .voyage-stat-icon { width: 20px; height: 20px; margin-right: 8px; flex: none; object-fit: contain; }
 .voyage-stat-fa { display: inline-flex; align-items: center; justify-content: center; font-size: .95rem; color: var(--voyage-gold); }
 .voyage-stat-bar { flex-basis: 100%; height: 4px; margin: 3px 0 0 28px; border-radius: 2px; background: var(--voyage-track); overflow: hidden; }
@@ -184,7 +185,7 @@ div.form-inline:has(> .dropdown > [id="voyage:strictness"]) > .dropdown { width:
 
 /* phase 3b: the ship block and the hex overview note */
 .voyage-hull-icon { width: 48px; height: 48px; flex: 0 0 auto; }
-.voyage-cost { display: inline-flex; flex-wrap: wrap; align-items: center; max-width: 100%; margin-right: 12px; white-space: nowrap; } /* a long item name pushes "you have" to its own line on a phone */
+.voyage-cost { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100%; margin-right: 12px; white-space: nowrap; } /* what you have is in the tooltip (the UI/UX scan, 15 Dec 2026) */
 .voyage-cost img { width: 20px; height: 20px; }
 .voyage-hull { padding-top: 8px; border-top: 1px solid var(--voyage-rule-soft); }
 .voyage-hull-bar { height: 8px; margin-top: 4px; } /* the full band width beside the icon (build .159, the user) */
@@ -1131,6 +1132,8 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
   .voyage-plan-by .btn { padding: 4px 6px; white-space: normal; line-height: 1.2; text-wrap: balance; }
 }
 .voyage-plan-by-note { width: 100%; font-size: .875rem; margin-top: 4px; }
+/* A line under a value (the hungry-walk share of the Cost). */
+.voyage-plan-note { width: 100%; margin-top: 2px; }
 @media (pointer: coarse) { .voyage-plan-by .btn { min-height: 40px; } }
 /* Chinese labels break only where the string marks it (a zero-width space between words), never inside a word
    such as 海克斯 in a narrow button. */
@@ -1358,6 +1361,9 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
   .voyage-cargo-row .voyage-cargo-act > .btn { flex: 1 1 0; min-width: 0; }
 }
 .voyage-cargo-empty { padding: 10px 12px; border-radius: 6px; background: var(--voyage-well); text-align: center; }
+/* A board tab with nothing to list: its picture, faded, over the reason (the user, 15 Dec 2026). */
+.voyage-board-empty { padding: 32px 16px; }
+.voyage-board-empty-art { display: block; width: 96px; height: 96px; margin: 0 auto 12px; object-fit: contain; opacity: .45; }
 .voyage-cargo-foot { text-align: center; margin-top: 6px; }
 /* Under the page's Errands the note sits left, with the text above it (the user, build .239); the board's stay centred. */
 .voyage-errand { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; margin-bottom: 8px; border-radius: 6px; background: var(--voyage-well); }
@@ -1512,6 +1518,14 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 .voyage-clock-costs { display: flex; flex-wrap: wrap; column-gap: 12px; row-gap: 2px; margin-top: 4px; font-size: .9rem; }
 /* Set off's Costs rows (build .554, the user: "unify these two"): the Travel Cost box's rows, a round lead each. */
 .voyage-clock-rows { display: grid; justify-content: start; font-size: .9rem; margin-top: 6px; }
+/* Each cost a labelled cell, two to a row (the UI/UX scan, 15 Dec 2026): the lead, the row's word, the amount on the
+   right; a cell with long words (the crew, the weather) takes the whole row. */
+.voyage-clock-rows.voyage-clock-cells { grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); gap: 6px; width: 100%; justify-content: stretch; } /* two columns where a cell fits on one line, one on a phone (the user, 15 Dec 2026: no value wrapped under its label) */
+.voyage-clock-cells .voyage-clock-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; padding: 4px 8px 4px 4px; border-radius: 4px; background: var(--voyage-well); }
+.voyage-clock-cell-label { color: var(--voyage-label); }
+.voyage-clock-cell-val { margin-left: auto; font-weight: 600; white-space: nowrap; }
+.voyage-clock-cells .voyage-clock-cell-wide { grid-column: 1 / -1; }
+.voyage-clock-cell-wide .voyage-clock-cell-val { white-space: normal; }
 /* The route strip: a dot where you stand, the legs as long as they take (land brown, sea blue), the pin at the end. */
 .voyage-clock-strip { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .voyage-clock-strip-start { font-size: .8rem; color: var(--voyage-label); } /* .386: nothing under .8rem */
@@ -1601,8 +1615,11 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 /* In the popup's running text the food and fuel pairs wrap apart (each pair kept whole), so "no room for" doesn't end its
    line alone at phone width (seen at 375 px, build .748). */
 .voyage-strike-popup .voyage-stores-icons { white-space: normal; }
-/* A map's clue: bullets beside their words, the list centred as a block in a centred popup (.742). */
-.voyage-map-clue { display: inline-block; text-align: left; padding-left: 1.25rem; }
+/* A map's clue as a small table, centred as a block, its columns left-aligned (the UI/UX scan, 15 Dec 2026). */
+.voyage-map-clue { display: grid; grid-template-columns: fit-content(60%) minmax(0, 1fr); gap: 4px 12px; width: fit-content; max-width: 100%; margin: 0 auto; text-align: left; }
+.voyage-map-clue-k { color: var(--voyage-label); }
+.voyage-map-clue-all { grid-column: 1 / -1; }
+.voyage-map-pick-row .voyage-map-clue { margin: 4px 0; }
 /* On a phone a smaller triangle keeps Strike camp and Cancel on a 667 px screen. */
 @media (max-width: 575.98px) {
   .voyage-strike-popup .swal2-icon { width: 3.5em; height: 3.5em; margin: .75em auto 0; }
@@ -1776,6 +1793,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 @media (max-width: 560px) { .voyage-enc-choices.voyage-enc-choices-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .voyage-enc-choices-3 > :last-child { grid-column: 1 / -1; } }
 .voyage-enc-choices .voyage-enc-btn { display: grid; gap: 1px; padding: .5rem .4rem; text-align: center; }
 .voyage-enc-btn small { font-size: .78rem !important; opacity: .9; }
+.voyage-enc-btn > small { display: block; } /* a button's second line stays a line of its own (Patch up on a phone) */
 /* the fight */
 .voyage-enc-side { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; align-items: center; }
 .voyage-enc-side + .voyage-enc-side { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--voyage-rule); }
@@ -1913,6 +1931,8 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
    middle scrolls when it must, the dock with the choices stays at the foot, and the content sits centred in the room. */
 .voyage-enc[data-stage="meet"], .voyage-enc[data-stage="result"] { flex: 1 1 auto; min-height: 0; }
 .voyage-enc[data-stage="meet"] > .voyage-enc-body, .voyage-enc[data-stage="result"] > .voyage-enc-body { flex: 1 1 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: .6rem 1.25rem; }
+/* The result starts at the top of its body, not in the middle of an empty frame (the UI/UX scan, 15 Dec 2026). */
+.voyage-enc[data-stage="result"] .voyage-enc-stage { margin: 0 auto auto; }
 .voyage-enc-stage { --voyage-enc-mid: 3rem; margin: auto; width: 100%; max-width: 1100px; display: grid; gap: .6rem; }
 .voyage-enc-lead { font-size: 1.05rem; text-align: center; }
 /* What you owe this band on this ground: under the lead, in the warning's colour. */
@@ -1940,6 +1960,18 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-enc-out { display: grid; grid-template-columns: 1.3rem minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: .86rem; line-height: 1.4; }
 .voyage-enc-out > .fa { text-align: center; }
 .voyage-enc-out b { margin-right: 2px; }
+/* The auto-resolve odds as one bar, won to lost, the numbers under it in the same inks (the UI/UX scan, 15 Dec 2026). */
+.voyage-enc-odds { display: flex; height: 12px; margin: 4px 0 3px; border-radius: 3px; overflow: hidden; background: var(--voyage-well); }
+.voyage-enc-odds > i { display: block; min-width: 3px; }
+.voyage-enc-odds-won { background: var(--voyage-ok); } .voyage-enc-odds-fled { background: var(--voyage-warn); }
+.voyage-enc-odds-draw { background: var(--voyage-label); } .voyage-enc-odds-lost { background: var(--voyage-hot); }
+.voyage-enc-odds-key { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.voyage-enc-odds-key > span { white-space: nowrap; }
+.voyage-enc-odds-won-ink { color: var(--voyage-ok); } .voyage-enc-odds-fled-ink { color: var(--voyage-warn); }
+.voyage-enc-odds-draw-ink { color: var(--voyage-label); } .voyage-enc-odds-lost-ink { color: var(--voyage-hot); }
+/* A win's loot as its icons (each with its name's tooltip), then the stash or rare find. */
+.voyage-enc-loot { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; vertical-align: middle; }
+.voyage-enc-loot-ico { width: 1.5rem; height: 1.5rem; object-fit: contain; }
 /* the outcome's banner */
 .voyage-enc-banner { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 14px 18px; border-radius: 8px; border: 1px solid currentColor; background: var(--voyage-tile); }
 .voyage-enc-banner-ico { font-size: 2.4rem; line-height: 1; }
@@ -2381,3 +2413,51 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 @media (hover: hover) { #voyage-here .voyage-fit-badge:hover { color: #5ee0ab; } }
 #voyage-here .voyage-fit-badge:focus-visible { outline: 2px solid #5cace5; outline-offset: 1px; }
 @media (pointer: coarse) { #voyage-here .voyage-fit-badge { min-width: 40px; min-height: 40px; margin: -10px 0 -10px 0; } }
+
+/* Head pills (the UI/UX scan, 15 Dec 2026; the look of Worker Folks' Overview pill): a count or the next goal on the
+   right of a block's title row, a short bar when there is progress. On a phone a long pill drops under the title. */
+.voyage-head-pill { display: inline-flex; align-items: center; gap: 8px; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--voyage-rule); font-size: .9rem; font-weight: 600; white-space: nowrap; min-width: 0; }
+.voyage-head-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.voyage-head-bar { flex: none; display: block; width: 60px; height: 6px; border-radius: 3px; background: var(--voyage-track); overflow: hidden; }
+.voyage-head-bar > i { display: block; height: 100%; background: var(--voyage-ok); }
+.voyage-head-pill-pct { flex: none; color: var(--voyage-label); }
+.voyage-pill-row { row-gap: 6px; }
+.voyage-head-pill-wrap { margin-left: auto; max-width: 100%; white-space: normal; }
+.voyage-head-pill-wrap .voyage-head-pill-long { white-space: normal; }
+@media (max-width: 575.98px) {
+  .voyage-head-pill-wrap { margin-left: 0; flex: 1 1 100%; }
+  .voyage-folded .voyage-block-head .voyage-head-pill { display: none; }
+}
+/* The finished compass (the UI/UX scan): its head as one line, the rows behind a tap. */
+.voyage-compass-done > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; cursor: pointer; list-style: none; }
+.voyage-compass-done > summary::-webkit-details-marker { display: none; }
+.voyage-compass-done > summary::after { content: '\f0da'; font-family: 'Font Awesome 5 Free'; font-weight: 900; margin-left: auto; color: var(--voyage-label); }
+.voyage-compass-done[open] > summary::after { content: '\f0d7'; }
+.voyage-compass-done > summary .voyage-travel-split { margin: 0; }
+.voyage-compass-done[open] > .voyage-stats { margin-top: 8px; }
+/* Costs as cells (the UI/UX scan): the amount green when you have it, red when short; what you have is the tooltip. */
+.voyage-cost-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 6px; }
+.voyage-cost-cells .voyage-cost-cell { margin: 0; padding: 4px 8px; border-radius: 4px; background: var(--voyage-well); flex-wrap: nowrap; gap: 6px; min-width: 0; }
+.voyage-cost-cell .voyage-cost-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--voyage-label); }
+.voyage-cost-ok { color: var(--voyage-ok); }
+.voyage-cost-cell img { flex: none; }
+/* A hull's traits as chips (the UI/UX scan); the sentence is the tooltip. */
+.voyage-hull-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.voyage-hull-chip { padding: 1px 8px; border-radius: 10px; background: var(--voyage-tile); font-size: .85rem; color: var(--voyage-label-hover); }
+/* Short facts as chips (the UI/UX scan): notices on the board and the blockade line in the Here panel; the full
+   sentence is the row's tooltip. */
+.voyage-here-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 2px; }
+.voyage-here-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 10px; background: var(--voyage-tile); font-size: .9rem; line-height: 1.4; white-space: nowrap; }
+.voyage-here-chip img { width: 16px; height: 16px; }
+/* Pilotage in the Here panel: the area level as a head pill with its bar. */
+.voyage-pilot-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.voyage-pilot-pill { cursor: help; }
+/* Errands: title and pay on one line, then one bar segment per sack or crate (delivered green, aboard hatched). */
+.voyage-errand-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.voyage-errand-pay { flex: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.voyage-errand-bar { display: flex; gap: 2px; height: 6px; margin: 4px 0; max-width: 14rem; }
+.voyage-errand-bar > i { flex: 1; border-radius: 2px; background: var(--voyage-track); }
+.voyage-errand-bar > i.on { background: var(--voyage-ok); }
+.voyage-errand-bar > i.aboard { background: repeating-linear-gradient(135deg, var(--voyage-sea) 0 2px, transparent 2px 4px); }
+/* A refusal's numbers as a small table under its lead line. */
+.voyage-msg-table { margin-top: 8px; text-align: left; }

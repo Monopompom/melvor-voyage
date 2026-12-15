@@ -82,7 +82,8 @@ export function install(ctx, { state, CM, model, rules, terrainMod, helpLayout, 
   const html = (poi) => {
     const list = CM.chartsAt(poi, seaMap, neighbours);
     const gp = game.gp.amount;
-    let out = `<div class="voyage-cargo-bar"><span>${esc(t('MOD_VOY_CHARTS_INTRO'))}</span><span>${esc(t('MOD_VOY_CHARTS_HAVE'))} ${icon(game.gp.media)}<b>${shortNumber(gp)}</b> GP</span></div>`;
+    // One explanation band (the UI/UX scan, 15 Dec 2026): what a chart does; where charts are sold is its tooltip.
+    let out = `<div class="voyage-cargo-bar"><span title="${esc(t('MOD_VOY_CHARTS_FOOT'))}">${esc(t('MOD_VOY_CHARTS_INTRO'))}</span><span>${esc(t('MOD_VOY_CHARTS_HAVE'))} ${icon(game.gp.media)}<b>${shortNumber(gp)}</b> GP</span></div>`;
     if (list.length === 0) return `${out}<div class="voyage-cargo-empty">${esc(t('MOD_VOY_CHARTS_NONE_HERE'))}</div>`;
     for (const sea of list) {
       const fog = fogOf(sea);
@@ -104,7 +105,7 @@ export function install(ctx, { state, CM, model, rules, terrainMod, helpLayout, 
       }
       out += `<div class="voyage-cargo-row">${art}<div class="voyage-cargo-mid">${lines.join('')}</div>${pay}<div class="voyage-cargo-act">${act}</div></div>`;
     }
-    return `${out}<div class="voyage-cargo-foot text-muted">${esc(t('MOD_VOY_CHARTS_FOOT'))}</div>`;
+    return out;
   };
 
   /** Buys the chart of `sea` at the board of `poi` (you stand there): asks first, by the game's shop-confirm setting. */

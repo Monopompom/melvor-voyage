@@ -592,7 +592,7 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     };
     let unbindMenus;
     SwalLocale.fire({
-      icon: 'question',
+      ...(f?.portrait ? { imageUrl: f.portrait, ...helpLayout.MSG_IMAGE } : { icon: 'question' }),
       didRender: (el) => {
         try { state.popupDidRender?.(el); } catch {}
         syncSend();

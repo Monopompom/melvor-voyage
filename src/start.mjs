@@ -8,7 +8,7 @@
 
 const GATHER_SKILLS = ['melvorD:Woodcutting', 'melvorD:Fishing', 'melvorD:Mining'];
 
-export function install(ctx, { state, SM, M, rules, shipModel, hexes, log }) {
+export function install(ctx, { state, SM, M, rules, shipModel, hexes, helpLayout, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const skill = () => state.voyageSkill?.();
@@ -99,7 +99,7 @@ export function install(ctx, { state, SM, M, rules, shipModel, hexes, log }) {
         didRender: state.popupDidRender,
         title: esc(t('MOD_VOY_START_TITLE')),
         html: popupHtml(),
-        width: '36em',
+        width: helpLayout.HELP_WIDTH,
         allowOutsideClick: false,
         allowEscapeKey: false,
         confirmButtonText: t('MOD_VOY_START_GO'),

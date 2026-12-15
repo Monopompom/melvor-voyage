@@ -271,10 +271,57 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
   /** No space after full-width punctuation (Chinese, Japanese): "船体：" runs straight on. */
   const gap = (s) => (/[。！？：、）」]$/.test(s) ? '' : ' ');
   /** A cost: icon, amount and what you have, both short (2.5M (you have 12.3M); the brackets are in the string, full-width in Chinese and Japanese); red with the words when short (never colour alone). */
-  const costIcon = (media, need, have, title, itemId) =>
-    `<span class="voyage-cost ${have >= need ? '' : 'text-danger'}" title="${esc(title)}"${itemId ? ` data-tip-item="${esc(itemId)}"` : ` data-tip-media="${esc(media)}"`}><img class="mr-1" src="${media}" alt="${esc(title)}">${shortNumber(need)}${itemId ? ` ${esc(title)}` : ''}` + // the item named, not tooltip-only (.309, scan C-10)
-    // A full-width bracket brings its own space (Chinese, Japanese).
-    `${wideBracket() ? '' : ' '}<span class="${have >= need ? 'text-muted' : ''}${wideBracket() ? '' : ' ml-1'}">${t('MOD_VOY_PAGE_HAVE', { count: shortNumber(have) })}</span></span>`;
+  // A cost as a cell (the UI/UX scan, 15 Dec 2026): the amount green when you have it, red when short, the item named
+  // (.309, scan C-10); what you have is in its tooltip, which a tap reaches. A full-width bracket brings its own space.
+  const costIcon = (media, need, have, title, itemId) => {
+    const tip = `${title}${wideBracket() ? '' : ' '}${t('MOD_VOY_PAGE_HAVE', { count: shortNumber(have) })}`;
+    return `<span class="voyage-cost voyage-cost-cell" title="${esc(tip)}"${itemId ? ` data-tip-item="${esc(itemId)}"` : ` data-tip-media="${esc(media)}"`}><img src="${media}" alt="">`
+      + `<b class="${have >= need ? 'voyage-cost-ok' : 'text-danger'}">${shortNumber(need)}</b>${itemId ? `<span class="voyage-cost-name">${esc(title)}</span>` : ''}</span>`;
+  };
+  /** A hull's traits as chips (short forms); the full sentence is the row's tooltip. */
+  const hullChips = (id) => {
+    const key = `MOD_VOY_HULL_CHIPS_${String(id).toUpperCase()}`;
+    const raw = t(key);
+    if (raw === key || raw === '') return `<small class="text-muted">${esc(t(shipModel.hullBlurbKey(id)))}</small>`;
+    return `<div class="voyage-hull-chips" title="${esc(t(shipModel.hullBlurbKey(id)))}">${raw.split('|').map((x) => `<span class="voyage-hull-chip">${esc(x.trim())}</span>`).join('')}</div>`;
+  };
+  /** A block head's pill (the UI/UX scan, Folks' Overview look): text, then a bar when `pct` is given. */
+  const headPill = (text, pct, cls = '') => `<span class="voyage-head-pill-text${cls ? ` ${cls}` : ''}">${esc(text)}</span>`
+    + (pct === undefined ? '' : `<span class="voyage-head-bar" aria-hidden="true"><i style="width: ${Math.max(0, Math.min(100, Math.round(pct)))}%"></i></span>`);
+  /** The Compass & Travels fold's finished compass: its rows open or shut (shut at first). */
+  let compassOpen = false;
+  /**
+   * The Travels head's pill (the UI/UX scan, as Folks' Overview): the next Voyage level that unlocks something, what it
+   * unlocks, and the XP from the last such level to it. Empty past the last one.
+   */
+  const milestonePill = () => {
+    const sk = state.voyageSkill?.();
+    if (sk === undefined) return '';
+    const ms = (sk.milestones ?? []).filter((m) => typeof CustomSkillMilestone === 'undefined' || m instanceof CustomSkillMilestone).slice().sort((a, b) => a.level - b.level);
+    const next = ms.find((m) => sk.level < m.level);
+    if (next === undefined) return '';
+    const prev = ms.filter((m) => m.level <= sk.level).pop()?.level ?? 1;
+    let pct = 0;
+    try { const a = exp.levelToXP(prev); const b = exp.levelToXP(next.level); pct = b > a ? ((sk.xp - a) / (b - a)) * 100 : 0; } catch {}
+    const text = t('MOD_VOY_PAGE_NEXT_PILL', { level: `${next.level}`, text: String(next.name) });
+    return headPill(text, pct, 'voyage-head-pill-long') + `<span class="font-w600 voyage-head-pill-pct">${Math.max(0, Math.min(99, Math.floor(pct)))}%</span>`;
+  };
+  /**
+   * The Ship head's pill (the UI/UX scan): the next hull the Shipwright builds and how many of its costs you have, with
+   * a bar. Empty when there is none.
+   */
+  const shipPill = () => {
+    const api = state.ship;
+    if (api?.boat?.() == null) return '';
+    const info = api.big() != null ? api.upgradeInfo?.('ship') : api.buyInfo?.() ?? api.upgradeInfo?.('boat');
+    if (info === undefined) return '';
+    const spec = info.upgrade ?? info.spec;
+    if (spec === undefined) return '';
+    const parts = [[spec.gp, game.gp.amount]];
+    for (const { id, quantity } of spec.items ?? []) { const it = game.items.getObjectByID(id); if (it !== undefined) parts.push([quantity, game.bank.getQty(it)]); }
+    const k = parts.filter(([need, have]) => have >= need).length;
+    return headPill(t('MOD_VOY_PAGE_SHIP_PILL', { hull: t(shipModel.hullNameKey(info.hull.id)), k: `${k}`, n: `${parts.length}` }), (k / parts.length) * 100);
+  };
   /** A grey section band inside a block. */
   const section = (html) => `<div class="voyage-section">${html}</div>`;
   /**
@@ -317,10 +364,11 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       const why = api.buildBlocker();
       // No dead disabled button: the reason stands where the button would be.
       return section(`<div class="d-flex align-items-center">${icon(hull)}<div><div>${t('MOD_VOY_PAGE_NO_SHIP_YET')}</div>` +
-          `<small class="text-muted">${esc(t(shipModel.hullBlurbKey(hull.id)))}</small></div></div>`) +
-        section(`<div class="voyage-big-head mt-0">${t('MOD_VOY_PAGE_BUILD_COST')}</div><div class="d-flex flex-wrap align-items-center">${costs.join('')}</div>` + // one sub-heading look (.309, scan A-19)
+          `${hullChips(hull.id)}</div></div>`) +
+        section(`<div class="voyage-big-head mt-0">${t('MOD_VOY_PAGE_BUILD_COST')}</div><div class="voyage-cost-cells">${costs.join('')}</div>` + // one sub-heading look (.309, scan A-19)
+          // A cost short says nothing more (the user, 7 Dec 2026): the red amount says it.
           (why
-            ? `<div class="text-warning mt-2">${esc(why)}</div>`
+            ? (why === t('MOD_VOY_SHIP_BLOCK_NO_MATERIALS') ? '' : `<div class="text-warning mt-2">${esc(why)}</div>`)
             : `<div class="voyage-hold-main"><button type="button" class="btn btn-success" data-voyage-action="build">${t('MOD_VOY_PAGE_BUILD_BUTTON')}</button></div>` +
               `<small class="d-block text-center text-muted mt-1">${t('MOD_VOY_PAGE_BUILD_HINT')}${api.canFish?.() !== false ? ` ${t('MOD_VOY_PAGE_BUILD_HINT_HAT')}` : ''}</small>`));
     }
@@ -417,8 +465,6 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       }).join('')}` +
         (refusal !== undefined ? `<small class="d-block text-warning mt-1">${esc(refusal)}</small>` : '') +
         (near.some((f) => f.skillId !== null) && refusal === undefined && busy === undefined ? `<small class="d-block text-muted mt-1">${esc(t('MOD_VOY_CREW_COME_STOPS'))}</small>` : '');
-    } else if (busy === undefined) {
-      html += `<small class="d-block text-muted mt-2">${esc(t('MOD_VOY_CREW_NEAR_NONE'))}</small>`;
     }
     // Under way or adrift: one line says why no button shows, under both lists.
     if (busy !== undefined && (crew.length > 0 || near.length > 0)) html += `<small class="d-block text-warning mt-2">${esc(busy)}</small>`;
@@ -515,8 +561,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       if (item !== undefined) costs.push(costIcon(item.media, quantity, game.bank.getQty(item), item.name, item.id));
     }
     return section(`<div class="d-flex align-items-center"><img class="voyage-hull-icon mr-2" src="${ctx.getResourceUrl(hull.media)}" alt="">` +
-        `<div><div class="voyage-big-head my-0">${esc(t('MOD_VOY_PAGE_BRIG_COST'))}</div><small class="text-muted">${esc(t(shipModel.hullBlurbKey(hull.id)))}</small></div></div>` +
-      `<div class="d-flex flex-wrap align-items-center mt-2">${costs.join('')}</div>` +
+        `<div><div class="voyage-big-head my-0">${esc(t('MOD_VOY_PAGE_BRIG_COST'))}</div>${hullChips(hull.id)}</div></div>` +
+      `<div class="voyage-cost-cells mt-2">${costs.join('')}</div>` +
       // A cost short says nothing more: the cost in red, with what you have in brackets, says it (the user, 7 Dec 2026).
       (blocker !== undefined
         ? (why === 'cost' ? '' : `<div class="text-warning mt-2">${esc(blocker)}</div>`)
@@ -540,8 +586,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     }
     const old = state.ship.hullName(state.ship.vessel(kind));
     return section(`<div class="d-flex align-items-center"><img class="voyage-hull-icon mr-2" src="${ctx.getResourceUrl(hull.media)}" alt="">` +
-        `<div><div class="voyage-big-head my-0">${esc(t('MOD_VOY_PAGE_UPGRADE_COST', { hull: word }))}</div><small class="text-muted">${esc(t(shipModel.hullBlurbKey(hull.id)))}</small></div></div>` +
-      `<div class="d-flex flex-wrap align-items-center mt-2">${costs.join('')}</div>` +
+        `<div><div class="voyage-big-head my-0">${esc(t('MOD_VOY_PAGE_UPGRADE_COST', { hull: word }))}</div>${hullChips(hull.id)}</div></div>` +
+      `<div class="voyage-cost-cells mt-2">${costs.join('')}</div>` +
       // Blue, not green: spending to make the ship better for good is an upgrade (the user, 8 Dec 2026).
       (blocker !== undefined
         ? (why === 'cost' ? '' : `<div class="text-warning mt-2">${esc(blocker)}</div>`)
@@ -954,7 +1000,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     });
     if (topic === 'crew') {
       return [
-        { body: [t('MOD_VOY_HELP_CREW_WHAT')] },
+        { body: [t('MOD_VOY_HELP_CREW_WHAT'), t('MOD_VOY_CREW_NEAR_NONE')] },
         { head: t('MOD_VOY_HELP_HEAD_BERTHS'), body: [
           t('MOD_VOY_HELP_CREW_BERTHS'),
           { table: { cols: [t('MOD_VOY_HELP_COL_SHIP'), t('MOD_VOY_HELP_COL_BERTHS')], rows: Object.keys(shipModel.HULLS).map((id) => ({ cells: [t(shipModel.hullNameKey(id)), `${state.crewModel?.berthsOf?.(id) ?? ''}`] })) } },
@@ -1193,7 +1239,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     // Red when empty, amber when low or over the limit (.308, A-10), and the word beside the colour (B-20/B-47).
     const level = (kind) => (have[kind] <= 0 ? 'text-danger' : have[kind] < storesModel.LOW[kind] || have[kind] > cap[kind] ? 'text-warning' : '');
     const word = (kind) => (have[kind] <= 0 ? `${sp()}<small>${br(esc(t('MOD_VOY_PAGE_STORES_EMPTY_WORD')))}</small>` : have[kind] < storesModel.LOW[kind] ? `${sp()}<small>${br(esc(t('MOD_VOY_PAGE_STORES_LOW_WORD')))}</small>`
-      : have[kind] > cap[kind] ? `${sp()}<small>${br(esc(t('MOD_VOY_PAGE_STORES_OVER_WORD')))}</small>` : '');
+      // Over the limit: the long word, a short one on a phone (the UI/UX scan, 15 Dec 2026: it ran to the band's edge).
+      : have[kind] > cap[kind] ? `${sp()}<small>${br(`<span class="d-none d-sm-inline">${esc(t('MOD_VOY_PAGE_STORES_OVER_WORD'))}</span><span class="d-sm-none">${esc(t('MOD_VOY_PAGE_STORES_OVER_SHORT'))}</span>`)}</small>` : '');
     const of = (n) => `<small class="text-muted">/ ${n}</small>`;
     // Food and fuel each never split; the fuel drops under the food where both don't fit (build .360, the user, an
     // iPhone SE: it ran past the band).
@@ -1344,7 +1391,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       const w = state.weather?.wind?.();
       if (s !== undefined) {
         const left = s.msLeft === undefined ? '' : ` · ${helpLayout.withTime('MOD_VOY_WX_PAGE_LEFT', { time: state.clock?.duration?.(s.msLeft) ?? '' })}`;
-        const wind = w === undefined ? '' : ` · <i class="fa fa-long-arrow-alt-up voyage-wind-arrow mx-1" style="transform:rotate(${w.toward * 60}deg)" aria-hidden="true"></i>${esc(t('MOD_VOY_WX_WIND_FROM', { side: w.short }))}`;
+        const wind = w === undefined ? '' : ` · <i class="fa fa-long-arrow-alt-up voyage-wind-arrow mx-1" style="transform:rotate(${w.toward * 60}deg)" aria-hidden="true"></i>${esc(t('MOD_VOY_WX_WIND_SHORT', { side: w.short }))}`; // "Wind N": the chip fits one line on a phone
         // One span for the words: loose text in the flex chip would lose the spaces at its edges ("·⌛ 65h", "0mleft").
         chip('status', 'voyage-status-season', `${s.media ? `<img class="voyage-wx-icon mr-1" src="${esc(s.media)}" alt="">` : ''}<span>${esc(s.name)}${left}${wind}</span>`);
       }
@@ -1474,7 +1521,15 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         if (drawn.get(crewPart) !== was) fitCrew(crewPart);
         const n = state.crew.count();
         const head = part('crew-count');
-        if (head !== null) head.textContent = n > 0 ? t('MOD_VOY_CREW_COUNT', { count: `${n}` }) : '';
+        if (head !== null) {
+          // The berths of the vessel you are in, as a pill (the UI/UX scan); on land, how many are with you.
+          const inV = state.crew.inVessel?.();
+          const m = inV == null ? undefined : state.crew.berthsFor?.(inV);
+          const html = m !== undefined ? headPill(t('MOD_VOY_CREW_BERTHS_PILL', { n: `${n}`, m: `${m}` }), undefined, n > m ? 'text-warning' : '')
+            : n > 0 ? headPill(t('MOD_VOY_CREW_COUNT', { count: `${n}` })) : '';
+          put(head, html);
+          head.classList.toggle('d-none', html === '');
+        }
       } catch (e) { log('crew render failed', e); }
     }
     // The Deck (encounters, slice 3): there while encounters run.
@@ -1498,10 +1553,13 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       };
       const slotsEl = part('hold-slots');
       if (slotsEl !== null) {
-        const one = holdKinds.length === 1 ? slotLine(holdKinds[0]) : undefined;
-        slotsEl.textContent = one?.text ?? '';
-        slotsEl.className = `font-w600 ${one?.full ? 'text-warning' : ''}`;
-        slotsEl.title = one?.full ? t('MOD_VOY_HOLD_FULL_PAGE') : '';
+        // Every hold summed, as a pill with a bar (the UI/UX scan); two holds keep their own counts under it.
+        const used = holdKinds.reduce((a, k) => a + state.hold.hold(k).length, 0);
+        const max = holdKinds.reduce((a, k) => a + state.hold.slots(k), 0);
+        const full = max > 0 && used >= max;
+        put(slotsEl, max > 0 ? headPill(t('MOD_VOY_HOLD_SLOTS', { used: `${used}`, slots: `${max}` }), (used / max) * 100, full ? 'text-warning' : '') : '');
+        slotsEl.classList.toggle('d-none', max <= 0);
+        slotsEl.title = full ? t('MOD_VOY_HOLD_FULL_PAGE') : '';
       }
       const hold = part('hold');
       if (hold !== null && !typing(hold)) {
@@ -1528,6 +1586,12 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       const ticon = part('travels-icon');
       // The Travels title's icon: the biggest vessel you own (the dinghy's when you have none yet).
       try { const v = state.ship?.big?.() ?? state.ship?.boat?.(); if (ticon !== null) ticon.src = ctx.getResourceUrl(shipModel.HULLS[v?.hull ?? 'dinghy'].media); } catch {}
+      const tpill = part('travels-pill');
+      if (tpill !== null) {
+        const html = milestonePill();
+        put(tpill, html);
+        tpill.classList.toggle('d-none', html === '');
+      }
       put(travels,
         // One grey band, like the compass stages beside it (the user, build .146: "and grayish box").
         section(travelHead(rec) + travelStats(rec)) +
@@ -1574,7 +1638,15 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         '</div>';
       // Without the compass, where to get another sits at the bottom of the band (the user, build .148).
       const note = owned ? '' : `<div class="voyage-compass-note${everHad ? ' text-warning' : ''}">${esc(t(everHad ? 'MOD_VOY_PAGE_COMPASS_SHOP' : 'MOD_VOY_PAGE_COMPASS_SHOP_FIRST'))}</div>`;
-      put(compass, section(`${head}<div class="voyage-stats">${rows.join('')}</div>${note}`));
+      // Every reading reached and the compass in the bank: one line, the rows behind a tap (the UI/UX scan).
+      const done = owned && reachedCount === model.COMPASS_STAGES.length;
+      put(compass, done
+        ? section(`<details class="voyage-compass-done"${compassOpen ? ' open' : ''}><summary class="voyage-compass-done-sum">${head}</summary><div class="voyage-stats">${rows.join('')}</div></details>`)
+        : section(`${head}<div class="voyage-stats">${rows.join('')}</div>${note}`));
+      const det = compass.querySelector('.voyage-compass-done');
+      const spill = part('ship-pill');
+      if (spill !== null) { const h = shipPill(); put(spill, h); spill.classList.toggle('d-none', h === ''); }
+      if (det !== null && det.dataset.voyageBound !== '1') { det.dataset.voyageBound = '1'; det.addEventListener('toggle', () => { compassOpen = det.open; }); }
     }
 
     // The land tile between Compass and Travels (build .160, the user): a round portrait of how you travel on land,

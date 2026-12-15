@@ -130,7 +130,15 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
   };
   /** A held map whose target no longer answers its own clue (the table changed): still the answer, the Journal says so. */
   const isOld = (m) => { const h = P().byKey.get(`${m.q},${m.r}`); return h === undefined || !m.facts.every((x) => T.fits(h, x, P())); };
-  const clueHtml = (m) => `<ul class="voyage-map-clue mb-0">${m.facts.map((x) => `<li>${esc(factText(x))}</li>`).join('')}</ul>`;
+  /**
+   * A map's clue as a small table (the UI/UX scan, 15 Dec 2026: bullets centred in a popup left a ragged edge): each fact
+   * split at its colon, what on the left and the answer bold on the right; a fact with no colon takes the whole row.
+   */
+  const clueRow = (text) => {
+    const m = /^(.+?)\s?[:\uFF1A]\s?(.+)$/.exec(text);
+    return m === null ? `<b class="voyage-map-clue-all">${esc(text)}</b>` : `<span class="voyage-map-clue-k">${esc(m[1])}</span><b>${esc(m[2])}</b>`;
+  };
+  const clueHtml = (m) => `<div class="voyage-map-clue">${m.facts.map((x) => clueRow(factText(x))).join('')}</div>`;
 
   // ---- reading a map -------------------------------------------------------------------------------------------------
   const cartLevel = () => { try { return game.cartography?.level ?? 1; } catch { return 1; } };
@@ -215,7 +223,10 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
       const button = line.why === ''
         ? `<button type="button" class="${mainClass} voyage-map-go">${esc(t('MOD_VOY_RUMOUR_READ'))}</button>`
         : `<button type="button" class="${mainClass.replace('btn-success', 'btn-outline-secondary')} disabled voyage-map-go" aria-disabled="true" title="${esc(line.text)}">${esc(t('MOD_VOY_RUMOUR_READ'))}</button>`;
-      box.innerHTML = `<div class="${headClass}"><h5 class="${titleClass}">${esc(t('MOD_VOY_RUMOUR_READ_TITLE'))}</h5></div>`
+      // The maps held in the head, as Stow's slots (the UI/UX scan, 15 Dec 2026).
+      const countClass = sell?.querySelector('.block-options span')?.className || 'font-w600 font-size-sm text-right text-combat-smoke';
+      box.innerHTML = `<div class="${headClass}"><h5 class="${titleClass}">${esc(t('MOD_VOY_RUMOUR_READ_TITLE'))}</h5>`
+        + `<div class="block-options"><span class="${line.why === 'full' ? `${countClass.replace('text-combat-smoke', '')} text-warning` : countClass}">${esc(t('MOD_VOY_MAP_HELD_COUNT', { n: `${held().length}`, max: `${T.MAX_HELD}` }))}</span></div></div>`
         + `<div class="col-12 pt-2"><div class="row no-gutters"><div class="col-12 py-1${line.why === '' ? '' : ' text-warning'}">${esc(line.text)}</div>`
         + `<div class="${mainColClass}">${button}</div></div></div>`;
       try { state.tips?.apply(box); } catch {} // the greyed button's reason as the mod's tooltip, never the browser's
@@ -452,8 +463,11 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
       const rows = list.map((m) => `<div class="voyage-map-pick-row text-left mb-2"><div class="d-flex justify-content-between align-items-center"><b>${esc(mapName(m))}</b>`
         + `<button type="button" class="btn btn-sm btn-success voyage-map-pick" data-map="${esc(m.id)}">${esc(t('MOD_VOY_MAP_DIG'))}</button></div>${clueHtml(m)}`
         + `<small class="d-block text-muted">${esc(t('MOD_VOY_MAP_DIG_TAKES', { time: duration(T.DIG_MS[m.grade]) }))}</small></div>`).join('');
+      // The map's own picture on top, as the popup that read it (static audit H).
+      const art = mapItem(list[0]?.grade)?.media;
       SwalLocale.fire({
         title: esc(t('MOD_VOY_MAP_PICK_TITLE')),
+        ...(art ? { imageUrl: art, ...helpLayout.MSG_IMAGE } : {}),
         width: helpLayout.HELP_WIDTH,
         html: `<div class="voyage-help-body">${rows}</div>`,
         showConfirmButton: false,

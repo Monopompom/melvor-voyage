@@ -251,8 +251,9 @@ test('the fastest hex is a floor under every step', async () => {
 test('a compact duration turns to days only from 100 hours, and a broken time reads a minute', () => {
   const H = 60 * 60000;
   assert.deepEqual(durationText(5 * 60000), { key: 'MOD_VOY_CLOCK_M', vars: { m: '5' } });
-  assert.deepEqual(durationText(72 * H), { key: 'MOD_VOY_CLOCK_H_M', vars: { h: '72', m: '0' } });
-  assert.deepEqual(durationText(99 * H + 59 * 60000), { key: 'MOD_VOY_CLOCK_H_M', vars: { h: '99', m: '59' } });
+  assert.deepEqual(durationText(47 * H + 59 * 60000), { key: 'MOD_VOY_CLOCK_H_M', vars: { h: '47', m: '59' } });
+  assert.deepEqual(durationText(48 * H), { key: 'MOD_VOY_CLOCK_D_H', vars: { d: '2', h: '0' } });
+  assert.deepEqual(durationText(71 * H + 59 * 60000), { key: 'MOD_VOY_CLOCK_D_H', vars: { d: '2', h: '23' } });
   assert.deepEqual(durationText(100 * H), { key: 'MOD_VOY_CLOCK_D_H', vars: { d: '4', h: '4' } });
   assert.deepEqual(durationText(24000 * H, (n) => n.toLocaleString('en-US')), { key: 'MOD_VOY_CLOCK_D_H', vars: { d: '1,000', h: '0' } });
   for (const bad of [NaN, Infinity, -5, undefined]) assert.deepEqual(durationText(bad), { key: 'MOD_VOY_CLOCK_M', vars: { m: '1' } });

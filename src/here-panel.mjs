@@ -73,14 +73,14 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     } catch { return undefined; }
   };
 
-  /** A chip's tooltip in a popup, for touch (no hover). */
-  const showTip = (text) => {
+  /** A chip's tooltip in a popup, for touch (no hover): one line per line of the tooltip, the chip's own picture on top. */
+  const showTip = (text, media) => {
     try {
       SwalLocale.fire({
         didRender: state.popupDidRender,
-        icon: 'info',
+        ...(media ? { imageUrl: media, ...helpLayout.MSG_IMAGE } : { icon: 'info' }),
         title: getLangString('MOD_VOY_PANEL_TIP_TITLE'),
-        html: helpLayout.msgHtml([esc(text)]),
+        html: helpLayout.msgHtml(text.split('\n').filter((x) => x.trim() !== '').map((x) => esc(x))),
         confirmButtonText: getLangString('MOD_VOY_BUTTON_GOT_IT'),
         customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass(SWAL_CLASS) : SWAL_CLASS,
       });
@@ -329,9 +329,24 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     if (area === undefined) return '';
     const a = P.all().find((x) => x.area === area);
     if (a === undefined) return '';
-    const tip = a.next === undefined ? '' : ` title="${esc(templateLangString('MOD_VOY_PANEL_PILOT_NEXT', { level: `${a.next}`, n: `${Math.max(0, P.hexesFor(a.next) - a.hexes)}` }))}"`;
-    return `<div class="voyage-here-ship"${tip}><span><span class="voyage-here-label">${esc(getLangString('MOD_VOY_PANEL_PILOT_LABEL'))}</span> `
-      + `<span${a.gold ? ' style="color:var(--voyage-gold)"' : ''}>${esc(templateLangString('MOD_VOY_PANEL_PILOT', { area: a.name, level: `${a.level}` }))}</span></span></div>`;
+    // The area's name and the next unlock in the tooltip, so the line stays one line in the narrow panel (the user,
+    // 15 Dec 2026: the name pushed the pill to a line of its own).
+    const tipText = a.next === undefined ? a.name : `${a.name}\n${templateLangString('MOD_VOY_PANEL_PILOT_NEXT', { level: `${a.next}`, n: `${Math.max(0, P.hexesFor(a.next) - a.hexes)}` })}`;
+    const tip = ` title="${esc(tipText)}"`;
+    // A pill with the next level and a bar to it (the UI/UX scan, as the Voyage page's heads); the count in the tooltip.
+    let bar = '';
+    if (a.next !== undefined) {
+      try {
+        const lo = P.hexesFor(a.level) ?? 0; const hi = P.hexesFor(a.next);
+        const pct = hi > lo ? Math.max(0, Math.min(100, ((a.hexes - lo) / (hi - lo)) * 100)) : 0;
+        bar = `<span class="voyage-head-bar" aria-hidden="true"><i style="width: ${Math.round(pct)}%"></i></span>`;
+      } catch {}
+    }
+    // The pill holds the level (in the language's own level form) and the next.
+    const level = templateLangString('MOD_VOY_PANEL_PILOT', { area: '', level: `${a.level}` }).trim();
+    const text = `${level}${a.next === undefined ? '' : ` → ${a.next}`}`;
+    return `<div class="voyage-here-ship"><span class="voyage-pilot-line"><span class="voyage-here-label">${esc(getLangString('MOD_VOY_PANEL_PILOT_LABEL'))}</span>`
+      + `<span class="voyage-head-pill voyage-pilot-pill"${tip}><span class="voyage-head-pill-text"${a.gold ? ' style="color:var(--voyage-gold)"' : ''}>${esc(text)}</span>${bar}</span></span></div>`;
   };
   /** Trade status on its own line under the terrain line; empty while trade is not gated. */
   const tradeLine = (status) => {
@@ -448,7 +463,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     const areas = state.combatHere?.() ?? [];
     const names = areas.length > 0
       ? `<span class="voyage-fight-links" title="${esc(getLangString('MOD_VOY_PANEL_COMBAT_HINT'))}">${areas.map((a) => `<button type="button" class="btn btn-sm btn-outline-info voyage-fight-link" data-area="${esc(a.id)}">${esc(a.name)}</button>`).join('')}</span>`
-      : `<span class="text-danger" title="${esc(getLangString('MOD_VOY_PANEL_COMBAT_NONE_HINT'))}">${esc(getLangString('MOD_VOY_PANEL_COMBAT_NONE'))}</span>`;
+      : `<span class="voyage-here-label" title="${esc(getLangString('MOD_VOY_PANEL_COMBAT_NONE_HINT'))}">${esc(getLangString('MOD_VOY_PANEL_COMBAT_NONE'))}</span>`; // grey: a usual state, not trouble (the UI/UX scan)
     // The tooltip on the value, not the row: its arrow points at what it explains (.310, the user).
     return `<div class="voyage-here-place"><span class="voyage-here-label">${esc(getLangString('MOD_VOY_PANEL_COMBAT_LABEL'))}</span> ${names}</div>`;
   };
@@ -1305,7 +1320,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
       if (e.target instanceof Element && e.target.closest('.voyage-home-set')) { e.preventDefault(); state.planner?.setHome?.(); return; }
       const tipChip = e.target instanceof Element ? e.target.closest('.voyage-chip-tip') : null;
       // tips.apply moves `title` to `data-tip-text` (.308: the chip opened an empty popup, scan B-01).
-      if (tipChip !== null) { showTip(tipChip.dataset.tipText ?? tipChip.getAttribute('title') ?? ''); return; }
+      if (tipChip !== null) { showTip(tipChip.dataset.tipText ?? tipChip.getAttribute('title') ?? '', tipChip.querySelector('img')?.getAttribute('src') ?? undefined); return; }
       if (e.target instanceof Element && e.target.closest('.voyage-journal-link')) {
         e.preventDefault();
         state.journal?.open();

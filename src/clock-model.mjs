@@ -118,12 +118,12 @@ export function durationParts(ms) {
   return { h: Math.floor(total / 60), m: total % 60 };
 }
 /**
- * The language key and numbers of a compact duration: "5m", "72h 0m", and from 100 hours "4d 4h", where a count of hours
- * stops being readable. `count` formats the day count for the player's locale.
+ * The language key and numbers of a compact duration: "5m", "47h 59m", and from 48 hours "2d 0h" (the shared rule: a day
+ * form past 48 h). `count` formats the day count for the player's locale.
  */
 export function durationText(ms, count = String) {
   const { h, m } = durationParts(ms);
-  if (h >= 100) return { key: 'MOD_VOY_CLOCK_D_H', vars: { d: count(Math.floor(h / 24)), h: `${h % 24}` } };
+  if (h >= 48) return { key: 'MOD_VOY_CLOCK_D_H', vars: { d: count(Math.floor(h / 24)), h: `${h % 24}` } };
   return h > 0 ? { key: 'MOD_VOY_CLOCK_H_M', vars: { h: `${h}`, m: `${m}` } } : { key: 'MOD_VOY_CLOCK_M', vars: { m: `${m}` } };
 }
 /** "m:ss" of a duration (the hex in progress). */

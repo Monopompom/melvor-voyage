@@ -165,8 +165,27 @@ export function install(ctx, { state, decimal, log }) {
     + `<div class="voyage-enc-who">${fa(icon, iconCls)}${esc(label)}</div>`
     + `<div class="voyage-enc-bar ${cls}"><i style="width:${barPct(now, max)}%"></i><span>${numberWithCommas(now)} / ${numberWithCommas(max)}</span></div>`
     + extra + '</div>';
-  /** One outcome or choice spelled out: an icon in its colour, a word and what it means. */
-  const outcome = (icon, cls, word, text) => `<div class="voyage-enc-out">${fa(icon, cls)}<div><b class="${cls}">${esc(word)}</b> ${esc(text)}</div></div>`;
+  /**
+   * One outcome or choice: an icon in its colour, a word and what it means. `tip`: the whole rule, when the line is its
+   * short form (the UI/UX scan, 15 Dec 2026: each outcome one line, the rule a tap away). `html`: the line is markup.
+   */
+  const outcome = (icon, cls, word, text, tip, html = false) => `<div class="voyage-enc-out"${tip ? ` title="${esc(tip)}"` : ''}>${fa(icon, cls)}<div><b class="${cls}">${esc(word)}</b> ${html ? text : esc(text)}</div></div>`;
+  /** What a win can bring as the loot's icons, then the stash or the rare find with its odds. */
+  const lootShort = (api, f) => {
+    const at = api.L.lootAt(f.opt.band, f.opt.tier, api.grade(), api.has);
+    const icons = [...new Set(at.haul)].map((id) => itemOf(id)).filter((it) => it !== undefined)
+      .map((it) => `<img class="voyage-enc-loot-ico" src="${esc(it.media)}" alt="${esc(it.name)}" title="${esc(it.name)}" data-tip-item="${esc(it.id)}">`).join('');
+    const odds = at.stash
+      ? t('MOD_VOY_ENC_LOOT_ODDS', { name: itemOf(at.stash)?.name ?? at.stash, pct: `${Math.round(at.stashOdds * 100)}` })
+      : t('MOD_VOY_ENC_LOOT_RARE_SHORT', { pct: `${Math.round(at.rareOdds * 100)}` });
+    return `<span class="voyage-enc-loot">${icons}<span class="voyage-enc-chip voyage-enc-rare">${esc(odds)}</span></span>`;
+  };
+  /** The auto-resolve odds as one bar, won to lost, with the numbers under it. */
+  const oddsBar = (o, pct) => {
+    const parts = [['won', o.win, 'MOD_VOY_ENC_ODDS_WON'], ['fled', o.fled, 'MOD_VOY_ENC_ODDS_FLED'], ['draw', o.draw, 'MOD_VOY_ENC_ODDS_DRAW'], ['lost', o.lose, 'MOD_VOY_ENC_ODDS_LOST']];
+    return `<div class="voyage-enc-odds" aria-hidden="true">${parts.map(([k, x]) => (x > 0 ? `<i class="voyage-enc-odds-${k}" style="flex-grow:${Math.round(x * 1000)}"></i>` : '')).join('')}</div>`
+      + `<div class="voyage-enc-odds-key">${parts.map(([k, x, key]) => `<span class="voyage-enc-odds-${k}-ink">${esc(t(key, { pct: pct(x) }))}</span>`).join('')}</div>`;
+  };
   const meetHtml = (api, f) => {
     const { E, R } = api;
     const def = E.BANDS[f.opt.band];
@@ -196,6 +215,8 @@ export function install(ctx, { state, decimal, log }) {
     const noGp = !gpAtStake(api, f);
     // A fold only your couriers' bands made: their claims at stake, not a tenth of what you carry, and you aren't Battered.
     const couriersOnly = away !== undefined && !noGp && !R.foldYou(away.parts);
+    // Your own fight: each outcome in its short form, the rule in its tooltip. Folks, couriers and folds keep the rule.
+    const plain = folk === undefined && !noGp && !couriersOnly;
     const carry = courier
       ? `<span class="voyage-enc-chip voyage-enc-num">${fa('fa-box')}${esc(t('MOD_VOY_ENC_COURIER_LOAD', { gp: api.text(folk.worth) }))}</span>`
       : folk !== undefined
@@ -207,17 +228,24 @@ export function install(ctx, { state, decimal, log }) {
     const runPct = `${Math.round(R.RUN_LAND_DROP * 100)}`;
     const them = sideHtml('them', 'fa-skull-crossbones', 'voyage-enc-hot', t('MOD_VOY_ENC_THEIR_NERVE'), 'voyage-enc-nerve', s.band.max, s.band.max,
       `<div class="voyage-enc-habit">${esc(t(`${def.key}_HABIT`))}</div>${traits(api, def)}`);
-    const blows = outcome('fa-trophy', 'voyage-enc-good', t('MOD_VOY_ENC_STAKE_WIN'), t(folk !== undefined || noGp ? 'MOD_VOY_ENC_STAKE_FOLK_WIN_LINE' : 'MOD_VOY_ENC_STAKE_WIN_LINE', { gp: api.text(f.purse) }))
-      + outcome('fa-gem', 'voyage-enc-rare', t('MOD_VOY_ENC_STAKE_LOOT'), lootLine(api, f))
-      + outcome('fa-heart-broken', 'voyage-enc-bad', t('MOD_VOY_ENC_STAKE_LOSE'), courier
+    const winLine = t(folk !== undefined || noGp ? 'MOD_VOY_ENC_STAKE_FOLK_WIN_LINE' : 'MOD_VOY_ENC_STAKE_WIN_LINE', { gp: api.text(f.purse) });
+    const loseLine = t('MOD_VOY_ENC_STAKE_LOSE_LINE', { gp: api.text(stake) });
+    const fleeLine = def.flee ? t(def.keepGrabs ? 'MOD_VOY_ENC_STAKE_FLEE_LINE_GRABS' : 'MOD_VOY_ENC_STAKE_FLEE_LINE', { pct: `${Math.round(def.flee * 100)}` }) : '';
+    const drawLine = t('MOD_VOY_ENC_STAKE_DRAW_LINE', { n: `${E.MAX_ROUNDS}`, pct: tollPct, gp: api.text(folk?.claim ?? 0) });
+    const blows = (plain
+      ? outcome('fa-trophy', 'voyage-enc-good', t('MOD_VOY_ENC_STAKE_WIN'), t('MOD_VOY_ENC_WIN_SHORT', { gp: api.text(f.purse) }), winLine)
+      : outcome('fa-trophy', 'voyage-enc-good', t('MOD_VOY_ENC_STAKE_WIN'), winLine))
+      + outcome('fa-gem', 'voyage-enc-rare', t('MOD_VOY_ENC_STAKE_LOOT'), lootShort(api, f), lootLine(api, f), true)
+      + (plain ? outcome('fa-heart-broken', 'voyage-enc-bad', t('MOD_VOY_ENC_STAKE_LOSE'), t('MOD_VOY_ENC_LOSE_SHORT', { gp: api.text(stake) }), loseLine) : outcome('fa-heart-broken', 'voyage-enc-bad', t('MOD_VOY_ENC_STAKE_LOSE'), courier
         ? t('MOD_VOY_ENC_STAKE_COURIER_LOSE_LINE', { gp: api.text(folk.claim), name: folk.name, wound: `${Math.round(R.FOLK_WOUND * 100)}` })
         : folk !== undefined
         ? t('MOD_VOY_ENC_STAKE_FOLK_LOSE_LINE', { pct: tollPct, name: folk.name, wound: `${Math.round(R.FOLK_WOUND * 100)}` })
         : noGp ? t('MOD_VOY_ENC_STAKE_LOSE_LINE_FOLKS', { wound: `${Math.round(R.FOLK_WOUND * 100)}` })
           : couriersOnly ? t('MOD_VOY_ENC_STAKE_LOSE_LINE_COURIERS', { gp: api.text(f.opt.toll), wound: `${Math.round(R.FOLK_WOUND * 100)}` })
-          : t('MOD_VOY_ENC_STAKE_LOSE_LINE', { gp: api.text(stake) }))
-      + (def.flee ? outcome('fa-running', 'voyage-enc-mid', t('MOD_VOY_ENC_STAKE_FLEE'), t(def.keepGrabs ? 'MOD_VOY_ENC_STAKE_FLEE_LINE_GRABS' : 'MOD_VOY_ENC_STAKE_FLEE_LINE', { pct: `${Math.round(def.flee * 100)}` })) : '')
-      + outcome('fa-hourglass-end', 'voyage-enc-muted', t('MOD_VOY_ENC_STAKE_DRAW'), t(courier ? 'MOD_VOY_ENC_STAKE_COURIER_DRAW_LINE' : folk !== undefined ? 'MOD_VOY_ENC_STAKE_FOLK_DRAW_LINE' : noGp ? 'MOD_VOY_ENC_STAKE_DRAW_LINE_FOLKS' : 'MOD_VOY_ENC_STAKE_DRAW_LINE', { n: `${E.MAX_ROUNDS}`, pct: tollPct, gp: api.text(folk?.claim ?? 0) }));
+          : loseLine))
+      + (def.flee ? outcome('fa-running', 'voyage-enc-mid', t('MOD_VOY_ENC_STAKE_FLEE'), t('MOD_VOY_ENC_FLEE_SHORT', { pct: `${Math.round(def.flee * 100)}` }), fleeLine) : '')
+      + (plain ? outcome('fa-hourglass-end', 'voyage-enc-muted', t('MOD_VOY_ENC_STAKE_DRAW'), t('MOD_VOY_ENC_DRAW_SHORT', { n: `${E.MAX_ROUNDS}` }), drawLine)
+        : outcome('fa-hourglass-end', 'voyage-enc-muted', t('MOD_VOY_ENC_STAKE_DRAW'), t(courier ? 'MOD_VOY_ENC_STAKE_COURIER_DRAW_LINE' : folk !== undefined ? 'MOD_VOY_ENC_STAKE_FOLK_DRAW_LINE' : noGp ? 'MOD_VOY_ENC_STAKE_DRAW_LINE_FOLKS' : 'MOD_VOY_ENC_STAKE_DRAW_LINE', { n: `${E.MAX_ROUNDS}`, pct: tollPct, gp: api.text(folk?.claim ?? 0) })));
     const payText = courier ? t('MOD_VOY_ENC_STAKE_COURIER_PAY', { gp: api.text(folk.claim), pct: claimPct, name: folk.name })
         + (courierShort > 0 ? ` ${t('MOD_VOY_ENC_STAKE_PAY_SHORT', { gp: api.text(courierShort) })}` : '')
       : folk !== undefined ? t('MOD_VOY_ENC_STAKE_FOLK_PAY', { pct: tollPct, food: api.text(Math.round(folk.pack * (R.FOLK_TOLL_PCT[f.opt.tier] ?? 0) / 100)) })
@@ -227,7 +255,7 @@ export function install(ctx, { state, decimal, log }) {
     const lastHex = folk !== undefined && !courier && api.folkAhead(folk.id) === 0;
     const runText = courier ? t('MOD_VOY_ENC_STAKE_COURIER_RUN', { pct: runPct }) : folk !== undefined ? t(lastHex ? 'MOD_VOY_ENC_STAKE_FOLK_RUN_LAST' : 'MOD_VOY_ENC_STAKE_FOLK_RUN', { pct: runPct })
       : sea ? t('MOD_VOY_ENC_STAKE_RUN_SEA', { wear: `${api.runWear()}` }) : t('MOD_VOY_ENC_STAKE_RUN_LAND', { pct: runPct });
-    const settle = outcome('fa-dice', 'voyage-enc-s-steel', t('MOD_VOY_ENC_BTN_AUTO'), t('MOD_VOY_ENC_AUTO_NOTE', { win: pct(o.win), fled: pct(o.fled), draw: pct(o.draw), lose: pct(o.lose) }))
+    const settle = outcome('fa-dice', 'voyage-enc-s-steel', t('MOD_VOY_ENC_BTN_AUTO'), oddsBar(o, pct), t('MOD_VOY_ENC_AUTO_NOTE', { win: pct(o.win), fled: pct(o.fled), draw: pct(o.draw), lose: pct(o.lose) }), true)
       + outcome('fa-coins', 'voyage-enc-s-coin', t('MOD_VOY_ENC_STAKE_PAY'), payText)
       + (away !== undefined ? '' : outcome('fa-running', 'voyage-enc-mid', t('MOD_VOY_ENC_STAKE_RUN'), runText));
     const others = (away?.n ?? 1) - 1;
@@ -462,7 +490,7 @@ export function install(ctx, { state, decimal, log }) {
         + `<div class="voyage-enc-mini">${s.hand.map((c) => `<span class="voyage-enc-s-${E.CARDS[c.id].suit ?? 'curse'}">${esc(t(E.cardKey(c.id)))}</span>`).join('') || `<span>${esc(t('MOD_VOY_ENC_HAND_EMPTY'))}</span>`}</div></section>`;
     }
     // Your Battered is yours: a Folk's result doesn't offer to patch you up.
-    const patch = f.folk === undefined && api.canPatch() ? btn('patch', t('MOD_VOY_ENC_BTN_PATCH', { food: `${api.R.PATCH_FOOD}` }), { cls: 'btn-success', icon: 'fa-utensils', title: t('MOD_VOY_ENC_PATCH_TIP') }) : '';
+    const patch = f.folk === undefined && api.canPatch() ? btn('patch', t('MOD_VOY_ENC_BTN_PATCH'), { cls: 'btn-success', icon: 'fa-utensils', sub: t('MOD_VOY_PLAN_FOOD', { count: numberWithCommas(api.R.PATCH_FOOD) }), title: t('MOD_VOY_ENC_PATCH_TIP') }) : '';
     const acts = r.press && !r.banked
       ? btn('press', t('MOD_VOY_ENC_BTN_PRESS'), { cls: 'btn-warning', icon: 'fa-crown' }) + btn('take', t('MOD_VOY_ENC_BTN_TAKE'), { cls: 'btn-primary', icon: 'fa-coins' })
       : api.practice

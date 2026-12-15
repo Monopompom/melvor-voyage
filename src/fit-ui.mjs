@@ -127,7 +127,8 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
     const owned = (id) => fits().owned(id);
     const choices = ids.map((id) => {
       const why = place !== '' ? '' : fits().refusal(kind, slot, id);
-      const have = t('MOD_VOY_FIT_IN_BANK', { n: numberWithCommas(owned(id)) });
+      // What it does, then how many you have (the UI/UX scan, 15 Dec 2026: the list said only "In the bank: 4").
+      const have = t('MOD_VOY_FIT_PICK_NOTE', { effect: fitEffect(id), n: numberWithCommas(owned(id)) });
       return { value: id, label: fitName(id), media: fitMedia(id), note: why !== '' && id !== cur ? why : (id === cur ? t('MOD_VOY_FIT_HERE_NOW') : have), off: why !== '' && id !== cur };
     });
     if (cur !== null) choices.unshift({ value: 'out', label: t('MOD_VOY_FIT_TAKE_OUT', { item: fitName(cur) }), fa: 'fa-sign-out-alt', note: t('MOD_VOY_FIT_TAKE_OUT_NOTE') });
@@ -141,7 +142,8 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
     const can = place === '' && choices.some((c) => !c.off && c.value !== cur);
     const html = helpLayout.msgHtml([helpLayout.withTime('MOD_VOY_FIT_PICK_TEXT', { n: `${slot + 1}`, hull: state.ship.hullName(v), time: duration(F.SWAP_MS) })]) // the time stays whole ("12時間 / 0分" broke in Japanese)
       + (place !== '' ? `<div class="text-warning mt-2">${esc(place)}</div>` : '')
-      + `<div class="voyage-section voyage-fit-pick mt-2 text-left"><div id="voyage-fit-label" class="font-w600 mb-1">${esc(t('MOD_VOY_FIT_PICK_LABEL', { n: `${slot + 1}` }))}</div>`
+      // "Slot 1" only where the hull has more than one slot; otherwise the label is for screen readers alone.
+      + `<div class="voyage-section voyage-fit-pick mt-2 text-left"><div id="voyage-fit-label" class="${(fits().fitOf(kind)?.length ?? 1) > 1 ? 'font-w600 mb-1' : 'sr-only'}">${esc(t('MOD_VOY_FIT_PICK_LABEL', { n: `${slot + 1}` }))}</div>`
       + (place !== '' ? choices.filter((c) => c.value !== 'out').map((c) => `<div class="voyage-fit-row"><img class="voyage-plan-pick-ico" src="${esc(c.media)}" alt=""><div><b>${esc(c.label)}</b>${about(c.value)}</div></div>`).join('')
         : `${helpLayout.pickHtml('voyage-fit-choice', 'voyage-fit-label', choices, first)}<div class="voyage-fit-about mt-2" data-voyage-fit="about">${about(first)}</div>`)
       + '</div>';

@@ -803,7 +803,10 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const leadImg = (file) => `<img class="voyage-stores-lead-img" src="${esc(res(file))}" alt="">`;
     // Every lead in colour (the user, build .554: "make all of them in color"): an icon in its row's colour.
     const leadFa = (fa, cls = 'voyage-lead-gold') => `<i class="fa ${fa} ${cls}" aria-hidden="true"></i>`;
-    const costRow = (leadHtml, tip, html, cls = '') => costRows.push(`<div class="voyage-stores-row ${cls}">${lead(leadHtml, tip)}<span>${html}</span></div>`);
+    // Each cost a labelled cell, two to a row (the UI/UX scan, 15 Dec 2026: "300" and "1.01" alone said nothing); a
+    // cell with long words takes the whole row.
+    const costRow = (leadHtml, tip, html, cls = '', label = '') => costRows.push(`<div class="voyage-stores-row voyage-clock-cell ${cls}">${lead(leadHtml, tip)}`
+      + `${label === '' ? '' : `<span class="voyage-clock-cell-label">${esc(label)}</span>`}<span class="voyage-clock-cell-val">${html}</span></div>`);
     // The GP first, green when you have it and red when not, as the box's first row (the user, build .554: the big
     // figure "does not look the same").
     {
@@ -811,17 +814,17 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       const gpAll = info.gp + hungryGpNow;
       const gpHtml = fog === undefined ? esc(shortNumber(gpAll)) : esc(t('MOD_VOY_FOG_GP', { gp: shortNumber(info.gp) }));
       costRow(`<img class="voyage-stores-lead-img" src="${esc(game.gp.media)}" alt="">`, t('MOD_VOY_STORES_PATH_GP_TIP', { have: shortNumber(game.gp.amount) }),
-        `<span class="${game.gp.amount >= gpAll ? 'text-success' : 'text-danger'}">${gpHtml}</span>`);
+        `<span class="${game.gp.amount >= gpAll ? 'text-success' : 'text-danger'}">${gpHtml}</span>`, '', game.gp.name);
     }
     if (pl?.spent !== undefined && fog === undefined) {
       // As the box writes them (the user, build .554): the food's number beside the ration (no "HP": "it's kinda
       // understandable"), fuel the number alone.
-      if (Math.floor(pl.spent.food) > 0) costRow(leadImg('ration.webp'), t('MOD_VOY_STORES_PATH_COST_TIP'), esc(num(pl.spent.food))); // the ration in the circle, as fuel
-      if (pl.spent.fuel >= 0.005) costRow(leadImg('fuel.webp'), state.stores?.lightTip?.(t('MOD_VOY_STORES_PATH_FUEL_TIP'), pl.light ?? 0) ?? t('MOD_VOY_STORES_PATH_FUEL_TIP'), esc(state.stores?.fuelText?.(pl.spent.fuel) ?? `${Math.round(pl.spent.fuel * 10) / 10}`));
+      if (Math.floor(pl.spent.food) > 0) costRow(leadImg('ration.webp'), t('MOD_VOY_STORES_PATH_COST_TIP'), esc(num(pl.spent.food)), '', t('MOD_VOY_PLAN_ROW_FOOD')); // the ration in the circle, as fuel
+      if (pl.spent.fuel >= 0.005) costRow(leadImg('fuel.webp'), state.stores?.lightTip?.(t('MOD_VOY_STORES_PATH_FUEL_TIP'), pl.light ?? 0) ?? t('MOD_VOY_STORES_PATH_FUEL_TIP'), esc(state.stores?.fuelText?.(pl.spent.fuel) ?? `${Math.round(pl.spent.fuel * 10) / 10}`), '', t('MOD_VOY_PLAN_ROW_FUEL'));
     }
     // The Folks with you (phase 6c): the food and fuel above feed them too.
     const crewN = state.crew?.count?.() ?? 0;
-    if (crewN > 0) costRow(leadFa('fa-users'), t('MOD_VOY_CLOCK_COST_CREW_TIP'), esc(t(crewN === 1 ? 'MOD_VOY_CLOCK_COST_CREW_ONE' : 'MOD_VOY_CLOCK_COST_CREW', { count: `${crewN}` })));
+    if (crewN > 0) costRow(leadFa('fa-users'), t('MOD_VOY_CLOCK_COST_CREW_TIP'), esc(t(crewN === 1 ? 'MOD_VOY_CLOCK_COST_CREW_ONE' : 'MOD_VOY_CLOCK_COST_CREW', { count: `${crewN}` })), 'voyage-clock-cell-wide');
     // Each worn hull as the plan writes it, "21% → 0%" in its tones: Set off is never quieter than the plan.
     if (wear > 0 && fog === undefined) {
       const ends = { ...(pl?.cond !== undefined ? { boat: pl.cond } : {}), ...(pl?.conds ?? {}) };
@@ -832,7 +835,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
         const after = Math.max(0, Math.round(c));
         const label = two ? t('MOD_VOY_PLAN_ROW_HULL_OF', { hull: capFirst(state.ship?.hullName?.(state.ship?.vessel?.(kind)) ?? '') }) : t('MOD_VOY_PLAN_ROW_HULL');
         costRow(leadImg('hull_condition.webp'), t('MOD_VOY_STORES_PATH_WEAR_TIP'),
-          `<span class="voyage-clock-hull">${esc(label)} ${now}%<span class="voyage-plan-arrow" aria-hidden="true">→</span><span class="${after <= 0 ? 'text-danger' : after < 50 ? 'text-warning' : ''}">${after}%</span></span>`);
+          `<span class="voyage-clock-hull">${now}%<span class="voyage-plan-arrow" aria-hidden="true">→</span><span class="${after <= 0 ? 'text-danger' : after < 50 ? 'text-warning' : ''}">${after}%</span></span>`, '', label);
       }
     }
     // The weather on the way, as the Travel Cost box shows it (the user, build .554: "temperature missing on the
@@ -842,7 +845,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
         const wx = state.weather?.wayWords?.(stepsOf(path));
         if (wx !== undefined) {
           costRow(leadFa('fa-thermometer-half', wx.tone || 'voyage-lead-gold'), t('MOD_VOY_STORES_PATH_WX_TIP', { season: wx.season }),
-            `<b class="${wx.tone}"${wx.head === '' ? '' : ` title="${esc(wx.head)}"`}>${esc(wx.deg)}</b><span class="voyage-wx-sep" aria-hidden="true">◆</span>${wx.fx}`);
+            `<b class="${wx.tone}"${wx.head === '' ? '' : ` title="${esc(wx.head)}"`}>${esc(wx.deg)}</b><span class="voyage-wx-sep" aria-hidden="true">◆</span>${wx.fx}`, 'voyage-clock-cell-wide', t('MOD_VOY_WX_PANEL_TITLE'));
         }
       } catch (e) { log('set off weather row failed', e); }
     }
@@ -853,13 +856,13 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     // build .554: "maybe in red, icons and tooltip").
     if (rot !== undefined) {
       const lost = { food: Math.round(rot.food), fuel: Math.round(rot.fuel * 100) / 100 };
-      if (lost.food > 0 || lost.fuel > 0) costRow(leadFa('fa-hourglass-half', 'text-danger'), t('MOD_VOY_CLOCK_COST_SPOIL_TIP', { amounts: state.stores.spoilText(rot.food, rot.fuel) }), `<span class="voyage-stores-icons text-danger">${state.stores.amountIcons(lost)}</span>`);
+      if (lost.food > 0 || lost.fuel > 0) costRow(leadFa('fa-hourglass-half', 'text-danger'), t('MOD_VOY_CLOCK_COST_SPOIL_TIP', { amounts: state.stores.spoilText(rot.food, rot.fuel) }), `<span class="voyage-stores-icons text-danger">${state.stores.amountIcons(lost)}</span>`, '', t('MOD_VOY_PLAN_ROW_SPOIL'));
     }
     // Foraging (build .554): the most the walk could find, never counted in the costs; icons and numbers, green, the
     // words in the tooltip (the user).
     let fa;
     try { if (fog === undefined && pl?.ok !== false) fa = state.stores?.forageAhead?.(path); } catch (e) { log('forage forecast failed', e); }
-    if (fa !== undefined) costRow(leadFa('fa-leaf', 'text-success'), state.stores.forageTip(fa), `<span class="voyage-stores-icons text-success">${state.stores.forageIcons(fa)}</span>`);
+    if (fa !== undefined) costRow(leadFa('fa-leaf', 'text-success'), state.stores.forageTip(fa), `<span class="voyage-stores-icons text-success">${state.stores.forageIcons(fa)}</span>`, '', t('MOD_VOY_CLOCK_FORAGE'));
     // The route as a strip: land and sea legs in their colours, as long as they take (the user, 18 Oct 2026: "spice it up").
     const o = timeOpts();
     const legs = [];
@@ -941,7 +944,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       + `<div class="voyage-clock-chips">${chip('land', info.walked, 'MOD_VOY_PLAN_LAND')}${chip('sea', info.sailed, 'MOD_VOY_PLAN_SEA')}${chip('hop', info.hops, info.hops === 1 ? 'MOD_VOY_PLAN_HOP' : 'MOD_VOY_PLAN_HOPS')}${fogChip}</div></div>`
       // The coin leads the GP row now, so the tile's label has the coins glyph (build .554).
       + `<div class="voyage-clock-tile voyage-clock-tile-wide">${head('<i class="fa fa-coins voyage-clock-fa" aria-hidden="true"></i>', 'MOD_VOY_CLOCK_COSTS')}`
-      + `${costRows.length > 0 ? `<div class="voyage-stores-rows voyage-clock-rows text-info">${costRows.join('')}</div>` : ''}${hungryNote}${fogCostNote}</div>`
+      + `${costRows.length > 0 ? `<div class="voyage-stores-rows voyage-clock-rows voyage-clock-cells text-info">${costRows.join('')}</div>` : ''}${hungryNote}${fogCostNote}</div>`
       + '</div>'
       // What sails with you (round 7): the fittings and the duties worked, in the vessels this voyage sails.
       + (state.fitUi?.setOffHtml?.([...new Set(steps.filter((st) => st.sea || st.hop > 0 || C.SEA_CLASSES.includes(st.cls)).map((st) => st.vessel ?? 'boat'))]) ?? '')
@@ -953,13 +956,16 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       + fogBlock
       + `<div class="voyage-section voyage-clock-arrival"><div class="voyage-clock-head"><i class="fa fa-anchor voyage-clock-fa" aria-hidden="true"></i>${esc(t('MOD_VOY_CLOCK_ON_ARRIVAL'))}</div>`
       + select('voyage-clock-a1', 1, 'MOD_VOY_CLOCK_FIRST', defaults[0] ?? -1)
+      // Rows 2 and 3 and the chain's rule only once row 1 has a pick (the UI/UX scan, 15 Dec 2026: three selects and a
+      // note while the first said "Nothing").
+      + `<div class="voyage-clock-more${(defaults[0] ?? -1) >= 0 || opts.length === 0 ? '' : ' d-none'}" data-voyage-more="1">`
       + select('voyage-clock-a2', 2, 'MOD_VOY_CLOCK_SECOND', defaults[1] ?? -1)
       + select('voyage-clock-a3', 3, 'MOD_VOY_CLOCK_THIRD', -1)
       // Uncharted ground: a fog-tinted band with the cloud, as the level line above it (the user, build .236: "add some
       // designing"); the rule under it a small muted line with the info icon.
       + (known ? '' : `<div class="voyage-clock-unknown"><i class="fa fa-cloud" aria-hidden="true"></i><span>${esc(t('MOD_VOY_CLOCK_ARRIVAL_UNKNOWN'))}</span></div>`)
       // The rule of the chain only where there is a chain to pick (two or more things that can start there).
-      + (opts.length >= 2 ? `<div class="text-muted voyage-clock-note voyage-clock-note-rule"><i class="fa fa-info-circle" aria-hidden="true"></i><span>${esc(t('MOD_VOY_CLOCK_ARRIVAL_NOTE'))}</span></div>` : '') + '</div>'
+      + (opts.length >= 2 ? `<div class="text-muted voyage-clock-note voyage-clock-note-rule"><i class="fa fa-info-circle" aria-hidden="true"></i><span>${esc(t('MOD_VOY_CLOCK_ARRIVAL_NOTE'))}</span></div>` : '') + '</div></div>'
       + '</div>';
     // The body scrolls, so an open arrival menu stands over it at its button's place, follows it while the body
     // scrolls and closes when the button leaves the body or the window changes size (as the Send popup's).
@@ -1004,6 +1010,11 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
         picture = res(`hull_${big ?? hullOf('boat') ?? 'dinghy'}.webp`);
       } else picture = state.land?.mediaOf?.(state.land.mount()) ?? res('marker_traveller_figure.webp');
     } catch { picture = res('icon.webp'); }
+    // The picks in order; with row 1 on Nothing, rows 2 and 3 are hidden and count for nothing.
+    const pickedNow = () => {
+      const v = ['voyage-clock-a1', 'voyage-clock-a2', 'voyage-clock-a3'].map((id) => Number(document.getElementById(id)?.value ?? -1));
+      return v[0] < 0 ? [-1, -1, -1] : v;
+    };
     SwalLocale.fire({
       title: marked(t, course === undefined ? 'MOD_VOY_CLOCK_SETOFF_TITLE' : 'MOD_VOY_CLOCK_CHANGE_TITLE', {}, { name: helpLayout.titleName(name) }),
       imageUrl: picture,
@@ -1029,6 +1040,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
           const box = el.querySelector(`[data-voyage-pick-icon="${id}"]`);
           if (box !== null) box.innerHTML = pickIcon(i);
           el.querySelectorAll(`[data-voyage-dd-for="${id}"]`).forEach((b) => b.classList.toggle('active', b === a));
+          if (id === 'voyage-clock-a1') el.querySelector('[data-voyage-more]')?.classList.toggle('d-none', i < 0);
         }));
         el.querySelectorAll('.voyage-fog-opt-off').forEach((o) => o.addEventListener('click', () => state.refused?.(o.dataset.why)));
         // The hexes beside: the time and the arrival follow the pick.
@@ -1051,9 +1063,9 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       // scroll area, title and buttons in the normal flow. Wait out the storm commits too (build .386).
       customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass({ ...SWAL_CLASS, popup: 'voyage-ui voyage-popup-fit', denyButton: 'btn btn-success m-1' }) : { ...SWAL_CLASS, popup: 'voyage-ui voyage-popup-fit', denyButton: 'btn btn-success m-1' },
       // Wait out the storm keeps the arrival picks too.
-      preDeny: () => ({ picks: ['voyage-clock-a1', 'voyage-clock-a2', 'voyage-clock-a3'].map((id) => Number(document.getElementById(id)?.value ?? -1)) }),
+      preDeny: () => ({ picks: pickedNow() }),
       preConfirm: () => ({
-        picks: ['voyage-clock-a1', 'voyage-clock-a2', 'voyage-clock-a3'].map((id) => Number(document.getElementById(id)?.value ?? -1)),
+        picks: pickedNow(),
         side: Number(document.querySelector('input[name="voyage-fog-side"]:checked')?.value ?? 0),
       }),
     }).then((r) => {

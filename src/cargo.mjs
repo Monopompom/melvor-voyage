@@ -555,7 +555,9 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     const anyLate = c.runs.some((r) => r.due > 0 && M.isLate(r, Date.now()));
     if (c.runs.length > 0) html += `<div class="voyage-cargo-head">${esc(t('MOD_VOY_CARGO_YOUR_RUNS', { n: `${c.runs.length}`, max: `${M.MAX_RUNS}` }))}</div>` + (anyLate ? rule('MOD_VOY_CARGO_LATE_RULE') : '') + c.runs.map((r) => runRow(r, poi)).join('');
     const timed = open && !M.NO_CARGO.includes(poi) && board(poi).some((q) => dueFrom(q, 0, poi) > 0);
-    html += `<div class="voyage-cargo-head">${esc(t('MOD_VOY_CARGO_WANTED'))}</div>` + (timed ? rule('MOD_VOY_CARGO_STORM_RULE') : '');
+    // An empty board says one thing (the UI/UX scan, 15 Dec 2026): no list head over nothing, no Load rule with nothing to load.
+    const listed = open && !M.NO_CARGO.includes(poi) && Object.keys(lanesNow()[poi] ?? {}).length > 0 && board(poi).length > 0;
+    if (listed || c.runs.length > 0) html += `<div class="voyage-cargo-head">${esc(t('MOD_VOY_CARGO_WANTED'))}</div>` + (timed ? rule('MOD_VOY_CARGO_STORM_RULE') : '');
     if (M.NO_CARGO.includes(poi)) html += `<div class="voyage-cargo-empty">${esc(t('MOD_VOY_CARGO_FAKE'))}</div>`;
     else if (Object.keys(lanesNow()[poi] ?? {}).length === 0) html += `<div class="voyage-cargo-empty">${esc(t('MOD_VOY_CARGO_NO_LANE'))}</div>`;
     else if (!open) {
@@ -569,18 +571,18 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
       html += reqs.length === 0 ? `<div class="voyage-cargo-empty">${esc(t('MOD_VOY_CARGO_NONE_LEFT', { when: untilNext() }))}</div>`
         : reqs.map((q) => requestRow(q, poi, c.runs.length >= M.MAX_RUNS)).join('');
     }
-    return `${html}<div class="voyage-cargo-foot text-muted">${esc(t('MOD_VOY_CARGO_FOOT'))}</div>`;
+    return listed ? `${html}<div class="voyage-cargo-foot text-muted">${esc(t('MOD_VOY_CARGO_FOOT'))}</div>` : html;
   };
 
   let openPoi;
   // The board's tabs (phase 4): Cargo, Notices (Voyage tasks, src/tasks.mjs), Sea charts (src/charts.mjs). The row
   // shows once a second tab exists; the tab picked stays while the board is open.
   const TABS = [
-    { id: 'cargo', key: 'MOD_VOY_BOARD_TAB_CARGO', html: (poi) => boardHtml(poi), bar: (poi) => holdBarHtml(poi) },
-    { id: 'notices', key: 'MOD_VOY_BOARD_TAB_NOTICES', html: (poi) => state.tasks?.html(poi), on: () => state.tasks !== undefined },
-    { id: 'charts', key: 'MOD_VOY_BOARD_TAB_CHARTS', html: (poi) => state.charts?.html(poi), on: () => state.charts !== undefined },
+    { id: 'cargo', key: 'MOD_VOY_BOARD_TAB_CARGO', html: (poi) => boardHtml(poi), bar: (poi) => holdBarHtml(poi), art: () => ctx.getResourceUrl(CONTAINER_ART.crate) },
+    { id: 'notices', key: 'MOD_VOY_BOARD_TAB_NOTICES', html: (poi) => state.tasks?.html(poi), on: () => state.tasks !== undefined, art: () => ctx.getResourceUrl('assets/rumour_sailor.webp') },
+    { id: 'charts', key: 'MOD_VOY_BOARD_TAB_CHARTS', html: (poi) => state.charts?.html(poi), on: () => state.charts !== undefined, art: () => ctx.getResourceUrl('assets/sea_chart.webp') },
     // Port Slayer contracts (4.35, src/contracts.mjs): while Slayer is unlocked and the combat gate is on.
-    { id: 'slayer', key: 'MOD_VOY_BOARD_TAB_SLAYER', html: (poi) => state.contracts?.html(poi), on: () => state.contracts?.shown?.() === true },
+    { id: 'slayer', key: 'MOD_VOY_BOARD_TAB_SLAYER', html: (poi) => state.contracts?.html(poi), on: () => state.contracts?.shown?.() === true, art: () => game.slayer?.media },
   ];
   let tab = 'cargo';
   // The tabs and the Cargo hold bar stand above the list, out of its scrolling, so they never scroll away; the list
@@ -597,7 +599,15 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   const bodyHtml = (poi) => {
     const tabs = TABS.filter((x) => x.on === undefined || x.on());
     if (!tabs.some((x) => x.id === tab)) tab = 'cargo';
-    try { return tabs.find((x) => x.id === tab).html(poi) ?? ''; } catch (e) { log(`board tab ${tab} failed`, e); return ''; }
+    try {
+      const x = tabs.find((y) => y.id === tab);
+      const html = x.html(poi) ?? '';
+      // A tab with nothing to list shows its picture over the reason, so the fixed-size board doesn't look blank (the
+      // user, 15 Dec 2026).
+      let src = '';
+      try { src = x.art?.() ?? ''; } catch {}
+      return src === '' || /voyage-cargo-row|voyage-errand/.test(html) ? html : html.replace('<div class="voyage-cargo-empty">', `<div class="voyage-cargo-empty voyage-board-empty"><img class="voyage-board-empty-art" src="${esc(src)}" alt="">`);
+    } catch (e) { log(`board tab ${tab} failed`, e); return ''; }
   };
   /** Draws the board again; `top`: a real change of tab, so the list starts at its top (a Take or a Load keeps it). */
   const redraw = (top = false) => {
@@ -692,6 +702,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
       const goTo = toLoad ? run.from : run.to;
       let line;
       let act;
+      let pay = '';
       // Green only when it can be done here: loading, or a crate aboard a hold this quay can reach (the UI/UX review).
       const canHere = here === goTo && (toLoad || packedIn(run, reachable()) > 0);
       if (here === goTo) {
@@ -704,14 +715,20 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
         const late = M.isLate(run, Date.now());
         const pays = late ? t('MOD_VOY_CARGO_PAYS_LEFT_LATE', { gp: shortNumber(left * M.latePer(run)), k: `${left}`, what: containerWord(run.c, left) })
           : t('MOD_VOY_CARGO_PAYS_LEFT', { gp: shortNumber(left * run.gp), xp: shortNumber(left * run.xp), k: `${left}`, what: containerWord(run.c, left) });
-        line = `<div>${toLoad ? esc(t('MOD_VOY_CARGO_TO_LOAD', { port: portName(run.from) }))
-          : `${t('MOD_VOY_CARGO_HEXES', { hexes: `${run.hexes}` })} · ${pays}`}</div>`;
+        // The pay as the game's icons and numbers at the row's right, its sentence the tooltip (the UI/UX scan, 15 Dec 2026).
+        pay = `<span class="voyage-errand-pay" title="${esc(pays)}">${icon(game.gp.media)}<b class="text-success">${shortNumber(left * (late ? M.latePer(run) : run.gp))}</b>`
+          + (late || !(run.xp > 0) ? '' : ` ${icon(skill()?.media)}<b class="text-success">${shortNumber(left * run.xp)}</b>`) + '</span>';
+        line = `<div class="text-muted">${toLoad ? esc(t('MOD_VOY_CARGO_TO_LOAD', { port: portName(run.from) })) : t('MOD_VOY_CARGO_HEXES', { hexes: `${run.hexes}` })}</div>`;
         act = `<button type="button" class="btn btn-sm btn-outline-info" data-cargo-page="plan" data-poi="${esc(goTo)}">${esc(planLabel)}</button>`;
       }
       const prog = progress(run, aboard, toLoad);
+      // Progress as a bar of one segment per sack or crate: delivered filled, aboard hatched (its words the tooltip).
+      const bar = run.n > 1 && run.n <= 40
+        ? `<div class="voyage-errand-bar" role="img" title="${esc(prog)}" aria-label="${esc(prog)}">${Array.from({ length: run.n }, (_, i) => `<i${i < run.done ? ' class="on"' : i < run.done + aboard ? ' class="aboard"' : ''}></i>`).join('')}</div>`
+        : `<div class="text-muted">${esc(prog)}</div>`;
       return `<div class="voyage-errand">${art(run.c, item, 'voyage-cargo-art voyage-cargo-art-sm')}<div class="voyage-cargo-mid">` +
-        `<div>${t('MOD_VOY_CARGO_ERRAND', { item: `<b>${esc(item?.name ?? run.item)}</b>`, n: qty(run.n * M.PER_CONTAINER), k: `${run.n}`, what: containerWord(run.c, run.n), port: `<b>${esc(tieCjk(portName(run.to)))}</b>` })}</div>` +
-        `${line}${toLoad ? '' : hullWarning(run.from, run.to)}${dueLine(run)}<div class="text-muted">${esc(prog)}</div></div>${act}</div>`;
+        `<div class="voyage-errand-top"><span>${t('MOD_VOY_CARGO_ERRAND', { item: `<b>${esc(item?.name ?? run.item)}</b>`, n: qty(run.n * M.PER_CONTAINER), k: `${run.n}`, what: containerWord(run.c, run.n), port: `<b>${esc(tieCjk(portName(run.to)))}</b>` })}</span>${pay}</div>` +
+        `${line}${toLoad ? '' : hullWarning(run.from, run.to)}${dueLine(run)}${bar}</div>${act}</div>`;
     });
     const task = state.tasks?.errandHtml?.() ?? '';
     if (task !== '') rows.unshift(task);

@@ -217,8 +217,7 @@ export const confirmBuy = ({ name, picture, didRender, costs, num: short }, yes)
     title: marked(t, 'MOD_VOY_BUY_TITLE', {}, { name: titleName(name) }),
     imageUrl: picture,
     ...MSG_IMAGE,
-    html: msgHtml([mark.name(name)])
-      + `<div class="voyage-section voyage-buy-band"><div class="voyage-clock-head">${esc(t('MOD_VOY_BUY_PRICE'))}</div><div class="voyage-buy-costs">${rows.join('')}</div></div>`,
+    html: `<div class="voyage-section voyage-buy-band"><div class="voyage-clock-head">${esc(t('MOD_VOY_BUY_PRICE'))}</div><div class="voyage-buy-costs">${rows.join('')}</div></div>`,
     showCancelButton: true,
     confirmButtonText: t('MOD_VOY_BUY_CONFIRM'),
     cancelButtonText: t('MOD_VOY_BUY_CANCEL'),
@@ -226,3 +225,6 @@ export const confirmBuy = ({ name, picture, didRender, costs, num: short }, yes)
     customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass(cls) : cls,
   }).then((r) => { if (r.isConfirmed) yes(); });
 };
+
+/** A small numbers table for a message popup (the UI/UX scan, 15 Dec 2026: a refusal's numbers in columns, not one sentence). */
+export const tableHtml = (spec) => `<div class="voyage-section voyage-msg-table">${table(spec)}</div>`;

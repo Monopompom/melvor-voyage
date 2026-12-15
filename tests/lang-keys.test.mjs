@@ -49,6 +49,8 @@ export const FAMILIES = {
   MOD_VOY_COMPASS_WORD_: ['HOT', 'WARM', 'COLD', 'FREEZING'],
   MOD_VOY_HULL_NAME_: ['DINGHY', 'LONGBOAT', 'BRIG', 'GALLEON'],
   MOD_VOY_HULL_BLURB_: ['DINGHY', 'LONGBOAT', 'BRIG', 'GALLEON'],
+  // a hull's traits as short chips, "|" between them (src/voyage-page.mjs hullChips)
+  MOD_VOY_HULL_CHIPS_: ['DINGHY', 'LONGBOAT', 'BRIG', 'GALLEON'],
   MOD_VOY_HULL_TIER_: ['1', '2', '3', '4'],
   MOD_VOY_ISLAND_: ['WESTERN', 'GOLDEN', 'FROST', 'CURSED', 'OMINOUS', 'MAINLAND'],
   MOD_VOY_MILESTONE_: ['1', '2', '3', 'LONGBOAT', 'BRIG', 'GALLEON'], // LONGBOAT, GALLEON, BRIG: shipModel.UPGRADES, BIG_SHIPS (setup.mjs)

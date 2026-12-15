@@ -528,9 +528,12 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   const section = (html) => `<div class="voyage-section">${html}</div>`;
   /** "(you have …)" in a full-width bracket (Chinese, Japanese), which brings its own space: no word space or margin. */
   const wideBracket = () => t('MOD_VOY_PAGE_HAVE', { count: '' }).startsWith('（');
-  const costIcon = (media, need, have, title, itemId) =>
-    `<span class="voyage-cost ${have >= need ? '' : 'text-danger'}" title="${esc(title)}"${itemId ? ` data-tip-item="${esc(itemId)}"` : ` data-tip-media="${esc(media)}"`}><img class="mr-1" src="${media}" alt="${esc(title)}">${shortNumber(need)}` +
-    `${wideBracket() ? '' : ' '}<span class="${have >= need ? 'text-muted' : ''}${wideBracket() ? '' : ' ml-1'}">${t('MOD_VOY_PAGE_HAVE', { count: shortNumber(have) })}</span></span>`;
+  // A cost as the Voyage page writes it (the UI/UX scan, 15 Dec 2026): the amount green or red, what you have in the tooltip.
+  const costIcon = (media, need, have, title, itemId, named = false) => {
+    const tip = `${title}${wideBracket() ? '' : ' '}${t('MOD_VOY_PAGE_HAVE', { count: shortNumber(have) })}`;
+    return `<span class="voyage-cost${named ? ' voyage-cost-cell' : ''}" title="${esc(tip)}"${itemId ? ` data-tip-item="${esc(itemId)}"` : ` data-tip-media="${esc(media)}"`}><img src="${media}" alt="">`
+      + `<b class="${have >= need ? 'voyage-cost-ok' : 'text-danger'}">${shortNumber(need)}</b>${named && itemId ? `<span class="voyage-cost-name">${esc(title)}</span>` : ''}</span>`;
+  };
   const amounts = (food, fuel) => state.stores?.amounts?.(food, fuel) ?? '';
   const stopName = (hex, place) => {
     const poi = hex.pointOfInterest;
@@ -549,17 +552,17 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   const navHtml = () => {
     if (owned()) return '';
     const why = navBlocker();
-    const costs = [costIcon(game.gp.media, P.NAVIGATOR.gp, game.gp.amount, game.gp.name)];
-    for (const { id, quantity } of P.NAVIGATOR.items) { const it = game.items.getObjectByID(id); if (it !== undefined) costs.push(costIcon(it.media, quantity, game.bank.getQty(it), it.name, it.id)); }
-    const reason = why === 'level' ? t('MOD_VOY_PLAN_NAV_WHY_LEVEL', { level: `${P.NAVIGATOR.level}` })
-      : why === 'port' ? t('MOD_VOY_PLAN_NAV_WHY_PORT') : why === 'cost' ? t('MOD_VOY_PLAN_NAV_WHY_COST') : '';
-    // The Ship block's one sub-heading look (.309, scan A-19/A2-10).
+    const costs = [costIcon(game.gp.media, P.NAVIGATOR.gp, game.gp.amount, game.gp.name, undefined, true)];
+    for (const { id, quantity } of P.NAVIGATOR.items) { const it = game.items.getObjectByID(id); if (it !== undefined) costs.push(costIcon(it.media, quantity, game.bank.getQty(it), it.name, it.id, true)); }
+    // A cost short says nothing more (the user, 7 Dec 2026): the red amount says it. The level line only while below it.
+    const reason = why === 'level' ? t('MOD_VOY_PLAN_NAV_WHY_LEVEL', { level: `${P.NAVIGATOR.level}` }) : why === 'port' ? t('MOD_VOY_PLAN_NAV_WHY_PORT') : '';
+    // The Ship block's one sub-heading look (.309, scan A-19/A2-10); one line for what the charts do (the UI/UX scan).
     return section(`<div class="voyage-big-head my-0"><i class="fa fa-map mr-2" aria-hidden="true"></i>${esc(t('MOD_VOY_PLAN_NAV_TITLE'))}</div>` +
-      `<div class="mb-1">${esc(t('MOD_VOY_PLAN_NAV_NEED', { level: `${P.NAVIGATOR.level}` }))}</div>` +
-      `<div class="d-flex flex-wrap align-items-center">${costs.join('')}</div>` +
+      `<div class="mb-2" title="${esc(t('MOD_VOY_PLAN_NAV_NEED', { level: `${P.NAVIGATOR.level}` }))}">${esc(t('MOD_VOY_PLAN_NAV_SHORT'))}</div>` +
+      `<div class="voyage-cost-cells">${costs.join('')}</div>` +
       (why === undefined
         ? `<div class="voyage-hold-main"><button type="button" class="btn btn-success" data-voyage-plan="buy">${esc(t('MOD_VOY_PLAN_NAV_BUY'))}</button></div>`
-        : `<div class="text-warning mt-2">${esc(reason)}</div>`));
+        : reason === '' ? '' : `<div class="text-warning mt-2">${esc(reason)}</div>`));
   };
 
   const html = () => {
@@ -569,7 +572,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const plan = compute();
     const media = target.media ? `<img class="voyage-plan-icon mr-2" src="${esc(target.media)}" alt="">` : '';
     // Not after a bare hex: its name already is the coordinates (.308, scan A2-17).
-    const destAt = plan.dest !== undefined && !target.name.endsWith(at(plan.dest)) ? ` <span class="text-muted">${at(plan.dest)}</span>` : '';
+    const destAt = plan.dest !== undefined && !nb(target.name).endsWith(at(plan.dest)) ? ` <span class="text-muted">${at(plan.dest)}</span>` : '';
     let out = section(`<div class="voyage-row"><div class="d-flex align-items-center">${media}<div><small class="text-muted d-block">${esc(t('MOD_VOY_PLAN_TO'))}</small><b>${esc(nb(target.name))}</b>${destAt}</div></div>` +
       `<button type="button" class="btn btn-sm btn-outline-info" data-voyage-plan="clear">${esc(t('MOD_VOY_PLAN_CLEAR'))}</button></div>`);
     if (plan.path === undefined) {
@@ -609,11 +612,14 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     // Timed travel (phase 5a): how long the route takes and when you arrive.
     const clock = state.clock;
     let stepMs;
+    let hungry = { gp: 0, hexes: 0 };
     if (clock?.on?.() === true) {
       try {
         const info = clock.routeInfo(plan.path);
         const ms = info.ms;
         stepMs = info.stepMs;
+        // Hexes walked hungry cost more GP: counted in the Cost row, as Set off counts them.
+        hungry = { gp: info.hungryGp ?? 0, hexes: info.plan?.plan?.hungry?.length ?? 0 };
         rows += row(t('MOD_VOY_PLAN_ROW_TIME'), `${helpLayout.timeHtml(clock.duration(ms))}<span class="text-muted ml-2">${esc(t('MOD_VOY_CLOCK_ARRIVE_AT', { time: clock.clockAt(Date.now() + ms) }))}</span>`);
       } catch (e) { log('plan time failed', e); }
     }
@@ -626,10 +632,14 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     // Costs: the game's travel costs.
     const costParts = [];
     try {
-      for (const { currency, quantity } of plan.costs?.getCurrencyQuantityArray() ?? []) if (quantity > 0) costParts.push(costIcon(currency.media, quantity, currency.amount, currency.name));
+      for (const { currency, quantity } of plan.costs?.getCurrencyQuantityArray() ?? []) {
+        const need = quantity + (currency === game.gp ? hungry.gp : 0);
+        if (need > 0) costParts.push(costIcon(currency.media, need, currency.amount, currency.name));
+      }
       for (const { item, quantity } of plan.costs?.getItemQuantityArray() ?? []) if (quantity > 0) costParts.push(costIcon(item.media, quantity, game.bank.getQty(item), item.name, item.id));
     } catch {}
-    if (costParts.length > 0) rows += row(t('MOD_VOY_PLAN_ROW_COST'), costParts.join(''));
+    const hungryNote = hungry.gp > 0 ? `<div class="text-warning voyage-plan-note">${esc(t('MOD_VOY_CLOCK_HUNGRY_GP', { gp: shortNumber(hungry.gp), hexes: t(hungry.hexes === 1 ? 'MOD_VOY_CLOCK_HEX_ONE' : 'MOD_VOY_CLOCK_HEX_MANY', { count: `${hungry.hexes}` }), pct: `${Math.round(S.HUNGRY_GP * 100)}` }))}</div>` : '';
+    if (costParts.length > 0) rows += row(t('MOD_VOY_PLAN_ROW_COST'), costParts.join('') + hungryNote);
     // The stores and the hull, now and on arrival.
     const st = state.stores;
     if (st?.enabled?.() === true) {
@@ -655,7 +665,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
         const after = Math.max(0, cond - wear);
         // "Galleon hull", as the Stores block names it (.308, scan A2-19).
         const label = two ? t('MOD_VOY_PLAN_ROW_HULL_OF', { hull: capFirst(sh.hullName(sh.vessel(kind))) }) : t('MOD_VOY_PLAN_ROW_HULL');
-        rows += row(label, `${icon('assets/hull_condition.webp', t('MOD_VOY_PLAN_ROW_HULL'))}${pctOf(cond)}${arrow}<span class="${after <= 0 ? 'text-danger' : after < 50 ? 'text-warning' : ''}">${pctOf(after)}</span> <span class="text-muted ml-1">${esc(t('MOD_VOY_PLAN_WEAR', { wear: `${wear}` }))}</span>`);
+        rows += row(label, `${icon('assets/hull_condition.webp', t('MOD_VOY_PLAN_ROW_HULL'))}${pctOf(cond)}${arrow}<span class="${after <= 0 ? 'text-danger' : after < 50 ? 'text-warning' : ''}">${pctOf(after)}</span>`);
       }
     }
     const gpOk = plan.costs?.checkIfOwned() ?? true;
