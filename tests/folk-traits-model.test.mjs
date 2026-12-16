@@ -4,7 +4,7 @@ import {
   TRAITS, TRAIT_NS, fullId, shortId, traitDef, SOURCES, emptyFolkTraits, addProgress, resetProgress, due, earned, lost,
   travelEffects, folksEffects, cleanFolkTraits, moveOps, walkOps, pacedRoad, outpostSale, haggle, nearSale, saleLearner, SALE_MIN_GP,
   knownTraits,
-  traitVars,
+  traitVars, homeKey,
 } from '../src/folk-traits-model.mjs';
 import { ROUGH, HARD } from '../src/walk-model.mjs';
 import { ROUGH_GROUND } from '../src/stores-model.mjs';
@@ -273,4 +273,25 @@ test("Footsore fades after 10 of a courier's bank stops too; moving never resets
   addProgress(fresh, 'bankRest', 50, { has: () => false });
   assert.deepEqual(fresh.counts, {}, 'no count without the trait');
   assert.equal(traitVars('Footsore').fadeAlso, '10');
+});
+
+test('the Abyss: Homebody keys its hex with the map; nobody on the other map is near', () => {
+  assert.equal(homeKey({ q: 14, r: 16 }), '14,16', 'a world hex as before');
+  assert.equal(homeKey({ q: 14, r: 16, m: 'abyss' }), '14,16,abyss');
+  assert.equal(homeKey(null), '');
+  const rec = emptyFolkTraits();
+  earned(rec, 'Homebody', { hex: '3,4,abyss' });
+  assert.equal(rec.home, '3,4,abyss');
+  assert.deepEqual(folksEffects('voyage:Homebody', rec, { q: 3, r: 4, m: 'abyss' }), { xp: 10 });
+  assert.deepEqual(folksEffects('voyage:Homebody', rec, { q: 3, r: 4 }), {}, 'the world hex at the same numbers is not its home');
+  assert.deepEqual(cleanFolkTraits({ f1: { counts: {}, home: '3,4,abyss' }, f2: { counts: {}, home: '3,4' } }), { f1: { counts: {}, home: '3,4,abyss' }, f2: { counts: {}, home: '3,4' } });
+  const haggler = { id: 'h', travel: 'idle', place: { q: 5, r: 5 }, traits: ['voyage:Haggler'] };
+  const hexOf = (f) => f.place;
+  assert.equal(haggle([haggler], { q: 5, r: 5, m: 'abyss' }, hexOf), undefined, 'you on the Abyss are a map away');
+  assert.equal(haggle([haggler], { q: 5, r: 5 }, hexOf)?.folk, haggler);
+  assert.deepEqual(nearSale([haggler], { q: 5, r: 6, m: 'abyss' }, hexOf), []);
+  assert.equal(saleLearner([haggler], { q: 5, r: 5, m: 'abyss' }, hexOf), undefined);
+  const merchant = { id: 'm', travel: 'idle', place: { q: 2, r: 2 }, traits: ['voyage:Merchant'] };
+  assert.equal(outpostSale([{ q: 2, r: 2, m: 'abyss' }], [merchant]), undefined, 'a tent at the same numbers on the other map');
+  assert.equal(outpostSale([{ q: 2, r: 2 }], [merchant])?.folk, merchant);
 });

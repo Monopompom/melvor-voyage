@@ -6,11 +6,16 @@
 // The rules are pure (treasure-model.mjs); this module reads the game and draws.
 //
 // The save: `record.maps` (v35), { n, held, left, dig }, cleaned where it is read.
+//
+// Both maps hide treasure. A map read on the Abyss tells of the Abyss (its places, its rings) and is saved with
+// `m: 'abyss'`, its dig and a prize left guarded there too; dug up, it pays in the Abyss's coin, Abyssal Pieces and
+// abyssal goods. A map read at home tells of home, wherever it is dug for.
 
 const MAP_ART = { 1: 'assets/torn_map.webp', 2: 'assets/weathered_chart.webp', 3: 'assets/captains_map.webp' };
 const DIG_WHY = {
   off: 'MOD_VOY_MAP_DIG_WHY_OFF', band: 'MOD_VOY_CAIRN_WHY_BAND', moving: 'MOD_VOY_CAIRN_WHY_MOVING', sea: 'MOD_VOY_MAP_DIG_WHY_SEA',
   dug: 'MOD_VOY_MAP_DIG_WHY_DUG', none: 'MOD_VOY_MAP_DIG_WHY_NONE', busy: 'MOD_VOY_MAP_DIG_WHY_BUSY',
+  other: 'MOD_VOY_MAP_DIG_WHY_OTHER',
 };
 
 export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNumber, log }) {
@@ -31,7 +36,23 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     return (m >= 60 ? t('MOD_VOY_CLOCK_H_M', { h: `${Math.floor(m / 60)}`, m: `${m % 60}` }) : t('MOD_VOY_CLOCK_M', { m: `${m}` })).replace(/ /g, ' ');
   };
   const byKey = new Map(hexes.map((h) => [`${h.q},${h.r}`, h]));
-  const same = (a, b) => a != null && b != null && a.q === b.q && a.r === b.r;
+  // A map, its dig and a prize saved with no map are the world map's; the Abyss's carry `m: 'abyss'`. A hex with the
+  // same numbers on the other map is another place (state.mOf: a game hex by its map, a coordinate by its m).
+  const mapOf = (x) => (state.mOf?.(x) === 'abyss' ? 'abyss' : undefined);
+  const same = (a, b) => a != null && b != null && a.q === b.q && a.r === b.r && mapOf(a) === mapOf(b);
+  const worldMap = () => { try { return game.cartography.worldMaps?.getObjectByID(state.terrain?.for?.(undefined)?.meta?.mapId ?? state.terrain?.meta?.mapId) ?? game.cartography.activeMap; } catch { return undefined; } };
+  /** A map's game object and its table: the world map's for undefined, the Abyss's for 'abyss'. */
+  const gameMap = (m) => (m === 'abyss' ? state.abyss?.map : worldMap());
+  const tableOf = (m) => (m === 'abyss' ? state.abyss?.table?.hexes ?? [] : hexes);
+  let abyssKeys;
+  const byKeyOf = (m) => {
+    if (m !== 'abyss') return byKey;
+    const list = tableOf('abyss');
+    if (abyssKeys?.list !== list) abyssKeys = { list, map: new Map(list.map((h) => [`${h.q},${h.r}`, h])) };
+    return abyssKeys.map;
+  };
+  /** The map shown now. */
+  const here = () => (state.mapM?.() === 'abyss' ? 'abyss' : undefined);
 
   // ---- the save ------------------------------------------------------------------------------------------------------
   const record = () => (usable() ? skill().record : undefined);
@@ -56,23 +77,41 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
   };
 
   // ---- the table and what you know -----------------------------------------------------------------------------------
-  let prepared;
-  const P = () => {
-    const regions = state.pilotage?.regions?.() ?? new Map();
-    if (prepared === undefined || prepared.regions !== regions) prepared = T.prepare(hexes, regions);
-    return prepared;
+  const prepared = {};
+  const NO_REGIONS = new Map();
+  let abyssRegions = NO_REGIONS;
+  /**
+   * Each hex's Pilotage area, for a clue's region fact: the world's from Pilotage's table; the Abyss's read hex by hex
+   * (its rings), kept once Pilotage names any, so the table is read again only while it names none.
+   */
+  const regionsOf = (m) => {
+    if (m !== 'abyss') return state.pilotage?.regions?.() ?? NO_REGIONS;
+    if (abyssRegions.size === 0 && typeof state.pilotage?.areaAt === 'function') {
+      const next = new Map();
+      for (const h of tableOf('abyss')) { try { const a = state.pilotage.areaAt(h); if (typeof a === 'string') next.set(`${h.q},${h.r}`, a); } catch {} }
+      if (next.size > 0) abyssRegions = next;
+    }
+    return abyssRegions;
   };
-  const liveHex = (q, r) => { try { return game.cartography.activeMap?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
-  const known = () => new Set(hexes.filter((h) => state.knowledge?.isKnown?.(h) === true).map((h) => `${h.q},${h.r}`));
-  /** The places you have found, by the table's POI id. */
-  const named = () => {
+  /** Map `m`'s table read for clues (treasure-model prepare), again only when its regions change. */
+  const P = (m) => {
+    const k = m === 'abyss' ? 'abyss' : 'world';
+    const regions = regionsOf(m);
+    const list = tableOf(m);
+    if (prepared[k] === undefined || prepared[k].regions !== regions || prepared[k].hexes !== list) prepared[k] = T.prepare(list, regions);
+    return prepared[k];
+  };
+  const liveHex = (q, r, m) => { try { return gameMap(m)?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
+  const known = (m) => new Set(tableOf(m).filter((h) => state.knowledge?.isKnown?.(h) === true).map((h) => `${h.q},${h.r}`));
+  /** The places of map `m` you have found, by the table's POI id. */
+  const named = (m) => {
     const out = new Set();
-    for (const h of P().places.values()) { if (liveHex(h.q, h.r)?.pointOfInterest?.isDiscovered === true) out.add(h.poi); }
+    for (const h of P(m).places.values()) { if (liveHex(h.q, h.r, m)?.pointOfInterest?.isDiscovered === true) out.add(h.poi); }
     return out;
   };
-  const placeName = (poi) => {
-    const h = P().places.get(poi);
-    const p = h === undefined ? undefined : liveHex(h.q, h.r)?.pointOfInterest;
+  const placeName = (poi, m) => {
+    const h = P(m).places.get(poi);
+    const p = h === undefined ? undefined : liveHex(h.q, h.r, m)?.pointOfInterest;
     return p?.name ?? String(poi).replace(/([a-z])([A-Z])/g, '$1 $2');
   };
 
@@ -114,8 +153,8 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
   // ---- the clue in words ---------------------------------------------------------------------------------------------
   const word = (key, fallback) => { const s = getLangString(key); return s === '' || s === undefined ? fallback : s; };
   const feature = (f) => word(`MOD_VOY_FEATURE_${f}`, f);
-  /** One fact of a clue as the Journal's hand writes it. */
-  const factText = (x) => {
+  /** One fact of a clue as the Journal's hand writes it; `m` the map's map (its places are named from it). */
+  const factText = (x, m) => {
     switch (x?.k) {
       case 'class': return t('MOD_VOY_MAP_FACT_CLASS', { ground: word(`MOD_VOY_TERRAIN_${x.t}`, x.t) });
       case 'look': return t('MOD_VOY_MAP_FACT_LOOK', { feature: feature(x.f) });
@@ -123,13 +162,13 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
       case 'region': return t('MOD_VOY_MAP_FACT_REGION', { area: state.pilotage?.nameOf?.(x.area) ?? x.area });
       case 'near': return t(x.d === 1 ? 'MOD_VOY_MAP_FACT_NEAR_ONE' : 'MOD_VOY_MAP_FACT_NEAR', { kind: feature(x.kind), n: `${x.d}` });
       case 'range': return t('MOD_VOY_MAP_FACT_RANGE', { kind: feature(x.kind), lo: `${x.lo}`, hi: `${x.hi}` });
-      case 'from': return t(x.d === 1 ? 'MOD_VOY_MAP_FACT_FROM_ONE' : 'MOD_VOY_MAP_FACT_FROM', { place: placeName(x.place), n: `${x.d}` });
-      case 'dir': return t('MOD_VOY_MAP_FACT_DIR', { place: placeName(x.place), dir: getLangString(`MOD_VOY_DIR_${x.dir}`) });
+      case 'from': return t(x.d === 1 ? 'MOD_VOY_MAP_FACT_FROM_ONE' : 'MOD_VOY_MAP_FACT_FROM', { place: placeName(x.place, m), n: `${x.d}` });
+      case 'dir': return t('MOD_VOY_MAP_FACT_DIR', { place: placeName(x.place, m), dir: getLangString(`MOD_VOY_DIR_${x.dir}`) });
       default: return '';
     }
   };
   /** A held map whose target no longer answers its own clue (the table changed): still the answer, the Journal says so. */
-  const isOld = (m) => { const h = P().byKey.get(`${m.q},${m.r}`); return h === undefined || !m.facts.every((x) => T.fits(h, x, P())); };
+  const isOld = (m) => { const p = P(mapOf(m)); const h = p.byKey.get(`${m.q},${m.r}`); return h === undefined || !m.facts.every((x) => T.fits(h, x, p)); };
   /**
    * A map's clue as a small table (the UI/UX scan, 15 Dec 2026: bullets centred in a popup left a ragged edge): each fact
    * split at its colon, what on the left and the answer bold on the right; a fact with no colon takes the whole row.
@@ -138,7 +177,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     const m = /^(.+?)\s?[:\uFF1A]\s?(.+)$/.exec(text);
     return m === null ? `<b class="voyage-map-clue-all">${esc(text)}</b>` : `<span class="voyage-map-clue-k">${esc(m[1])}</span><b>${esc(m[2])}</b>`;
   };
-  const clueHtml = (m) => `<div class="voyage-map-clue">${m.facts.map((x) => clueRow(factText(x))).join('')}</div>`;
+  const clueHtml = (m) => `<div class="voyage-map-clue">${m.facts.map((x) => clueRow(factText(x, mapOf(m)))).join('')}</div>`;
 
   // ---- reading a map -------------------------------------------------------------------------------------------------
   const cartLevel = () => { try { return game.cartography?.level ?? 1; } catch { return 1; } };
@@ -175,17 +214,20 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     if (why !== '') { notify(readLine(grade).text, 'danger'); return false; }
     const m = maps();
     const id = `m${m.n + 1}`;
-    const map = T.readMap(`${seedOf()}|${id}`, grade, P(), known(), named());
+    // Read on the Abyss, a map tells of the Abyss; at home, of home.
+    const on = here();
+    const map = T.readMap(`${seedOf()}|${id}`, grade, P(on), known(on), named(on));
     if (map === undefined) { notify(t('MOD_VOY_MAP_READ_NONE'), 'info'); return false; }
     game.bank.removeItemQuantity(item, 1, false);
     m.n += 1;
-    const entry = { id, grade: map.grade, q: map.q, r: map.r, facts: map.facts, dug: [], at: gameNow() };
+    const entry = { id, grade: map.grade, q: map.q, r: map.r, ...(on === 'abyss' ? { m: on } : {}), facts: map.facts, dug: [], at: gameNow() };
     m.held.push(entry);
-    log(`treasure: ${item.id} read as ${id}, grade ${map.grade}, ${map.facts.length} facts`);
+    log(`treasure: ${item.id} read as ${id}, grade ${map.grade}, ${map.facts.length} facts${on === 'abyss' ? ', on the Abyss' : ''}`);
     try { state.journal?.learn?.('treasure', true); } catch {}
     const body = [{ html: `<i>${esc(t(`MOD_VOY_MAP_TALE_${map.grade}`))}</i>`, cls: 'voyage-rumour-tale' }];
     const clue = [{ html: clueHtml(entry) }];
     if (map.grade < grade) clue.push({ html: esc(t('MOD_VOY_MAP_READ_LOWER', { name: itemName(map.grade) })), cls: 'text-warning' });
+    if (on === 'abyss') clue.push({ html: esc(t('MOD_VOY_MAP_OF_ABYSS')), cls: 'text-muted' });
     clue.push({ html: helpLayout.withTime('MOD_VOY_MAP_READ_HOW', { time: duration(T.DIG_MS[map.grade]), n: `${T.MAX_WRONG}` }) });
     popup(mapName(entry), item.media, [{ body }, { body: clue }]);
     changed();
@@ -243,9 +285,9 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
 
   // ---- digging -------------------------------------------------------------------------------------------------------
   const dig = () => maps()?.dig;
-  const recAt = (p) => (p === undefined ? undefined : byKey.get(`${p.q},${p.r}`));
-  /** The maps that may be dug on `pos`: held, this hex not dug for them yet. */
-  const diggable = (pos) => held().filter((m) => !m.dug.some(([q, r]) => q === pos.q && r === pos.r));
+  const recAt = (p) => (p == null ? undefined : byKeyOf(mapOf(p)).get(`${p.q},${p.r}`));
+  /** The maps that may be dug on `pos`: held, of the map `pos` is on, this hex not dug for them yet. */
+  const diggable = (pos) => held().filter((m) => mapOf(m) === mapOf(pos) && !m.dug.some(([q, r]) => q === pos.q && r === pos.r));
   /** Why Dig here is greyed on your hex: a DIG_WHY key, or ''. */
   const digWhy = () => {
     if (!usable()) return 'off';
@@ -253,6 +295,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     if (pos === undefined) return 'off';
     if (held().length === 0) return 'none';
     if (dig() !== undefined) return 'busy';
+    if (!held().some((m) => mapOf(m) === mapOf(pos))) return 'other';
     if (state.encounters?.fightOpen?.() === true) return 'band';
     if (state.clock?.running?.() === true) return 'moving';
     const rec = recAt(pos);
@@ -267,7 +310,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     const m = diggable(pos).find((x) => x.id === id);
     if (m === undefined) return false;
     const now = gameNow();
-    maps().dig = { id: m.id, q: pos.q, r: pos.r, start: now, end: now + T.DIG_MS[m.grade] };
+    maps().dig = { id: m.id, q: pos.q, r: pos.r, ...(mapOf(pos) === 'abyss' ? { m: 'abyss' } : {}), start: now, end: now + T.DIG_MS[m.grade] };
     log(`treasure: digging for ${m.id} on ${pos.q},${pos.r}`);
     changed();
     return true;
@@ -285,9 +328,14 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
   };
   const digLeft = () => { const d = dig(); return d === undefined ? 0 : Math.max(0, d.end - gameNow()); };
 
-  // The tier and ground of a treasure's hex: land by its ground, a shoal by its sea; at least 1.
+  // The tier and ground of a treasure's hex: land by its ground, a shoal by its sea; at least 1. On the Abyss, by the
+  // ring it lies in (treasure-model RING_TIER), which also sets its prize.
   const groundOf = (m) => {
     const rec = recAt(m);
+    if (mapOf(m) === 'abyss') {
+      const ring = state.abyss?.table?.meta?.rings?.[`${m.q},${m.r}`];
+      return { where: 'land', tier: T.RING_TIER[ring] ?? 1, ground: rec?.t ?? '', ring };
+    }
     const R = state.encounters?.R;
     if (rec === undefined || R === undefined) return { where: 'land', tier: 1, ground: rec?.t ?? '' };
     if (rec.t === 'shoal') {
@@ -313,17 +361,27 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
   const payPrize = (m) => {
     const g = groundOf(m);
     const E = state.encounters;
-    const purse = E?.R?.purseOf?.(g.where, g.tier) ?? 0;
-    const prize = T.prizeOf(m.grade, purse);
     const lines = [];
     const itemLine = (it, qty) => ({ html: `${it?.media ? `<img class="voyage-skill-name-icon" src="${it.media}" alt="">` : ''}${esc(t('MOD_VOY_MAP_PRIZE_ITEM', { name: it?.name ?? '', n: count(qty) }))}` });
-    if (prize.gp > 0) {
-      game.gp.add(prize.gp);
-      const icon = game.gp?.media ? `<img class="voyage-skill-name-icon" src="${esc(game.gp.media)}" alt="">` : '';
-      lines.push({ html: `${icon}${t('MOD_VOY_MAP_PRIZE_GP', { gp: `<span class="text-success font-w600">${esc(count(prize.gp))}</span>` })}` });
+    const ap = mapOf(m) === 'abyss' ? game.abyssalPieces : undefined;
+    let prize;
+    if (ap !== undefined) {
+      // The Abyss's coin: Abyssal Pieces by the ring it lay in, and one kind of abyssal goods for the Pitch.
+      prize = T.abyssPrizeOf(m.grade, g.ring);
+      if (prize.ap > 0) { ap.add(prize.ap); lines.push(itemLine(ap, prize.ap)); }
+      const goods = giveItem(prize.goods.id, prize.goods.qty);
+      if (goods !== undefined) lines.push(itemLine(goods, prize.goods.qty));
+    } else {
+      const purse = E?.R?.purseOf?.(g.where, g.tier) ?? 0;
+      prize = T.prizeOf(m.grade, purse);
+      if (prize.gp > 0) {
+        game.gp.add(prize.gp);
+        const icon = game.gp?.media ? `<img class="voyage-skill-name-icon" src="${esc(game.gp.media)}" alt="">` : '';
+        lines.push({ html: `${icon}${t('MOD_VOY_MAP_PRIZE_GP', { gp: `<span class="text-success font-w600">${esc(count(prize.gp))}</span>` })}` });
+      }
+      const pitch = giveItem('voyage:Pitch', prize.pitch);
+      if (pitch !== undefined) lines.push(itemLine(pitch, prize.pitch));
     }
-    const pitch = giveItem('voyage:Pitch', prize.pitch);
-    if (pitch !== undefined) lines.push(itemLine(pitch, prize.pitch));
     const L = E?.L;
     for (const x of prize.extra) {
       if (x === 'bankslot') { const it = giveItem(L?.BANK_SLOT_TOKEN ?? 'melvorF:Bank_Slot_Token', 1); if (it) lines.push(itemLine(it, 1)); }
@@ -349,7 +407,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     mm.held = mm.held.filter((x) => x.id !== m.id);
     mm.left = mm.left.filter((x) => !same(x, m));
     mm.found = (Number.isInteger(mm.found) ? mm.found : 0) + 1;
-    log(`treasure: ${m.id} found at ${m.q},${m.r}: ${prize.gp} GP, ${prize.pitch} Pitch, ${prize.extra.join(', ') || 'no extra'}`);
+    log(`treasure: ${m.id} found at ${m.q},${m.r}${ap !== undefined ? ` on the Abyss: ${prize.ap} AP, ${prize.goods.qty} ${prize.goods.id}` : `: ${prize.gp} GP, ${prize.pitch} Pitch`}, ${prize.extra.join(', ') || 'no extra'}`);
     popup(t('MOD_VOY_MAP_FOUND_TITLE'), mapItem(m.grade)?.media, [
       { body: [{ html: `<i>${esc(t(`MOD_VOY_MAP_FOUND_TALE_${m.grade}`))}</i>`, cls: 'voyage-rumour-tale' }] },
       { body: lines },
@@ -389,7 +447,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
       if (!guarded) { payPrize(m); return; }
       const g = groundOf(m);
       const band = left?.band ?? bandFor(g.where, `${m.id}|guard`);
-      if (left === undefined && band !== undefined) { mm.left.push({ q: m.q, r: m.r, grade: m.grade, band }); if (mm.left.length > T.LEFT_MAX) mm.left.shift(); }
+      if (left === undefined && band !== undefined) { mm.left.push({ q: m.q, r: m.r, ...(mapOf(m) === 'abyss' ? { m: 'abyss' } : {}), grade: m.grade, band }); if (mm.left.length > T.LEFT_MAX) mm.left.shift(); }
       const began = band !== undefined && state.encounters?.guardFight?.({ id: `treasure:${m.id}`, name: mapName(m), guard: { band, tier: g.tier, ground: g.ground } }) === true;
       if (!began) { payPrize(m); return; }
       log(`treasure: ${m.id} guarded by ${band}`);
@@ -524,9 +582,11 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     const map = cartographyMap._lastDrawnMap ?? game.cartography?.activeMap;
     if (layer === undefined || map === undefined) return;
     const want = new Map();
-    if (usable()) {
-      for (const m of held()) for (const [q, r] of m.dug) want.set(`dug:${q},${r}`, { q, r, kind: 'dug' });
-      for (const x of maps()?.left ?? []) want.set(`left:${x.q},${x.r}`, { q: x.q, r: x.r, kind: 'left' });
+    // Each map's crosses and shields are drawn on it alone.
+    const drawn = map === state.abyss?.map ? 'abyss' : map === worldMap() ? undefined : null;
+    if (usable() && drawn !== null) {
+      for (const m of held()) if (mapOf(m) === drawn) for (const [q, r] of m.dug) want.set(`dug:${q},${r}`, { q, r, kind: 'dug' });
+      for (const x of maps()?.left ?? []) if (mapOf(x) === drawn) want.set(`left:${x.q},${x.r}`, { q: x.q, r: x.r, kind: 'left' });
     }
     for (const [key, g] of marks) {
       if (want.has(key) && !g.destroyed) continue;
@@ -568,6 +628,8 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
 
   const api = {
     held, mapById, mapName, mapNameLines, itemName, factText, clueHtml, isOld, read, readWhy, giveMap, rollWreck,
+    /** A held map's map: 'abyss' for one read there, undefined for the world map's. */
+    mapOf,
     gradeOfItem: T.gradeOfItem, maxWrong: T.MAX_WRONG, art: (grade) => ctx.getResourceUrl(MAP_ART[grade] ?? MAP_ART[1]),
     digWhy, start, stop, dig, digLeft, finish, guardDone, passiveTick, panelHtml, click, digLeftHtml, refreshMarkers, throwAway,
     left: () => maps()?.left ?? [],
@@ -575,9 +637,9 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     stamp: () => stamp,
     /** For voyageDev.map (src/dev.mjs). */
     force: {
-      list: () => ({ ...maps(), held: held().map((m) => ({ id: m.id, grade: m.grade, dug: m.dug, clue: m.facts.map(factText) })) }),
+      list: () => ({ ...maps(), held: held().map((m) => ({ id: m.id, grade: m.grade, m: mapOf(m), dug: m.dug, clue: m.facts.map((x) => factText(x, mapOf(m))) })) }),
       give: (grade = 1, n = 1) => { for (let i = 0; i < n; i++) giveMap(Math.min(3, Math.max(1, grade)), 'dev'); return `${n} × ${itemName(grade)}`; },
-      answer: (id) => { const m = id === undefined ? held()[0] : mapById(id); return m === undefined ? 'no map held' : { id: m.id, q: m.q, r: m.r }; },
+      answer: (id) => { const m = id === undefined ? held()[0] : mapById(id); return m === undefined ? 'no map held' : { id: m.id, q: m.q, r: m.r, m: mapOf(m) }; },
       done: () => { const d = dig(); if (d === undefined) return 'no dig running'; d.end = gameNow(); tick(); return 'dug'; },
       guard: (on = true) => { forceGuard = on === true; return `next grade 3 find ${forceGuard ? 'guarded' : 'unguarded'}`; },
     },

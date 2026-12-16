@@ -17,9 +17,11 @@ export function install(ctx, { state, H, rules, terrainMod, shortNumber, decimal
   };
   /** The haul applies: the API is there, the rules are on and the setting too. */
   const on = () => api() !== undefined && state.active?.() === true && state.settings.haul?.() !== false;
-  const distance = (a, b) => terrainMod.hexDistance(a, b);
+  // By map: a Folk's place and a tent keep theirs (none is the world map); one on the other map is never within a hex.
+  const distance = (a, b) => terrainMod.mapDist(a, b);
   const recordAt = (p) => state.recordAt(p);
-  const neighboursOf = (rec) => (state.terrain === undefined ? [] : state.terrain.neighbours(rec.q, rec.r));
+  /** The records around one, on its own map (a Folk's hex is read on its map, whichever is shown). */
+  const neighboursOf = (rec) => (state.terrain === undefined ? [] : (state.terrain.for?.(rec.m) ?? state.terrain).neighbours(rec.q, rec.r));
   const accessOf = (folk) => H.accessFor(folk, { on: on(), recordAt, neighboursOf, isTradePlace: rules.isTradePlace });
   const roomOf = (id) => { try { return api()?.room(id); } catch (e) { log('room read failed', e); return undefined; } };
   const offlineNow = () => { try { return game._isInOnlineLoop === false; } catch { return false; } };
@@ -418,10 +420,12 @@ export function install(ctx, { state, H, rules, terrainMod, shortNumber, decimal
   };
 
   /** The map's badge: 'full' or 'dry' when a Folk on this hex has stopped, else undefined. */
-  const markAt = (q, r) => {
+  const markAt = (q, r, ...onMap) => {
     const a = api();
     if (a === undefined || !on()) return undefined;
-    for (const f of a.folks()) if (f.travel === 'idle' && f.place?.q === q && f.place?.r === r) { const m = markOf(f.id); if (m !== undefined) return m; }
+    // The map the hex is on: the third argument ('abyss', or undefined for the world map), the shown one when not given.
+    const map = onMap.length > 0 ? onMap[0] : state.mapM?.();
+    for (const f of a.folks()) if (f.travel === 'idle' && f.place?.q === q && f.place?.r === r && state.mOf?.(f.place) === map) { const m = markOf(f.id); if (m !== undefined) return m; }
     return undefined;
   };
   /** A word for a Folk's tooltip: "Haul full", "Out of inputs" or ''. A Folk on the road has not stopped: none. */
@@ -530,7 +534,12 @@ export function install(ctx, { state, H, rules, terrainMod, shortNumber, decimal
     if (action !== 'link' || receiverId == null || folk === undefined || !linksOn()) return undefined;
     const r = folkOf(linksApi(), receiverId);
     if (r === undefined || linkClose(folk, r) || carried(folk, r)) return undefined;
-    if (state.couriers?.servesBoth?.(folk.id, r.id) === true) return { reason: t('MOD_VOY_FOLK_LINK_CONTRACTS', { name: folk.name, receiver: r.name }) };
+    if (state.couriers?.servesBoth?.(folk.id, r.id) === true) {
+      // On the Abyss a far line needs the Abyss's own contracts as well: that reason names them, with Into the Abyss only.
+      const here = standsAt(folk);
+      const abyss = state.abyss !== undefined && here != null && state.mOf?.(here) === 'abyss';
+      return { reason: t(abyss ? 'MOD_VOY_FOLK_LINK_CONTRACTS_ABYSS' : 'MOD_VOY_FOLK_LINK_CONTRACTS', { name: folk.name, receiver: r.name }) };
+    }
     return { reason: t('MOD_VOY_FOLK_LINK_APART', { name: folk.name, receiver: r.name }) };
   };
   /** Ends every line whose Folks no longer stand close: after a Folk moves, a tent is struck, the rules come on. */

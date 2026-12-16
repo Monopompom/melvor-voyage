@@ -962,6 +962,10 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
   div.vj-one-only { display: flex !important; }
   /* Spread apart only when the phone's extra turn has company; alone (the chart's Turn the page) it keeps its foot's side (build .193). */
   .vj-foot:has(> .vj-one-only + *, > * + .vj-one-only) { justify-content: space-between; }
+  /* A size smaller and closer together (build .794): German's one long word per turn fits beside the Manifest and the
+     folio at 375; the chevrons are held to their words in journal.mjs, French wraps between its words. */
+  .vj-turn { font-size: 16px; padding: 8px 2px; }
+  .vj-foot, .vj-foot-start { gap: 8px; }
   .vj-one-back { align-self: flex-start; margin: -8px 0 0 -4px; }
   /* Phone: the chart at full width, the Manifest button as its anchor alone (its aria-label keeps the word). */
   .vj-page.vj-chart-page { padding: 16px; }

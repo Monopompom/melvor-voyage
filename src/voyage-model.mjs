@@ -4,7 +4,7 @@
 export const SKILL_ID = 'voyage:Voyage';
 /** Marks the start of Voyage's own data inside the skill's save region ("VOYG"). */
 export const SAVE_MAGIC = 0x564f5947;
-export const SAVE_VERSION = 36;
+export const SAVE_VERSION = 37;
 
 /**
  * Base XP per hex entered (decided 15 Oct 2026: XP per hex travelled, water worth more). Placeholders for the balance
@@ -78,6 +78,20 @@ export function visitedCount(visited) {
   for (const b of toBytes(visited)) for (let x = b; x !== 0; x &= x - 1) n += 1;
   return n;
 }
+/**
+ * The Abyss's visited hexes (save v37): its numbers are the world map's too, so it keeps a bitmap of its own,
+ * `visitedBy.abyss`, beside `visited` (the world map's). The same grid fits it (q 0..24, rows 0..23).
+ */
+export const VISITED_MAPS = ['abyss'];
+/** The bitmap of hexes visited on map `m` (undefined: the world map). */
+export const visitedOn = (rec, m) => (m === undefined ? rec?.visited ?? '' : rec?.visitedBy?.[m] ?? '');
+/** `rec` with map `m`'s bitmap set to `b64` (a new object; an empty bitmap leaves no key). */
+export function withVisited(rec, m, b64) {
+  if (m === undefined) return { ...rec, visited: b64 };
+  const by = { ...(rec.visitedBy ?? {}) };
+  if (b64 === '') delete by[m]; else by[m] = b64;
+  return { ...rec, visitedBy: by };
+}
 /** The journal's hexes ("q,r" in found, missed and places), for the v11 migration: where you have certainly been. */
 export function journalHexes(journal) {
   const out = [];
@@ -111,6 +125,8 @@ export const COMPASS_LEVELS = { steps: 10, name: 25 };
  * the order they were written.
  * `navigator` (build .119) turns true once Navigator's Charts are bought: Plan a voyage may Set off.
  * `visited` (save v11, the balance pass) is the hexes ever entered, as base64 bits (visitedBit): each pays DISCOVERY_XP once.
+ * `visitedBy` (save v37) holds the same for the Abyss map, `{ abyss: base64 }`. From v37 a saved coordinate may carry
+ * `m: 'abyss'` (a vessel, the home, a recent place, a receipt) and a journal hex may read "a:q,r": both are the Abyss's.
  * `sign` (save v12) is the full id of the POI the Crossroads Sign stands on, '' while carried or not bought.
  * `cargo` (save v13) is the cargo runs: `boards` (each port's requests this season) and `runs` (taken);
  * cargo-model.mjs cleanCargo checks it in depth when the runtime reads it (modules here can't import each other).
@@ -142,7 +158,7 @@ export const COMPASS_LEVELS = { steps: 10, name: 25 };
  * and `maps` (save v35) the treasure maps held and the prizes left guarded; both are checked where they are read.
  */
 export function defaultSave() {
-  return { v: SAVE_VERSION, landHexes: 0, waterHexes: 0, backfilled: false, boat: null, ship: null, shipChecked: false, stores: { food: 0, fuel: 0 }, kitGiven: false, unlockNotice: [], journal: emptyJournal(), navigator: false, visited: '', sign: '', cargo: { boards: {}, runs: [] }, charted: '', tasks: { boards: {}, cur: null, wait: 0 }, start: '', voyage: null, ending: null, adrift: null, adriftEnd: null, waiting: null, wind: 0, jobs: {}, walks: {}, couriers: {}, outposts: {}, folkTraits: {}, events: {}, gameMs: 0, enc: {}, supply: {}, spoil: {}, neverLoad: [], home: null, recent: [], receipts: [], slayer: { near: false, taken: {} }, pilotage: {}, routeBy: 'cheap', cairns: [], market: { p: {} }, happen: {}, maps: {}, swap: null };
+  return { v: SAVE_VERSION, landHexes: 0, waterHexes: 0, backfilled: false, boat: null, ship: null, shipChecked: false, stores: { food: 0, fuel: 0 }, kitGiven: false, unlockNotice: [], journal: emptyJournal(), navigator: false, visited: '', visitedBy: {}, sign: '', cargo: { boards: {}, runs: [] }, charted: '', chartedBy: {}, tasks: { boards: {}, cur: null, wait: 0 }, start: '', voyage: null, ending: null, adrift: null, adriftEnd: null, waiting: null, wind: 0, jobs: {}, walks: {}, couriers: {}, outposts: {}, folkTraits: {}, events: {}, gameMs: 0, enc: {}, supply: {}, spoil: {}, neverLoad: [], home: null, recent: [], receipts: [], slayer: { near: false, taken: {} }, pilotage: {}, routeBy: 'cheap', cairns: [], market: { p: {} }, happen: {}, maps: {}, swap: null };
 }
 
 /** The guide pages, in the order the journal lists them. Each is written the first time its rule matters. */
@@ -257,6 +273,8 @@ export const MIGRATIONS = {
   34: (rec) => ({ ...rec, v: 35, market: { p: {} }, happen: {}, maps: {} }),
   // round 7: every vessel's fitting slots empty, no fitting being changed
   35: (rec) => ({ ...rec, v: 36, swap: null }),
+  // the Abyss map: nothing visited there yet; every coordinate saved before has no map and is the world map's
+  36: (rec) => ({ ...rec, v: 37, visitedBy: {} }),
 };
 
 const count = (n) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
@@ -285,7 +303,7 @@ function cleanVessel(v, hulls) {
   if (v === null || typeof v !== 'object') return null;
   if (!hulls.includes(v.hull) || !Number.isInteger(v.q) || !Number.isInteger(v.r)) return null;
   const cond = Number.isFinite(v.cond) ? Math.min(100, Math.max(0, Math.round(v.cond))) : 100;
-  const out = { hull: v.hull, q: v.q, r: v.r, cond, hold: cleanHold(v.hold), fit: cleanFitSlots(v.fit, v.hull) };
+  const out = { hull: v.hull, q: v.q, r: v.r, ...mapPart(v), cond, hold: cleanHold(v.hold), fit: cleanFitSlots(v.fit, v.hull) };
   // Careening (the flat mechanics): hauled out until `until`; the same rules as ship-model cleanCareen.
   const c = v.careen;
   if (c !== null && typeof c === 'object' && [c.at, c.until, c.from, c.to].every(Number.isFinite) && c.until >= c.at && c.from >= 0 && c.to <= 100 && c.to > c.from) {
@@ -312,10 +330,16 @@ function cleanBoat(v, ship) {
   const boat = cleanVessel(v, BOAT_IDS);
   if (boat === null) return null;
   const aboard = v.aboard === true && ship !== null;
-  return aboard ? { ...boat, q: ship.q, r: ship.r, aboard } : { ...boat, aboard };
+  if (!aboard) return { ...boat, aboard };
+  const { m, ...rest } = boat;
+  return { ...rest, q: ship.q, r: ship.r, ...mapPart(ship), aboard };
 }
 
-const HEX_RE = /^-?\d{1,4},-?\d{1,4}$/;
+// A hex of the journal: "q,r" on the world map, "a:q,r" on the Abyss (journal-model.mjs hexStr).
+const HEX_RE = /^(a:)?-?\d{1,4},-?\d{1,4}$/;
+/** `{ m: 'abyss' }` for a coordinate saved on the Abyss, else nothing: a saved coordinate with no `m` is the world map's. */
+const mapPart = (h) => (h?.m === 'abyss' ? { m: 'abyss' } : {});
+const sameMap = (a, b) => (a?.m === 'abyss') === (b?.m === 'abyss');
 const isId = (id) => typeof id === 'string' && id !== '' && id.length <= 128;
 /** Unique "q,r" strings, at most `max` (the first ones kept). */
 function cleanHexes(list, max) {
@@ -407,9 +431,11 @@ function clean(rec) {
     journal: cleanJournal(rec.journal),
     navigator: rec.navigator === true,
     visited: cleanVisited(rec.visited),
+    visitedBy: cleanVisitedBy(rec.visitedBy),
     sign: typeof rec.sign === 'string' && /^[\w]+:[\w]+$/.test(rec.sign) ? rec.sign : '',
     cargo: rec.cargo !== null && typeof rec.cargo === 'object' && !Array.isArray(rec.cargo) ? rec.cargo : { boards: {}, runs: [] },
     charted: cleanVisited(rec.charted),
+    chartedBy: cleanVisitedBy(rec.chartedBy),
     tasks: rec.tasks !== null && typeof rec.tasks === 'object' && !Array.isArray(rec.tasks) ? rec.tasks : { boards: {}, cur: null, wait: 0 },
     start: START_CHOICES.includes(rec.start) ? rec.start : 'game',
     voyage: plainObject(rec.voyage),
@@ -478,12 +504,12 @@ const ID = /^[\w]+:[\w]+$/;
 const PICK = /^(none|go|m:[\w]+:[\w]+)$/;
 const hexOk = (h) => h !== null && typeof h === 'object' && Number.isInteger(h.q) && Number.isInteger(h.r) && Math.abs(h.q) < 10000 && Math.abs(h.r) < 10000;
 
-/** The home as saved: { q, r } of the place set as home, or null. */
+/** The home as saved: { q, r } of the place set as home ({ q, r, m } on the Abyss), or null. */
 /** The planner's saved route choice: 'fast' or 'hexes', anything else the cheapest (the game's own way). */
 export const cleanRouteBy = (raw) => (raw === 'fast' || raw === 'hexes' ? raw : 'cheap');
 
 export function cleanHome(raw) {
-  return hexOk(raw) ? { q: raw.q, r: raw.r } : null;
+  return hexOk(raw) ? { q: raw.q, r: raw.r, ...mapPart(raw) } : null;
 }
 
 /**
@@ -495,7 +521,7 @@ export function recentEntry(target) {
   if (target === null || typeof target !== 'object' || target.home === true) return undefined;
   const e = cleanRecentEntry({
     name: target.name,
-    hexes: Array.isArray(target.hexes) ? target.hexes.map((h) => ({ q: h?.q, r: h?.r })) : [],
+    hexes: Array.isArray(target.hexes) ? target.hexes.map((h) => ({ q: h?.q, r: h?.r, ...mapPart(h) })) : [],
     arrival: target.arrival?.kind === 'action' ? { kind: 'action', skillId: target.arrival.skillId, actionId: target.arrival.action?.id }
       : target.arrival?.kind === 'area' ? { kind: 'area', areaId: target.arrival.area?.id } : undefined,
     pick: target.pick,
@@ -507,7 +533,9 @@ export function recentEntry(target) {
 export function cleanRecentEntry(raw) {
   if (raw === null || typeof raw !== 'object' || typeof raw.name !== 'string') return undefined;
   const name = raw.name.trim().slice(0, 120);
-  const hexes = (Array.isArray(raw.hexes) ? raw.hexes : []).filter(hexOk).map((h) => ({ q: h.q, r: h.r }))
+  // One map a destination: hexes on another map than its first are dropped (a place is never on both).
+  const list = (Array.isArray(raw.hexes) ? raw.hexes : []).filter(hexOk);
+  const hexes = list.filter((h) => sameMap(h, list[0])).map((h) => ({ q: h.q, r: h.r, ...mapPart(h) }))
     .filter((h, i, all) => all.findIndex((x) => x.q === h.q && x.r === h.r) === i).slice(0, RECENT_HEXES);
   if (name === '' || hexes.length === 0) return undefined;
   const a = raw.arrival;
@@ -522,7 +550,7 @@ export function cleanRecentEntry(raw) {
 /** Two destinations are one with the same action or area; without either, with the same name or hexes (a saved name changes with the language). */
 export const sameRecent = (a, b) => {
   const id = (e) => e.arrival?.actionId ?? e.arrival?.areaId;
-  const hexes = (e) => e.hexes.map((h) => `${h.q},${h.r}`).join(';');
+  const hexes = (e) => e.hexes.map((h) => `${h.m === 'abyss' ? 'a:' : ''}${h.q},${h.r}`).join(';');
   if (id(a) !== undefined || id(b) !== undefined) return id(a) === id(b);
   return a.name === b.name || hexes(a) === hexes(b);
 };
@@ -569,9 +597,9 @@ export function cleanReceipt(raw) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   if (typeof raw.name !== 'string' || !RECEIPT_HOW.includes(raw.how) || !Number.isInteger(raw.hexes) || raw.hexes < 1) return undefined;
   if (!Number.isInteger(raw.q) || !Number.isInteger(raw.r)) return undefined;
-  const out = { name: raw.name.slice(0, 200), how: raw.how, hexes: raw.hexes, ms: figure(raw.ms), at: figure(raw.at), q: raw.q, r: raw.r, shut: raw.shut === true };
+  const out = { name: raw.name.slice(0, 200), how: raw.how, hexes: raw.hexes, ms: figure(raw.ms), at: figure(raw.at), q: raw.q, r: raw.r, ...mapPart(raw), shut: raw.shut === true };
   const n = raw.nameAt;
-  if (n != null && typeof n === 'object' && Number.isInteger(n.q) && Number.isInteger(n.r)) out.nameAt = { q: n.q, r: n.r };
+  if (n != null && typeof n === 'object' && Number.isInteger(n.q) && Number.isInteger(n.r)) out.nameAt = { q: n.q, r: n.r, ...mapPart(n) };
   for (const k of RECEIPT_FIELDS) out[k] = figure(raw[k]);
   return out;
 }
@@ -598,7 +626,7 @@ export function addReceipt(list, receipt) {
 export function payReceipt(list, at, gp, xp = 0) {
   const prev = cleanReceipts(list);
   const r = prev[0];
-  if (r === undefined || r.shut || at == null || at.q !== r.q || at.r !== r.r || !(figure(gp) > 0 || figure(xp) > 0)) return prev;
+  if (r === undefined || r.shut || at == null || at.q !== r.q || at.r !== r.r || !sameMap(at, r) || !(figure(gp) > 0 || figure(xp) > 0)) return prev;
   return [{ ...r, pay: figure(r.pay + figure(gp)), xp: figure(r.xp + figure(xp)) }, ...prev.slice(1)];
 }
 /** You moved on (set off again, or travelled without a voyage): the newest receipt takes no more pay. */
@@ -643,6 +671,13 @@ const plainObject = (o) => (o !== null && typeof o === 'object' && !Array.isArra
 function cleanVisited(v) {
   if (typeof v !== 'string' || v.length > Math.ceil(VISITED_BYTES / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(v)) return '';
   return fromBytes(toBytes(v));
+}
+/** The other maps' visited bitmaps: only VISITED_MAPS, each cleaned, an empty one left out. */
+function cleanVisitedBy(by) {
+  const out = {};
+  if (by === null || typeof by !== 'object' || Array.isArray(by)) return out;
+  for (const m of VISITED_MAPS) { const v = cleanVisited(by[m]); if (v !== '') out[m] = v; }
+  return out;
 }
 
 /**

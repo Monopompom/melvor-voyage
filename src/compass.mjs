@@ -49,12 +49,20 @@ export function install(ctx, { state, rules, terrainMod, model, helpLayout, log 
 
   const word = (distance) => (distance <= 2 ? 'hot' : distance <= 5 ? 'warm' : distance <= 10 ? 'cold' : 'freezing');
 
-  /** Reading toward the nearest of `candidates` passing `ok`, same landmass first. */
+  /** One map's table (undefined: the world map's), whichever is shown. */
+  const terrainOf = (m) => (state.terrain?.for === undefined ? state.terrain : state.terrain.for(m));
+  /**
+   * Reading toward the nearest of `candidates` passing `ok`, same landmass first. Only candidates on your own map count:
+   * the compass points across a map, never across the portal.
+   */
   const readingTo = (candidates, pos, ok = () => true) => {
     if (pos === undefined || state.terrain === undefined || candidates.length === 0) return undefined;
-    const mass = state.terrain.landmass(pos.q, pos.r);
-    const same = mass === undefined ? undefined : terrainMod.nearestIn(candidates, pos, (rec) => ok(rec) && state.terrain.landmass(rec.q, rec.r) === mass);
-    const found = same ?? terrainMod.nearestIn(candidates, pos, ok);
+    const m = state.mOf(pos);
+    const t = terrainOf(m);
+    const mine = (rec) => state.mOf(rec) === m && ok(rec);
+    const mass = t.landmass(pos.q, pos.r);
+    const same = mass === undefined ? undefined : terrainMod.nearestIn(candidates, pos, (rec) => mine(rec) && t.landmass(rec.q, rec.r) === mass);
+    const found = same ?? terrainMod.nearestIn(candidates, pos, mine);
     if (found === undefined) return undefined;
     return { word: word(found.distance), dir: terrainMod.directionLabel(pos, found.hex), distance: found.distance, target: found.hex, across: same === undefined && mass !== undefined };
   };
@@ -65,7 +73,9 @@ export function install(ctx, { state, rules, terrainMod, model, helpLayout, log 
   const placeName = (rec) => {
     if (rec === undefined) return undefined;
     try {
-      const poi = game.cartography?.activeMap?.getHex(new HexCoords(rec.q, rec.r))?.pointOfInterest;
+      // Read on the record's own map (the Abyss's records carry `m`).
+      const map = state.mOf(rec) === 'abyss' ? state.abyss?.map : game.cartography?.worldMaps.getObjectByID('melvorAoD:Melvor');
+      const poi = map?.getHex(new HexCoords(rec.q, rec.r))?.pointOfInterest;
       if (poi !== undefined) return poi.name;
     } catch {}
     if (rec.area) return terrainMod.areaLabel(rec.area);
@@ -103,10 +113,12 @@ export function install(ctx, { state, rules, terrainMod, model, helpLayout, log 
     if (targets !== undefined) return readingTo(targets, pos);
     const key = `${state.settings.strictness()}`;
     if (key !== memoKey) { memo.clear(); memoKey = key; }
-    const k = `${skillId}@${terrainMod.hexKey(pos.q, pos.r)}`;
+    const k = `${skillId}@${terrainMod.hexKey(pos.q, pos.r, state.mOf(pos))}`;
     if (memo.has(k)) return memo.get(k);
     const opts = state.ruleOpts({ all: true });
-    const r = readingTo(terrainMod.candidatesFor(state.terrain, rules, skillId), pos, (rec) => rules.allowedAt(skillId, rec, opts));
+    // The position's own map: its table, and its rules (Harvesting follows the Abyss's veins there).
+    const m = state.mOf(pos);
+    const r = readingTo(terrainMod.candidatesFor(terrainOf(m), rules, skillId, m), pos, (rec) => rules.allowedAt(skillId, rec, opts));
     memo.set(k, r);
     return r;
   };

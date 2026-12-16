@@ -41,7 +41,9 @@ export function install(ctx, { state, FT, S, log }) {
     const set = new Set([...(ids?.held ?? []), ...(ids?.waiting ?? [])]);
     return (id) => set.has(FT.fullId(id));
   };
-  const hexKey = (place) => (place === null || place === undefined ? '' : `${place.q},${place.r}`);
+  /** A hex as the model reads it, { q, r, m? }: a game hex or a saved coordinate, with its map ('abyss' or none). */
+  const coord = (h) => (h === null || h === undefined ? h : state.mOf?.(h) === 'abyss' ? { q: h.q, r: h.r, m: 'abyss' } : { q: h.q, r: h.r });
+  const hexKey = (place) => FT.homeKey(coord(place));
 
   /** Asks Worker Folks for every trait whose count is reached, and spends the count of each one it takes. */
   const settle = (folkId, has = hasOf(folkId)) => {
@@ -69,15 +71,19 @@ export function install(ctx, { state, FT, S, log }) {
       else folkTraits.report(folkId, op.source, op.amount);
     }
   };
-  /** A hex is within a hex of a market (a trading place: city, capital, port, market). */
+  /**
+   * A hex is within a hex of a market (a trading place: city, capital, port, market). The market is asked by the hex's
+   * own map (the third number), so a Folk at home is read on the world map while the Abyss is shown.
+   */
+  const NEAR = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
   const nearMarket = (hex) => {
     const m = state.market;
     if (m?.marketAt === undefined || hex == null) return false;
-    if (m.marketAt(hex.q, hex.r) !== undefined) return true;
-    try { return (state.terrain?.neighbours?.(hex.q, hex.r) ?? []).some((n) => m.marketAt(n.q, n.r) !== undefined); } catch { return false; }
+    const map = state.mOf?.(hex);
+    try { return m.marketAt(hex.q, hex.r, map) !== undefined || NEAR.some(([dq, dr]) => m.marketAt(hex.q + dq, hex.r + dr, map) !== undefined); } catch { return false; }
   };
-  /** The hex a Folk stands on: yours for a Folk with you, its own otherwise. */
-  const hexOf = (f) => (f?.travel === 'with' ? state.position?.() : f?.place);
+  /** The hex a Folk stands on: yours for a Folk with you, its own otherwise; with its map. */
+  const hexOf = (f) => coord(f?.travel === 'with' ? state.position?.() : f?.place);
 
   // Work done, added up per Folk and reported once a game minute (build .728): a report on each of the ~400,000 work
   // actions of a full day away cost about 2 s of the catch-up. Reported early for a Folk whose "on one hex" count is
@@ -87,7 +93,7 @@ export function install(ctx, { state, FT, S, log }) {
   const marketKept = new Map();
   const nearKept = (hex) => {
     if (hex == null || !Number.isInteger(hex.q)) return false;
-    const key = (hex.q + 4096) * 8192 + (hex.r + 4096);
+    const key = (hex.q + 4096) * 8192 + (hex.r + 4096) + (state.mOf?.(hex) === 'abyss' ? 1e8 : 0);
     let near = marketKept.get(key);
     if (near === undefined) { near = nearMarket(hex); marketKept.set(key, near); }
     return near;
@@ -182,7 +188,7 @@ export function install(ctx, { state, FT, S, log }) {
     haggle() {
       const a = api();
       if (a === undefined || state.market?.here?.() === undefined) return undefined;
-      return FT.haggle(a.folks(), state.position?.(), hexOf);
+      return FT.haggle(a.folks(), coord(state.position?.()), hexOf);
     },
   };
   let still = 0;
@@ -192,11 +198,7 @@ export function install(ctx, { state, FT, S, log }) {
       if (folk?.travel === 'walking') return false;
       const h = hexOf(folk);
       if (h === undefined || h === null || !Number.isInteger(h.q)) return false;
-      const m = state.market;
-      if (m?.marketAt === undefined) return false;
-      if (m.marketAt(h.q, h.r) !== undefined) return true;
-      for (const [dq, dr] of [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]) if (m.marketAt(h.q + dq, h.r + dr) !== undefined) return true;
-      return false;
+      return nearMarket(h);
     } catch { return false; }
   };
 
@@ -209,7 +211,7 @@ export function install(ctx, { state, FT, S, log }) {
       gpBefore = undefined;
       const a = api();
       if (gained < FT.SALE_MIN_GP || a === undefined || state.market?.here?.() === undefined) return;
-      const learner = FT.saleLearner(a.folks(), state.position?.(), hexOf);
+      const learner = FT.saleLearner(a.folks(), coord(state.position?.()), hexOf);
       if (learner !== undefined) folkTraits.report(learner.id, 'saleNear', 1);
     } catch (e) { log('sale count failed', e); }
   });
@@ -231,7 +233,7 @@ export function install(ctx, { state, FT, S, log }) {
           effectAfter: () => after(t(`${key}_DESC`, FT.traitVars(def.id))),
           lasts: () => t(def.fade === undefined ? 'MOD_VOY_TRAIT_FOR_GOOD' : `${key}_FADES`, FT.traitVars(def.id)),
           // Haggler's wage and Homebody's XP on its own hex are Worker Folks' to apply.
-          effects: def.folks === undefined ? undefined : (folk) => FT.folksEffects(def.id, recordOf(folk.id), folk.place, { nearMarket: marketNear(folk) }),
+          effects: def.folks === undefined ? undefined : (folk) => FT.folksEffects(def.id, recordOf(folk.id), coord(folk.place), { nearMarket: marketNear(folk) }),
         });
       }
       // A trait gone (faded by Worker Folks' side, or forgotten) starts its count again; a Folk gone takes its counts.

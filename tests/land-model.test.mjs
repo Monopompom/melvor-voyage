@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stepMs, LAND_MS } from '../src/clock-model.mjs';
-import { MOUNTS, mountTier, mountAt, nextMount, gpFactor, hexGp, pathGp, SIGN, SIGN_POIS, signAction, signAdds } from '../src/land-model.mjs';
+import { MOUNTS, mountTier, mountAt, nextMount, gpFactor, hexGp, pathGp, pricePath, AP_ID, SIGN, SIGN_POIS, signAction, signAdds } from '../src/land-model.mjs';
 
 // The shop as data/package.json sells it: the Voyage purchases and a buy that checks their requirements the way the
 // game does (SkillLevel on Voyage, ShopPurchase of the one before), then records the purchase.
@@ -157,4 +157,107 @@ test('phase 5: after each mount bought, a land hex takes 1 / speed of the on-foo
 test('hexGp rounds each hex down, as the game does', () => {
   assert.equal(hexGp(33, 0.7, 1, true), Math.floor(33 * 0.7 * 0.9));
   assert.equal(hexGp(33, 0.7, 4, false), Math.floor(33 * 0.7));
+});
+
+// ---- the price of a path on the Abyss: Abyssal Pieces first, GP for the rest ----------------------------------------
+// Three Abyss hexes as the shipped data has them: a sea hex of the sea ring (300 pieces, 400K GP), two land hexes of
+// the blight ring (1,500 pieces, 2M GP).
+const ABYSS = [{ ap: 300, gp: 400000, land: false }, { ap: 1500, gp: 2000000, land: true }, { ap: 1500, gp: 2000000, land: true }];
+
+test('the Abyss data: every hex costs Abyssal Pieces on the game map and keeps a GP price', () => {
+  const map = JSON.parse(readFileSync(new URL('../data/abyss_map.json', import.meta.url), 'utf8'));
+  const terrain = JSON.parse(readFileSync(new URL('../data/abyss_terrain.json', import.meta.url), 'utf8'));
+  const world = map.data.skillData[0].data.worldMaps[0];
+  assert.equal(world.hexes.length, 588);
+  assert.equal(world.pointsOfInterest.length, 41);
+  assert.ok(world.hexes.every((h) => h.travelCost.currencies.length === 1 && h.travelCost.currencies[0].id === AP_ID && h.travelCost.currencies[0].quantity > 0));
+  assert.equal(terrain.hexes.length, 588);
+  assert.ok(terrain.hexes.every((r) => r.m === 'abyss' && Number.isInteger(r.gp) && r.gp > 0));
+  // The sea is the long road: a water hex costs less than land of its ring, in both coins.
+  const ring = terrain.meta.rings;
+  const byKey = new Map(world.hexes.map((h) => [`${h.coordinates.q},${h.coordinates.r}`, h]));
+  for (const r of terrain.hexes) {
+    const land = terrain.hexes.find((x) => x.t !== 'water' && ring[`${x.q},${x.r}`] === ring[`${r.q},${r.r}`]);
+    if (r.t !== 'water' || land === undefined) continue;
+    assert.ok(r.gp < land.gp, `${r.q},${r.r} GP`);
+    assert.ok(byKey.get(`${r.q},${r.r}`).travelCost.currencies[0].quantity < byKey.get(`${land.q},${land.r}`).travelCost.currencies[0].quantity, `${r.q},${r.r} pieces`);
+  }
+});
+
+test('pricePath: with pieces enough, an Abyss path costs pieces alone', () => {
+  const p = pricePath(ABYSS, { apHave: 10000 });
+  assert.deepEqual([p.gp, p.ap, p.topUp], [0, 3300, 0]);
+  assert.deepEqual(p.steps, [{ gp: 0, ap: 300 }, { gp: 0, ap: 1500 }, { gp: 0, ap: 1500 }]);
+});
+
+test('pricePath: no pieces at all (first time through the portal): every hex in GP, never stuck for want of pieces', () => {
+  const p = pricePath(ABYSS, { apHave: 0 });
+  assert.deepEqual([p.gp, p.ap, p.topUp], [4400000, 0, 3]);
+});
+
+test('pricePath: pieces spent hex by hex in the order travelled; the hexes they miss in GP, the rest go on', () => {
+  // 1,700 on hand: the sea hex (300), then the first land hex (1,500 > 1,400 left: GP), then the second still in GP.
+  assert.deepEqual(pricePath(ABYSS, { apHave: 1700 }), { gp: 4000000, ap: 300, topUp: 2, steps: [{ gp: 0, ap: 300 }, { gp: 2000000, ap: 0 }, { gp: 2000000, ap: 0 }] });
+  // 1,600: the sea hex in GP? No: 300 fits first, then 1,300 left misses both land hexes.
+  assert.equal(pricePath(ABYSS, { apHave: 1600 }).ap, 300);
+  // 1,500: the sea hex (300) leaves 1,200: both land hexes in GP.
+  assert.deepEqual(pricePath(ABYSS, { apHave: 1500 }).steps.map((s) => s.ap), [300, 0, 0]);
+  // A dear hex missed does not stop a cheaper one after it: land then sea with 400 on hand.
+  const p = pricePath([ABYSS[1], ABYSS[0]], { apHave: 400 });
+  assert.deepEqual(p.steps, [{ gp: 2000000, ap: 0 }, { gp: 0, ap: 300 }]);
+});
+
+test('pricePath: a step at a time charges what the whole path was priced at', () => {
+  for (const have of [0, 299, 300, 1700, 1800, 3299, 3300, 99999]) {
+    const whole = pricePath(ABYSS, { apHave: have });
+    let left = have;
+    let gp = 0;
+    let ap = 0;
+    for (const s of ABYSS) {
+      const one = pricePath([s], { apHave: left });
+      left -= one.ap;
+      gp += one.gp;
+      ap += one.ap;
+    }
+    assert.deepEqual([gp, ap], [whole.gp, whole.ap], `${have} on hand`);
+  }
+});
+
+test('pricePath: the travel cost multiplier on both coins, the mount cut on the GP part only (land)', () => {
+  const p = pricePath(ABYSS, { apHave: 0, mult: 0.7, tier: 4 });
+  // sea 400K x0.7, land 2M x0.7 x0.6 each
+  assert.equal(p.gp, Math.floor(400000 * 0.7) + 2 * Math.floor(2000000 * 0.7 * 0.6));
+  const q = pricePath(ABYSS, { apHave: 99999, mult: 0.7, tier: 4 });
+  assert.equal(q.ap, Math.floor(300 * 0.7) + 2 * Math.floor(1500 * 0.7));
+});
+
+test('pricePath: world hexes are GP as before (the cut on land), hops free', () => {
+  const steps = PATH.map((h) => ({ gp: h.gp, land: h.land }));
+  for (let t = 0; t <= 4; t++) assert.equal(pricePath(steps, { mult: MULT, tier: t, apHave: 1e9 }).gp, pathGp(PATH, MULT, t));
+  assert.equal(pricePath(steps, { apHave: 1e9 }).ap, 0);
+  assert.deepEqual(pricePath([{ free: true }, ...steps], { mult: MULT }).steps[0], { gp: 0, ap: 0 });
+});
+
+test('pricePath: an Abyss hex with no GP price asks its pieces even when short (the purse refuses it)', () => {
+  assert.deepEqual(pricePath([{ ap: 300, land: false }], { apHave: 100 }), { gp: 0, ap: 300, topUp: 0, steps: [{ gp: 0, ap: 300 }] });
+});
+
+test('pricePath: a markup (a tow) on each hex, rounded up, decided before the pieces are counted', () => {
+  const p = pricePath(ABYSS, { apHave: 500, markup: 1.5 });
+  assert.deepEqual(p.steps, [{ gp: 0, ap: 450 }, { gp: 3000000, ap: 0 }, { gp: 3000000, ap: 0 }]);
+  assert.equal(pricePath([{ gp: 33, land: true }], { markup: 1.5 }).gp, Math.ceil(33 * 1.5));
+});
+
+test('the portage\'s fee: paid in pieces with the hex while they last, in GP with it when they don\'t, no mount cut', async () => {
+  const { withPortageFee } = await import('../src/land-model.mjs');
+  const fee = { ap: 1500, gp: 2000000 };
+  const hex = { ap: 1500, gp: 2000000, land: true };
+  const hauled = withPortageFee(hex, fee);
+  assert.deepEqual(hauled, { ap: 3000, gp: 4000000, land: false });
+  assert.deepEqual(hex, { ap: 1500, gp: 2000000, land: true }, 'the step given is not changed');
+  assert.deepEqual(pricePath([hauled], { apHave: 3000 }), { gp: 0, ap: 3000, topUp: 0, steps: [{ gp: 0, ap: 3000 }] });
+  // Short of pieces: the hex and its fee in GP, the mount's cut left out (a hauled hex is no walk).
+  assert.deepEqual(pricePath([hauled], { apHave: 2999, tier: 4 }), { gp: 4000000, ap: 0, topUp: 1, steps: [{ gp: 4000000, ap: 0 }] });
+  assert.deepEqual(withPortageFee({ ap: 1500, land: true }, fee), { ap: 3000, gp: undefined, land: false }, 'no GP price: still none');
+  assert.deepEqual(withPortageFee(hex, undefined), { ...hex, land: false });
 });

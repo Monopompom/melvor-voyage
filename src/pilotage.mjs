@@ -18,22 +18,43 @@ export function install(ctx, { state, P, CM, hexes, terrainMod, log }) {
     }
     return map;
   };
-  /** The area of a hex ({ q, r }), or undefined (cloud, off the table). */
-  const areaAt = (hex) => (hex == null ? undefined : areaMap().get(`${hex.q},${hex.r}`));
+  // The Abyss's areas are its five rings (pilotage-model RINGS), read from its table's rings when Into the Abyss is on.
+  let abyssMap;
+  const abyssAreaMap = () => {
+    if (state.abyss === undefined) return new Map();
+    if (abyssMap === undefined) {
+      try {
+        // The world table has no rings: for('abyss') falls back to it only when the Abyss has no table.
+        abyssMap = P.abyssAreas(state.terrain?.for?.('abyss')?.meta?.rings ?? state.abyss?.terrain?.meta?.rings);
+      } catch (e) { log('pilotage Abyss areas failed', e); abyssMap = new Map(); }
+    }
+    return abyssMap;
+  };
+  /** The areas of one map: undefined is the world map, 'abyss' the Abyss. */
+  const mapAreas = (m) => (m === 'abyss' ? abyssAreaMap() : areaMap());
+  /**
+   * The area of a hex ({ q, r }, a game hex or a record or coordinate with `m`), or undefined (cloud, off the table). The
+   * two maps share hex numbers: an Abyss hex is asked in the Abyss's rings, never in the world's seas and lands.
+   */
+  const areaAt = (hex) => (hex == null ? undefined : mapAreas(state.mOf?.(hex)).get(`${hex.q},${hex.r}`));
   const seedOf = new Map(hexes.filter((h) => typeof h.poi === 'string').map((h) => [h.poi, h]));
   /** The place's name as the game shows it once found, else from its id. */
   const placeName = (poi) => {
     const rec = seedOf.get(poi);
     if (rec !== undefined && Array.isArray(rec.f) && rec.f.includes('capital')) return t('MOD_VOY_PILOT_CAPITAL');
     try {
-      const hex = rec === undefined ? undefined : game.cartography?.activeMap?.getHex(new HexCoords(rec.q, rec.r));
+      const world = game.cartography?.worldMaps?.getObjectByID(state.terrain?.for?.(undefined)?.meta?.mapId ?? state.terrain?.meta?.mapId) ?? game.cartography?.activeMap;
+      const hex = rec === undefined ? undefined : world?.getHex(new HexCoords(rec.q, rec.r));
       const p = hex?.pointOfInterest;
       if (p !== undefined && p.isDiscovered) return p.name;
     } catch {}
     return terrainMod.areaLabel(poi);
   };
-  /** "Vibrant Port waters", "Old Village lands". */
+  const RING_NAME = { sea: 'MOD_VOY_PILOT_ABYSS_SEA', blight: 'MOD_VOY_PILOT_ABYSS_BLIGHT', fear: 'MOD_VOY_PILOT_ABYSS_FEAR', nightmares: 'MOD_VOY_PILOT_ABYSS_NIGHTMARES', void: 'MOD_VOY_PILOT_ABYSS_VOID' };
+  /** "Vibrant Port waters", "Old Village lands"; an Abyss ring by its own name ("Blighted lands"). */
   const nameOf = (area) => {
+    const ring = P.ringOf(area);
+    if (ring !== undefined) return t(RING_NAME[ring]);
     const m = /^(sea|land)_(\w+)$/.exec(area ?? '');
     if (m === null) return '';
     return t(m[1] === 'sea' ? 'MOD_VOY_PILOT_SEA' : 'MOD_VOY_PILOT_LAND', { place: placeName(m[2]) });
@@ -53,10 +74,12 @@ export function install(ctx, { state, P, CM, hexes, terrainMod, log }) {
   const hexesIn = (area) => rec()?.[area] ?? 0;
   const levelIn = (area) => (area === undefined ? 1 : P.levelOf(hexesIn(area)));
   const levelAt = (hex) => levelIn(areaAt(hex));
-  /** Every hex within `n` steps of `hex`, itself included. */
+  /** Every hex within `n` steps of `hex`, itself included, on the hex's own map. */
   const near = (hex, n) => {
     const out = [];
-    for (let dq = -n; dq <= n; dq++) for (let dr = Math.max(-n, -dq - n); dr <= Math.min(n, -dq + n); dr++) out.push({ q: hex.q + dq, r: hex.r + dr });
+    const m = state.mOf?.(hex);
+    const on = m === undefined ? {} : { m };
+    for (let dq = -n; dq <= n; dq++) for (let dr = Math.max(-n, -dq - n); dr <= Math.min(n, -dq + n); dr++) out.push({ q: hex.q + dq, r: hex.r + dr, ...on });
     return out;
   };
 
@@ -92,7 +115,8 @@ export function install(ctx, { state, P, CM, hexes, terrainMod, log }) {
   // ---- counting a move -----------------------------------------------------------------------------------------------
   /**
    * A paid move landed: `steps` as the skill's XP reads them, `entered` the hexes stepped onto (start left out, cloud
-   * left out). A fast-travel move teaches nothing; every other hex counts in its area, by sea or on foot.
+   * left out). A fast-travel move teaches nothing; every other hex counts in its area, by sea or on foot, on the map it
+   * is on (an Abyss hex in its ring).
    */
   let stamp = 0;
   const moved = (steps, entered) => {
@@ -114,8 +138,8 @@ export function install(ctx, { state, P, CM, hexes, terrainMod, log }) {
 
   const api = {
     areaAt, nameOf, levelAt, levelIn, hexesIn, moved,
-    /** Every hex's area: Map "q,r" -> area id (a treasure map's clue names it). */
-    regions: () => areaMap(),
+    /** Every hex's area on map `m` (the world map by default): Map "q,r" -> area id (a treasure map's clue names it). */
+    regions: (m) => mapAreas(m),
     hexesFor: P.hexesFor,
     /** Hexes given on an area (a lifted blockade's gift, round 6), its level notices as for sailing: { before, after } or undefined. */
     gift: (area, n) => {
@@ -136,14 +160,22 @@ export function install(ctx, { state, P, CM, hexes, terrainMod, log }) {
     /** A storm's eye on `hex` shows its track: an area at 20 or more within STORM_SHORE hexes (a sea's own, a land's shore). */
     seesStormAt: (hex) => hex != null && near(hex, P.STORM_SHORE).some((h) => P.seesForecast(levelAt(h))),
     seesBandTier: (hex) => P.seesBandTier(levelAt(hex)),
-    /** Every area with its level, seas first then lands, each by name: [{ area, name, level, hexes, into, need, next }]. */
+    /**
+     * Every area with its level, seas first then lands, each by name, the Abyss's rings last in ring order (with Into
+     * the Abyss on): [{ area, name, level, hexes, into, need, next, gold, sea, abyss }]. An Abyss ring holds sea and
+     * land alike: it counts as a land, the gate's sea ring as a sea.
+     */
     all: () => {
-      const keys = [...new Set(areaMap().values())];
-      return keys.map((area) => {
+      const row = (area, abyss) => {
         const n = hexesIn(area);
         const p = P.progress(n);
-        return { area, name: nameOf(area), level: p.level, hexes: n, into: p.into, need: p.need, next: P.nextUnlock(p.level), gold: P.isGold(p.level), sea: area.startsWith('sea_') };
-      }).sort((a, b) => (a.sea === b.sea ? a.name.localeCompare(b.name) : a.sea ? -1 : 1));
+        return { area, name: nameOf(area), level: p.level, hexes: n, into: p.into, need: p.need, next: P.nextUnlock(p.level), gold: P.isGold(p.level), sea: abyss ? area === 'abyss_sea' : area.startsWith('sea_'), abyss };
+      };
+      const home = [...new Set(areaMap().values())].map((area) => row(area, false))
+        .sort((a, b) => (a.sea === b.sea ? a.name.localeCompare(b.name) : a.sea ? -1 : 1));
+      if (state.abyss === undefined) return home;
+      const have = new Set(abyssAreaMap().values());
+      return [...home, ...P.abyssAreaList().filter((a) => have.has(a)).map((area) => row(area, true))];
     },
   };
   state.pilotage = api;

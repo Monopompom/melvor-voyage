@@ -98,3 +98,21 @@ test('the unlock table lists each unlock with its total hexes and speed', () => 
   assert.deepEqual(rows.map((r) => r.pct), [0, 0, 2, 4, 6, 8, 10]);
   assert.deepEqual(rows.filter((r) => r.gold).map((r) => r.level), [99]);
 });
+
+test('the Abyss: its five rings are its areas, saved beside the world ones', async () => {
+  const abyss = JSON.parse(await readFile(new URL('../data/abyss_terrain.json', import.meta.url), 'utf8'));
+  const map = P.abyssAreas(abyss.meta.rings);
+  assert.equal(map.size, abyss.hexes.length);
+  assert.deepEqual([...new Set(map.values())].sort(), P.abyssAreaList().sort());
+  assert.equal(map.get('3,0'), 'abyss_sea'); // the Swirling Gate stands in the sea ring
+  assert.equal(P.ringOf('abyss_void'), 'void');
+  assert.equal(P.ringOf('sea_VibrantPort'), undefined);
+  assert.equal(P.ringOf('abyss_nowhere'), undefined);
+  assert.equal(P.ringArea('nowhere'), undefined);
+  assert.equal(P.abyssAreas(undefined).size, 0);
+  assert.equal(P.abyssAreas({ '1,1': 'nowhere' }).size, 0);
+  // The save keeps them; a record of an older build loads as it was.
+  const rec = P.cleanPilotage({ abyss_blight: 12, sea_VibrantPort: 3, abyss_: 4, junk: 1 });
+  assert.deepEqual(rec, { abyss_blight: 12, sea_VibrantPort: 3 });
+  assert.deepEqual(P.addHexes(rec, 'abyss_fear', 2), { before: 1, after: 3 });
+});

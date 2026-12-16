@@ -10,6 +10,8 @@
 const SEA = ['water', 'shoal'];
 /** The shop purchase that unlocks sending (data/package.json). */
 export const PURCHASE_ID = 'voyage:Walking_Orders';
+/** The Abyss's own (data/abyss_shop.json): sending a Folk that stands on the Abyss needs it too. */
+export const ABYSS_PURCHASE_ID = 'voyage:Abyssal_Walking_Orders';
 /** The places a dialog offers for one resource at most: the nearest found hexes. */
 const PLACES_MAX = 12;
 // Modal buttons as the rest of Voyage's: confirm green, cancel blue outline.
@@ -20,20 +22,48 @@ const SWAL_STOP = { ...SWAL_CLASS, confirmButton: 'btn btn-danger m-1' };
 export function install(ctx, { state, W, S, C, helpLayout, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const hexDistance = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
-  const same = (a, b) => a != null && b != null && a.q === b.q && a.r === b.r;
+  // A walk keeps to one map (the world map or the Abyss): its road is read on that map's table, whichever is shown, and
+  // a Folk of one map is never a hex away from a place on the other, whatever the numbers say. A Folk's place carries
+  // its map only with a Worker Folks that keeps it (state.folksMapOk); with an older one every place is a world hex and
+  // nobody walks on the Abyss.
+  const mapOf = (h) => state.mOf?.(h);
+  const hexDistance = (a, b) => (mapOf(a) !== mapOf(b) ? Infinity : (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2);
+  const same = (a, b) => a != null && b != null && a.q === b.q && a.r === b.r && mapOf(a) === mapOf(b);
+  /** Worker Folks keeps a place's map: Folks walk on the Abyss too. */
+  const mapsOk = () => state.folksMapOk?.() === true;
+  /** One map's terrain ('abyss', or undefined for the world map), wherever you are. */
+  const tableOf = (m) => state.terrain?.for?.(m) ?? state.terrain;
+  /** A hex of a walk's road as a place on its map: { q, r }, plus `m` on the Abyss. */
+  const onWalk = (h, w) => W.placeOn(h, W.walkMap(w));
+  /** Why nobody is sent from the Abyss (a Worker Folks that keeps no map there). */
+  const abyssText = () => t('MOD_VOY_WALK_ABYSS', { home: state.abyss?.names?.().home ?? 'Melvor' });
   const now = () => state.gameNow?.() ?? state.clockNow?.() ?? Date.now();
   const offline = () => { try { return game._isInOnlineLoop === false; } catch { return false; } };
 
-  /** The class of a hex a Folk may walk into: land you know (surveyed or charted). Undefined for sea or unknown. */
-  const ground = (q, r) => {
-    const rec = state.terrain?.get(q, r);
-    if (rec === undefined || typeof rec.t !== 'string' || SEA.includes(rec.t) || rec.cloud === true) return undefined;
-    return state.knowledge?.isKnown(rec) === false ? undefined : rec.t;
+  /**
+   * The class of a hex a Folk may walk into on map `m`: land you know (surveyed or charted). Undefined for sea or
+   * unknown. One function per map, kept: the road searches call it for every hex they look at.
+   */
+  const grounds = new Map();
+  const groundOn = (m) => {
+    const k = m === 'abyss' ? 'abyss' : 'world';
+    let fn = grounds.get(k);
+    if (fn === undefined) {
+      fn = (q, r) => {
+        const rec = tableOf(m === 'abyss' ? 'abyss' : undefined)?.get(q, r);
+        if (rec === undefined || typeof rec.t !== 'string' || SEA.includes(rec.t) || rec.cloud === true) return undefined;
+        return state.knowledge?.isKnown(rec) === false ? undefined : rec.t;
+      };
+      grounds.set(k, fn);
+    }
+    return fn;
   };
-  /** The quickest road on foot between two hexes { q, r }, or undefined (see walk-model findRoad). */
+  /** The world map's ground (couriers from before the Abyss read this one). */
+  const ground = groundOn(undefined);
+  /** The quickest road on foot between two hexes on one map, or undefined (see walk-model findRoad); none across maps. */
   const road = (from, to) => {
-    try { return W.findRoad(from, to, ground); } catch (e) { log('walk road failed', e); return undefined; }
+    if (from == null || to == null || mapOf(from) !== mapOf(to)) return undefined;
+    try { return W.findRoad(from, to, groundOn(mapOf(from))); } catch (e) { log('walk road failed', e); return undefined; }
   };
   /** Worker Folks can send a Folk on its way (API 4). */
   const canWalk = () => (state.folksApi?.()?.version ?? 0) >= 4;
@@ -44,9 +74,18 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
   const setWalks = (next) => { const r = record(); if (r !== undefined) r.walks = next; schedule(); };
 
   // ---- who may be sent -----------------------------------------------------------------------------------------------
-  const purchase = () => { try { return game.shop.purchases.getObjectByID(PURCHASE_ID); } catch { return undefined; } };
+  const purchaseOf = (id) => { try { return game.shop.purchases.getObjectByID(id); } catch { return undefined; } };
+  const purchase = () => purchaseOf(PURCHASE_ID);
+  const bought = (p) => { try { return p !== undefined && game.shop.getPurchaseCount(p) > 0; } catch { return false; } };
   /** Walking Orders bought. */
-  const owned = () => { const p = purchase(); try { return p !== undefined && game.shop.getPurchaseCount(p) > 0; } catch { return false; } };
+  const owned = () => bought(purchase());
+  /**
+   * The orders for map `m` bought: Walking Orders on the world map, Abyssal Walking Orders as well on the Abyss (the
+   * user, 16 Dec 2026). Only sending asks: a walk on its way goes on whatever is bought.
+   */
+  const ownedOn = (m) => owned() && (m !== 'abyss' || bought(purchaseOf(ABYSS_PURCHASE_ID)));
+  /** Why a Folk standing on the Abyss isn't sent: the purchase it needs, by name. */
+  const abyssOrdersText = () => t('MOD_VOY_WALK_ABYSS_ORDERS', { name: purchaseOf(ABYSS_PURCHASE_ID)?.name ?? 'Abyssal Walking Orders' });
   /** Sending is open: the rules on, Worker Folks API 4, the skill's save and the shop upgrade. */
   const usable = () => state.active?.() === true && api() !== undefined && record() !== undefined && owned();
   /** The hex a Folk sets off from: yours for a Folk with you, its own otherwise. */
@@ -57,9 +96,14 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
    */
   const sendRefusal = (f) => {
     if (!usable() || f === undefined || f.travel === 'walking') return '';
+    // On the Abyss with a Worker Folks that keeps no map there: a Folk with you would step off onto a hex it can't keep;
+    // one left at home is a map away.
+    if (state.onAbyss?.() === true && !mapsOk()) return f.travel === 'with' ? abyssText() : '';
     const pos = state.position();
     if (pos === undefined) return '';
     if (f.travel !== 'with' && (f.place === null || hexDistance(pos, f.place) > 1)) return '';
+    // On the Abyss it needs the Abyss's own orders; the reason names them, so Send on a Journal resource says what to buy.
+    if (!ownedOn(mapOf(folkHex(f)))) return abyssOrdersText();
     const busy = state.crew?.busy?.();
     if (busy !== undefined) return busy;
     // A Folk with you steps off where you stand: on land. Aboard on the water (a port's hex is water too) the reason
@@ -104,14 +148,16 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
   const places = (f, actionId) => {
     const find = works().find((x) => x.id === actionId);
     const from = folkHex(f);
-    if (find === undefined || from == null) return [];
+    if (find === undefined || from == null || (mapOf(from) === 'abyss' && !mapsOk())) return [];
     const have = state.stores?.stores?.() ?? { food: 0, fuel: 0 };
-    const near = find.found.map((h) => ({ ...h, distance: hexDistance(from, h) })).sort((a, b) => a.distance - b.distance).slice(0, PLACES_MAX);
-    for (const o of state.outposts?.list?.() ?? []) if (!near.some((h) => same(h, o))) near.push({ q: o.q, r: o.r, distance: hexDistance(from, o), outpost: o.name });
+    // Only the finds and tents on the Folk's own map: a road never crosses the portal.
+    const m = mapOf(from);
+    const near = find.found.filter((h) => mapOf(h) === m).map((h) => ({ ...W.placeOn(h, m), distance: hexDistance(from, h) })).sort((a, b) => a.distance - b.distance).slice(0, PLACES_MAX);
+    for (const o of state.outposts?.list?.() ?? []) if (mapOf(o) === m && !near.some((h) => same(h, o))) near.push({ ...W.placeOn(o, m), distance: hexDistance(from, o), outpost: o.name });
     return W.sortPlaces(near.map((h) => {
       const r0 = same(from, h) ? [] : road(from, h);
       const r = r0 === undefined || r0.length === 0 ? r0 : paced(r0, f);
-      const p = { q: h.q, r: h.r, distance: h.distance, road: r, skillId: find.skillId, actionId: find.id, action: find.action, outpost: h.outpost };
+      const p = { ...W.placeOn(h, m), distance: h.distance, road: r, skillId: find.skillId, actionId: find.id, action: find.action, outpost: h.outpost };
       if (r === undefined) return { ...p, why: t('MOD_VOY_WALK_ACROSS_WATER', { name: f.name }) };
       if (r.length === 0) return { ...p, ms: 0, pack: { food: 0, fuel: 0 }, why: t('MOD_VOY_WALK_THERE_ALREADY', { name: f.name }) };
       const pack = packFor(r, f);
@@ -124,15 +170,21 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
   };
 
   // ---- sending, stopping, arriving --------------------------------------------------------------------------------------
-  const notify = (text, kind = 'info') => {
-    // During the offline catch-up the notice waits for the Welcome Back box.
+  /**
+   * A notice; `m` the map of the walk it is about. During the offline catch-up it waits for the Welcome Back box; while
+   * you are on the other map it waits for your way back through the portal (the walk goes on meanwhile, unseen).
+   */
+  const notify = (text, kind = 'info', m) => {
     if (offline()) { tellAway(text, kind); return; }
+    if (awayFrom(m)) { tellElsewhere(m, text, kind); return; }
     try {
       if (kind === 'danger') game.notifications.createErrorNotification('voyage:walk', text);
       else if (kind === 'success') game.notifications.createSuccessNotification('voyage:walk', text, ctx.getResourceUrl('assets/walking_orders.webp'));
       else game.notifications.createInfoNotification('voyage:walk', text, ctx.getResourceUrl('assets/walking_orders.webp'));
     } catch {}
   };
+  /** Why what you just asked is refused: about here and now, so a toast on the map you are on, never news kept for later. */
+  const refuse = (text) => notify(text, 'danger', state.mapM?.());
   const changed = () => {
     try { const s = state.voyageSkill?.(); if (s !== undefined) s.renderQueue.page = true; } catch {}
     try { state.herePanel?.render?.(); } catch {}
@@ -147,21 +199,23 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     const a = api();
     const f = a?.folkById(id);
     const why = sendRefusal(f);
-    if (why !== undefined) { if (why !== '') notify(why, 'danger'); return false; }
-    const p = places(f, actionId).find((x) => same(x, hex));
-    if (p === undefined || p.why !== undefined) { if (p?.why) notify(p.why, 'danger'); return false; }
+    if (why !== undefined) { if (why !== '') refuse(why); return false; }
     const from = folkHex(f);
+    if (from == null || (mapOf(from) === 'abyss' && !mapsOk())) return false;
+    // The place picked is on the Folk's map (the dialog gives bare numbers).
+    const p = places(f, actionId).find((x) => same(x, W.placeOn(hex, mapOf(from))));
+    if (p === undefined || p.why !== undefined) { if (p?.why) refuse(p.why); return false; }
     if (provisions()) {
       const have = state.stores.stores();
       state.stores.set(have.food - p.pack.food, have.fuel - p.pack.fuel);
     }
-    a.setPlace(id, { q: from.q, r: from.r });
+    a.setPlace(id, W.placeOn(from, mapOf(from)));
     if (!a.setTravel(id, 'walking')) return false;
     // The Folk holding that skill now, if another: on arrival the skill moves from it, as Put ashore moves one.
     const holder = a.skills().find((s) => s.id === p.skillId)?.holder ?? null;
     // The lent card is kept on the walk as it set off: a deck changed later doesn't reach it.
     const card = state.encounters?.lendables?.().cards.some((c) => c.id === lent) ? lent : undefined;
-    const walk = W.cleanWalk({ from, road: p.road, start: now(), skillId: p.skillId, actionId: p.actionId, holder: holder === id ? null : holder, lent: card, seen: 0 });
+    const walk = W.cleanWalk({ from, road: p.road, start: now(), skillId: p.skillId, actionId: p.actionId, holder: holder === id ? null : holder, lent: card, seen: 0, m: mapOf(from) });
     setWalks({ ...walks(), [id]: walk });
     if (card !== undefined) state.encounters.rememberLent(card);
     counted.set(id, 0);
@@ -204,12 +258,12 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     const w = walks()[id];
     const f = a?.folkById(id);
     if (w === undefined || f === undefined || facing(id, w)) return false;
-    const at = W.walkAt(w, now()).at ?? w.from;
+    const at = W.walkAt(w, now()).at ?? onWalk(w.from, w);
     ending(id);
     a.setTravel(id, 'idle');
     a.setPlace(id, at);
     log(`${f.name} stopped at (${at.q},${at.r})`);
-    notify(t('MOD_VOY_WALK_STOPPED', { name: f.name, where: `${state.landWords?.(at)?.text ?? ''} ${hexText(at)}`.trim() }));
+    notify(t('MOD_VOY_WALK_STOPPED', { name: f.name, where: `${state.landWords?.(at)?.text ?? ''} ${hexText(at)}`.trim() }), 'info', W.walkMap(w));
     changed();
     return true;
   };
@@ -217,17 +271,17 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
   /** Arrival: the Folk stands on the last hex and takes the work it was sent for, or says why it can't. */
   const arrive = (id, w) => {
     const a = api();
-    const dest = w.road[w.road.length - 1];
+    const dest = onWalk(w.road[w.road.length - 1], w);
     const f0 = a.folkById(id);
     ending(id);
     if (f0 === undefined) return;
-    a.setPlace(id, { q: dest.q, r: dest.r });
+    a.setPlace(id, dest);
     a.setTravel(id, 'idle');
     const f = a.folkById(id);
     const where = placeText(dest, w.skillId, w.actionId);
     const skill = w.skillId === null ? undefined : game.skills.getObjectByID(w.skillId);
     const action = actionOf(w.skillId ?? '', w.actionId ?? '');
-    const say = (key, vars, kind) => { const text = t(key, { name: f.name, where, ...vars }); log(text); notify(text, kind); };
+    const say = (key, vars, kind) => { const text = t(key, { name: f.name, where, ...vars }); log(text); notify(text, kind, W.walkMap(w)); };
     if (skill === undefined) { say('MOD_VOY_WALK_ARRIVED_IDLE', {}, 'info'); changed(); return; }
     // Another Folk took the skill while it walked: it waits. The one that held it when you sent it gives it up.
     const holder = a.skills().find((s) => s.id === w.skillId)?.holder ?? null;
@@ -268,6 +322,42 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
       } catch (e) { log('walk offline lines failed', e); }
     });
   } catch (e) { log('walk offline summary not patched', e); }
+
+  // ---- the other map ----------------------------------------------------------------------------------------------
+  // A walk on the map you are not on goes on, unseen (the user, 16 Dec 2026: "it's still going, I just can't see
+  // that"): its notices wait here, and on your way back through the portal one box tells what happened there, as Welcome
+  // Back does after a catch-up, with the couriers' trips of that map and each Folk still on its road. Not saved.
+  let elsewhere = [];
+  /** You are on the other map than `m` (a walk's map: 'abyss', or undefined for the world map). */
+  const awayFrom = (m) => state.abyss !== undefined && (m === 'abyss' ? 'abyss' : undefined) !== state.mapM?.();
+  function tellElsewhere(m, text, kind) { if (elsewhere.length < 24) elsewhere.push({ m: m === 'abyss' ? 'abyss' : undefined, html: awayLine(text, kind) }); }
+  /** The lines kept for map `to`, the couriers' with them, and the walkers still on its roads; [] when nothing happened. */
+  const elsewhereLines = (to) => {
+    const mine = elsewhere.filter((x) => x.m === to).map((x) => x.html);
+    elsewhere = elsewhere.filter((x) => x.m !== to);
+    let trips = [];
+    try { trips = state.couriers?.elsewhereLines?.(to) ?? []; } catch (e) { log('courier lines for the map failed', e); }
+    const lines = [...mine, ...trips];
+    if (lines.length === 0) return lines;
+    for (const { folk, walk } of walking()) if (walk.m === to) lines.push(awayLine(t('MOD_VOY_WALK_OFFLINE_STILL', { name: folk.name, to: walk.to, left: walk.leftText }), 'info'));
+    return lines;
+  };
+  const showElsewhere = (to) => {
+    const lines = elsewhereLines(to);
+    if (lines.length === 0) return;
+    log(`back on ${to ?? 'the world map'}: ${lines.length} line(s) from while you were away`);
+    try {
+      SwalLocale.fire({
+        didRender: state.popupDidRender,
+        customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass(SWAL_CLASS) : SWAL_CLASS,
+        title: t('MOD_VOY_MAP_AWAY_TITLE'),
+        html: `<div class="text-left">${lines.map((html) => `<h5 class="font-w600 mb-1">${html}</h5>`).join('')}</div>`,
+        confirmButtonText: t('MOD_VOY_BUTTON_OK'),
+      });
+    } catch (e) { log('the other map\'s lines not shown', e); }
+  };
+  // After the portal: the map you arrived on is the one whose news waits. A load onto a map has nothing waiting.
+  state.mapSwitchHooks?.push((_from, to) => { try { showElsewhere(to === 'abyss' ? 'abyss' : undefined); } catch (e) { log('map switch summary failed', e); } });
 
   // ---- the clock (the Voyage skill's passive tick, online and offline) ----------------------------------------------
   // `due` caches the next moment anything happens (a hex entered, an arrival), so a tick with nothing due is one
@@ -332,18 +422,18 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
         dead = r?.dead === true;
         if (dead) break;
       }
-      const got = walkerForage(f, w.road[i]);
+      const got = walkerForage(f, onWalk(w.road[i], w));
       if (got > 0) { found += got; gathered += got; }
       let met = false;
-      try { met = state.encounters?.rollFolk?.(w.road[i], { id, name: f.name, tier: f.tier, traits: f.traits ?? [], lent: w.lent, pack: packCosts(id, { ...w, seen: i + 1 }, i + 1).reduce((x, y) => x + y, 0) }) === true; } catch (e) { log('walk band roll failed', e); }
+      try { met = state.encounters?.rollFolk?.({ ...w.road[i], ...onWalk(w.road[i], w) }, { id, name: f.name, tier: f.tier, traits: f.traits ?? [], lent: w.lent, pack: packCosts(id, { ...w, seen: i + 1 }, i + 1).reduce((x, y) => x + y, 0) }) === true; } catch (e) { log('walk band roll failed', e); }
       if (met) { w = W.holdWalk(w, W.enteredAt(w, i)); i += 1; held = true; break; }
     }
     if (hp > 0) {
       log(`${f.name} walks hungry: -${hp} HP${dead ? ', died' : ''}`);
-      if (!dead) notify(t('MOD_VOY_CREW_HUNGRY', { name: f.name, hp: numberWithCommas(hp) }));
+      if (!dead) notify(t('MOD_VOY_CREW_HUNGRY', { name: f.name, hp: numberWithCommas(hp) }), 'info', W.walkMap(w));
     }
     if (gathered > 0) log(`${f.name} foraged ${gathered} food on the road (${found} kept)`);
-    if (fed > 0 && !dead) notify(t(fed === 1 ? 'MOD_VOY_WALK_FED_ONE' : 'MOD_VOY_WALK_FED', { name: f.name, n: `${fed}` }), 'success');
+    if (fed > 0 && !dead) notify(t(fed === 1 ? 'MOD_VOY_WALK_FED_ONE' : 'MOD_VOY_WALK_FED', { name: f.name, n: `${fed}` }), 'success', W.walkMap(w));
     if (dead) { ending(id); changed(); return undefined; }
     const next = W.cleanWalk({ ...w, seen: Math.min(i, to), found });
     setWalks({ ...walks(), [id]: next });
@@ -405,10 +495,12 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     if (due === undefined || at >= due) {
       // A walk held for a band that is no longer open (its fight dropped from the save, the bands module gone) goes on.
       for (const id of Object.keys(walks())) if (Number.isFinite(walks()[id].held) && state.encounters?.folkMet?.()?.id !== id) bandDone(id, 'lost');
+      // A walk on the Abyss with no Abyss loaded (Into the Abyss off) waits, as it stood, until the map is back.
+      const live = (w) => W.walkMap(w) !== 'abyss' || state.abyss !== undefined;
       const all = walks();
-      for (const id of Object.keys(all)) step(id, all[id], at);
+      for (const id of Object.keys(all)) if (live(all[id])) step(id, all[id], at);
       const left = walks();
-      const next = Object.values(left).map((w) => W.nextAt(w, at)).filter((x) => x !== undefined);
+      const next = Object.values(left).filter(live).map((w) => W.nextAt(w, at)).filter((x) => x !== undefined);
       due = next.length === 0 ? Infinity : Math.min(...next);
       changed();
     }
@@ -432,13 +524,13 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     const w = walks()[id];
     if (w === undefined) return undefined;
     const pos = W.walkAt(w, now());
-    const dest = w.road[w.road.length - 1];
-    return { to: placeText(dest, w.skillId, w.actionId), leftText: duration(pos.left), left: pos.left, at: pos.at, reached: pos.reached, hexes: w.road.length, found: w.found ?? 0 };
+    const dest = onWalk(w.road[w.road.length - 1], w);
+    return { to: placeText(dest, w.skillId, w.actionId), leftText: duration(pos.left), left: pos.left, at: pos.at, reached: pos.reached, hexes: w.road.length, found: w.found ?? 0, m: W.walkMap(w) };
   };
   /** For the map: each walk's hex reached and the road still ahead, [{ id, at, ahead: [{ q, r }] }]. */
   const routes = () => Object.entries(walks()).map(([id, w]) => {
     const pos = W.walkAt(w, now());
-    return { id, at: pos.at ?? w.from, ahead: w.road.slice(pos.reached).map((h) => ({ q: h.q, r: h.r })) };
+    return { id, at: pos.at ?? onWalk(w.from, w), ahead: w.road.slice(pos.reached).map((h) => ({ q: h.q, r: h.r })) };
   });
   /** The Folks walking now, as Worker Folks views, each with its walk described. */
   const walking = () => {
@@ -460,6 +552,7 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
   const askSend = (id, done, actionId) => {
     const a = api();
     if (a === undefined) return;
+    if (state.onAbyss?.() === true && !mapsOk()) { refuse(abyssText()); return; }
     const fixed = actionId !== undefined;
     const all = fixed ? works().filter((x) => x.id === actionId) : works();
     const who = fixed ? sendable() : [];
@@ -467,10 +560,10 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     if (fixed) {
       if (all.length === 0) return;
       // Nobody can go: the reason of a Folk that is with you or near (at sea, under way), else that there is nobody.
-      if (f === undefined) { notify(a.folks().map(sendRefusal).find((why) => why !== undefined && why !== '') ?? t('MOD_VOY_WALK_NOBODY'), 'danger'); return; }
+      if (f === undefined) { refuse(a.folks().map(sendRefusal).find((why) => why !== undefined && why !== '') ?? t('MOD_VOY_WALK_NOBODY')); return; }
     } else {
       const why = sendRefusal(f);
-      if (why !== undefined) { if (why !== '') notify(why, 'danger'); return; }
+      if (why !== undefined) { if (why !== '') refuse(why); return; }
     }
     const holders = new Map(a.skills().map((s) => [s.id, s.holder]));
     const skillOf = (sid) => { try { return game.skills.getObjectByID(sid); } catch { return undefined; } };
@@ -677,11 +770,11 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     }).then((res) => { if (!res.isConfirmed) return; try { if (stopHere(id)) done?.(); } catch (e) { log('walk stop failed', e); } });
   };
 
-  // A Walking Orders purchase shows the Send buttons at once.
-  ctx.patch(Shop, 'buyItemOnClick').after(function (_ret, p) { try { if (p?.id === PURCHASE_ID) changed(); } catch {} });
+  // A Walking Orders purchase (either map's) shows the Send buttons at once.
+  ctx.patch(Shop, 'buyItemOnClick').after(function (_ret, p) { try { if (p?.id === PURCHASE_ID || p?.id === ABYSS_PURCHASE_ID) changed(); } catch {} });
 
   const out = {
-    ground, road, stepCost, packFor, canWalk, walks, owned, usable, sendRefusal, works, places, send, stopHere, askSend, askStop, tick, describe, walking, routes, repace,
+    ground, groundOn, road, stepCost, packFor, canWalk, walks, owned, ownedOn, usable, sendRefusal, works, places, send, stopHere, askSend, askStop, tick, describe, walking, routes, repace,
     canSendFor,
     // A band met on the road (encounters.mjs, 6c): what the pack holds, what it takes, the wound, the walk going on.
     packCosts: (id) => packCosts(id), goHungry, bandWound, bandDone, hexesAhead,

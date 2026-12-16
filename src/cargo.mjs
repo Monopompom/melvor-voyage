@@ -6,6 +6,10 @@
 //
 // The save: `record.cargo` (v13), `{ boards: { [poi]: { s: season, reqs } }, runs }`; packed cargo sits in the vessel
 // holds as `{ id, qty: 50, cargo: run id, c: 'sack' | 'crate' }`, one entry a slot.
+//
+// With Into the Abyss the Abyss has harbours too: its piers on the sea the vessels reach from the portal (the Swirling
+// Gate, Smoggy Plain, the Crimson Village's quay). Once the Abyssal realm is open their boards post, and runs join them
+// with each other and with the world's ports through the portal: the vessels come through with you.
 
 const SWAL_CLASS = { popup: 'voyage-ui voyage-board-popup', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' };
 const CONTAINER_ITEM = { sack: 'voyage:Sack', crate: 'voyage:Crate' };
@@ -31,17 +35,58 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   const usable = () => { const s = skill(); return s !== undefined && s.futureRaw === undefined; };
 
   // ---- the map: lanes, regions, port names ---------------------------------------------------------------------
+  // Two maps (Into the Abyss): the world's ports, and the Abyss's harbours, its piers on the sea the vessels sail
+  // (cargo-model harboursOf), whose records keep `m: 'abyss'`. Runs between the Abyss's harbours sail its sea
+  // (abyssLanes); runs between a world port and a harbour sail through the portal (crossLanes).
+  // Saved runs and boards name their ports by id, and no world port shares a harbour's id, so they need no map field.
+  /** The portage at Crimson Village (the Abyss table's meta): its road counts as sea for the lanes. */
+  const portage = () => { try { return state.abyss?.table?.meta?.portage; } catch { return undefined; } };
+  const harbours = (() => {
+    try { return state.abyss === undefined ? [] : M.harboursOf(state.abyss.table?.hexes ?? [], state.abyss.GATE, M.ABYSS_TOWNS, portage()); } catch (e) { log('abyss harbour failed', e); return []; }
+  })();
+  const TOWN_NAMES = { CrimsonVillage: 'MOD_VOY_ABYSS_TOWN_CrimsonVillage' };
   let lanes;
   let regionMap;
-  const lanesNow = () => (lanes ??= M.laneDistances(hexes));
+  const lanesNow = () => {
+    if (lanes !== undefined) return lanes;
+    lanes = M.laneDistances(hexes);
+    if (harbours.length > 0) {
+      try {
+        for (const [from, to] of Object.entries(M.abyssLanes(state.abyss.table.hexes, harbours, portage()))) lanes[from] = { ...(lanes[from] ?? {}), ...to };
+      } catch (e) { log('lanes on the Abyss failed', e); }
+      try {
+        const cross = M.crossLanes(hexes, state.abyss.PORTAL, state.abyss.table.hexes, state.abyss.GATE, harbours, portage());
+        for (const [from, to] of Object.entries(cross)) lanes[from] = { ...(lanes[from] ?? {}), ...to };
+      } catch (e) { log('lanes through the portal failed', e); }
+    }
+    return lanes;
+  };
   const regionsNow = () => (regionMap ??= M.regions(hexes));
-  const portRec = new Map(M.portsOf(hexes).map((p) => [p.poi, p]));
-  const gameHex = (p) => { try { return game.cartography.activeMap?.getHex(new HexCoords(p.q, p.r)); } catch { return undefined; } };
+  const portRec = new Map([...M.portsOf(hexes), ...harbours].map((p) => [p.poi, p]));
+  const isHarbour = (poi) => portRec.get(poi)?.m === 'abyss';
+  /** Whether a run between two ports goes through the portal. */
+  const crosses = (a, b) => (portRec.get(a)?.m === 'abyss') !== (portRec.get(b)?.m === 'abyss');
+  // A port's hexes are read on its own map's table and game map, wherever the player stands.
+  const worldTable = () => state.terrain?.for?.(undefined) ?? state.terrain;
+  const tableOf = (p) => (p?.m === 'abyss' ? state.terrain?.for?.('abyss') ?? state.abyss?.terrain : worldTable());
+  const worldMap = () => { try { const w = game.cartography.worldMaps?.getObjectByID(worldTable()?.meta?.mapId); return w ?? game.cartography.activeMap; } catch { return undefined; } };
+  const mapOfPort = (p) => (p?.m === 'abyss' ? state.abyss?.map : worldMap());
+  const abyss = () => state.onAbyss?.() === true;
+  const gameHex = (p) => { try { return mapOfPort(p)?.getHex(new HexCoords(p.q, p.r)); } catch { return undefined; } };
   /** A port's name as the game has it ("Frost Drift Port"); the table key spaced out when the game has none. */
   const portName = (poi) => {
+    if (TOWN_NAMES[poi] !== undefined) return t(TOWN_NAMES[poi]);
     const p = portRec.get(poi);
     const name = p === undefined ? undefined : gameHex(p)?.pointOfInterest?.name;
     return name ?? poi.replace(/([a-z])([A-Z])/g, '$1 $2');
+  };
+  /** The saved coordinate of a port: { q, r }, with `m: 'abyss'` on the Abyss. */
+  const coordOf = (p) => (p.m === 'abyss' ? { q: p.q, r: p.r, m: 'abyss' } : { q: p.q, r: p.r });
+  /** The harbour you stand at or next to on the Abyss (its quay, or the town itself), as a port record. */
+  const harbourNear = (pos) => {
+    const at = { q: pos.q, r: pos.r, m: 'abyss' };
+    const h = harbours.find((x) => M.hexDist(at, x) <= 1 || M.hexDist(at, x.town) <= 1);
+    return h === undefined ? undefined : { ...(state.recordAt?.(coordOf(h)) ?? {}), ...h };
   };
   /**
    * "Needs a bigger hull" (phase 4 wrap-up): the warning line for a way from the port `from` to `to`
@@ -54,18 +99,19 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
       const geo = state.ship?.geo?.();
       const a = portRec.get(from);
       const b = portRec.get(to);
-      if (geo === undefined || a === undefined || b === undefined || state.ship?.enabled?.() === false) return '';
+      // The hull tiers are the world's islands and seas: a lane on the Abyss, or through the portal, is not measured.
+      if (geo === undefined || a === undefined || b === undefined || state.ship?.enabled?.() === false || abyss() || a.m === 'abyss' || b.m === 'abyss') return '';
       // Ice and the weather's layer move the map (build .401): the pairs are forgotten with the terrain's version.
       if (laneStamp !== state.terrain?.version) { laneStamp = state.terrain?.version; laneTiers.clear(); }
       const k = `${from}|${to}`;
-      if (!laneTiers.has(k)) laneTiers.set(k, shipModel.laneTier(state.terrain.get(a.q, a.r), state.terrain.get(b.q, b.r), state.terrain, geo));
+      if (!laneTiers.has(k)) laneTiers.set(k, shipModel.laneTier(worldTable().get(a.q, a.r), worldTable().get(b.q, b.r), worldTable(), geo));
       const need = laneTiers.get(k);
       const vessels = [state.ship.vessel('boat'), state.ship.vessel('ship')].filter((v) => v != null);
       const mine = vessels.reduce((best, v) => (shipModel.tierOf(v) > shipModel.tierOf(best) ? v : best), vessels[0]);
       if (need === undefined || mine === undefined || shipModel.tierOf(mine) >= need) return '';
       const needName = t(shipModel.tierNameKey(need));
       const mineName = t(shipModel.tierNameKey(shipModel.tierOf(mine)));
-      const toRec = state.terrain.get(b.q, b.r);
+      const toRec = worldTable().get(b.q, b.r);
       const island = shipModel.isSea(toRec) ? undefined : geo.islandOf(toRec);
       const text = island !== undefined && island.tier > shipModel.tierOf(mine)
         ? t('MOD_VOY_CARGO_NEEDS_HULL_ISLAND', { port: portName(to), island: t(shipModel.islandNameKey(island.id)), need: needName })
@@ -77,6 +123,8 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   const portHere = () => {
     const pos = state.position?.();
     if (pos === undefined || state.terrain === undefined) return undefined;
+    if (state.mOf?.(pos) === 'abyss') return harbourNear(pos);
+    if (abyss()) return undefined;
     const rec = state.recordAt(pos);
     if (rec === undefined) return undefined;
     if (shipModel.isPort(rec)) return rec;
@@ -89,11 +137,23 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     const d = dungeonOf(name);
     try { return d === undefined ? 0 : game.combat.getDungeonCompleteCount(d); } catch { return 0; }
   };
-  const isOpen = (poi) => M.portOpen(poi, regionsNow(), cleared);
+  // The Abyss's harbours open with the Abyss (its realm): a world port's dungeon rule is no rule there.
+  const isOpen = (poi) => (isHarbour(poi) ? state.abyss?.open?.() === true : M.portOpen(poi, regionsNow(), cleared));
   /** The port posts requests: a real port on a sea lane, with a dungeon near it cleared. */
   const posts = (poi) => !M.NO_CARGO.includes(poi) && Object.keys(lanesNow()[poi] ?? {}).length > 0 && isOpen(poi);
-  /** A port found on the map. Requests go only to these (the user, 18 Oct 2026: "only one port - no trades"). */
-  const knownPort = (poi) => { const p = portRec.get(poi); return p !== undefined && gameHex(p)?.pointOfInterest?.isDiscovered === true; };
+  /**
+   * A port found on the map. Requests go only to these (the user, 18 Oct 2026: "only one port - no trades"). The
+   * Crimson Village has no point of interest of the game's: it is found once its quay or the town is known (surveyed
+   * or stood by), so world boards post runs into the Abyss only after you have been there.
+   */
+  const knownPort = (poi) => {
+    const p = portRec.get(poi);
+    if (p === undefined) return false;
+    // Before the Abyssal realm is open, the Abyss's harbours neither post nor take runs.
+    if (p.m === 'abyss' && state.abyss?.open?.() !== true) return false;
+    if (p.m === 'abyss') { try { return state.knowledge?.isKnown(coordOf(p)) === true || state.knowledge?.isKnown(p.town) === true; } catch { return false; } }
+    return gameHex(p)?.pointOfInterest?.isDiscovered === true;
+  };
   /** The lanes from every port, to the found ports only. */
   const lanesKnown = () => Object.fromEntries(Object.entries(lanesNow()).map(([from, to]) => [from, Object.fromEntries(Object.entries(to).filter(([poi]) => knownPort(poi)))]));
   /** The port can trade: some found port lies FLOOR hexes or more off by lane. */
@@ -244,8 +304,13 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   const noHoldWhy = (poi) => {
     try {
       const p = portRec.get(poi);
-      const rec = p === undefined ? undefined : state.recordAt?.(p) ?? p;
-      if (rec !== undefined && shipModel.frozenQuay(rec, state.terrain?.neighbours(p.q, p.r) ?? [])) {
+      // In the Crimson Village itself, when its quay lies apart on the sea the vessels sail: where to moor.
+      const pos = state.position?.();
+      if (p?.m === 'abyss' && pos !== undefined && M.hexDist({ q: pos.q, r: pos.r, m: state.mOf?.(pos) }, p) > 1) {
+        return t('MOD_VOY_CARGO_QUAY_AWAY', { n: `${M.hexDist({ q: pos.q, r: pos.r, m: 'abyss' }, p)}` });
+      }
+      const rec = p === undefined ? undefined : state.recordAt?.(coordOf(p)) ?? p;
+      if (rec !== undefined && shipModel.frozenQuay(rec, tableOf(p)?.neighbours(p.q, p.r) ?? [])) {
         const wx = state.weather?.season?.();
         const ms = Number(wx?.msLeft);
         if (Number.isFinite(ms) && ms > 0) return t('MOD_VOY_CARGO_ICED', { time: state.clock?.duration?.(ms) ?? '' });
@@ -308,7 +373,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   const hullKey = (v) => (v == null ? '-' : `${shipModel.tierOf(v)}:${v.q},${v.r},${v.cond}`);
   const crossMs = (from, to) => {
     try {
-      const stamp = `${state.terrain?.version}|${hullKey(state.ship?.vessel?.('boat'))}|${hullKey(state.ship?.vessel?.('ship'))}|${state.clock?.seaHexMs?.()}|${state.land?.tier?.()}`;
+      const stamp = `${abyss()}|${state.terrain?.version}|${hullKey(state.ship?.vessel?.('boat'))}|${hullKey(state.ship?.vessel?.('ship'))}|${state.clock?.seaHexMs?.()}|${state.land?.tier?.()}`;
       if (stamp !== crossStamp) { crossStamp = stamp; crossMemo.clear(); }
       const k = `${from}|${to}`;
       if (crossMemo.has(k)) return crossMemo.get(k);
@@ -317,11 +382,24 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
       const ha = a === undefined ? undefined : gameHex(a);
       const hb = b === undefined ? undefined : gameHex(b);
       if (ha === undefined || hb === undefined) return undefined;
-      const path = game.cartography.activeMap.computePath(ha, hb);
-      let ms;
-      if (Array.isArray(path) && path.length >= 2) {
+      /** The calm time of the road between two game hexes of one map, or undefined. */
+      const leg = (x, y) => {
+        const path = x.map.computePath(x, y);
+        if (!Array.isArray(path) || path.length < 2) return undefined;
         const info = state.clock?.routeInfo?.(path);
-        ms = info !== undefined && info.calm > 0 ? info.calm : undefined;
+        return info !== undefined && info.calm > 0 ? info.calm : undefined;
+      };
+      let ms;
+      if (ha.map === hb.map) {
+        // Routes on one map are searched on the shown map only: from the Abyss a world lane has no crossing time.
+        if (ha.map !== game.cartography.activeMap) return undefined;
+        ms = leg(ha, hb);
+      } else if (state.abyss !== undefined) {
+        // Through the portal: each side's road to its portal, the step through free.
+        const portalOn = (h) => { const p = state.abyss.portalOf(h.map === state.abyss.map ? 'abyss' : undefined); return h.map.getHex(new HexCoords(p.q, p.r)); };
+        const one = leg(ha, portalOn(ha));
+        const two = leg(portalOn(hb), hb);
+        ms = one !== undefined && two !== undefined ? one + two : undefined;
       }
       crossMemo.set(k, ms);
       return ms;
@@ -485,7 +563,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
       lines.push(`<div>${esc(t('MOD_VOY_CARGO_FOR_HERE', { port: portName(run.from) }))}</div>`);
       acts.push(button('btn-success', t('MOD_VOY_CARGO_DELIVER'), `data-cargo="deliver" data-run="${esc(run.id)}"`));
     } else {
-      lines.push(`<div>${t('MOD_VOY_CARGO_TO', { port: `<b>${esc(portName(run.to))}</b>`, hexes: `${run.hexes}` })}</div>`);
+      lines.push(`<div>${t(crosses(run.from, run.to) ? 'MOD_VOY_CARGO_TO_CROSS' : 'MOD_VOY_CARGO_TO', { port: `<b>${esc(portName(run.to))}</b>`, hexes: `${run.hexes}` })}</div>`);
       lines.push(hullWarning(run.from, run.to));
       if (run.to === poi && aboard > 0) lines.push(`<div class="text-warning">${esc(t('MOD_VOY_CARGO_BRING_HOLD'))}</div>`);
       if (run.packed < run.n && run.from === poi) {
@@ -522,7 +600,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     const run = M.takeRun(req, poi);
     const info = loadInfo(run, poi);
     const why = full ? t('MOD_VOY_CARGO_MAX_RUNS', { n: `${M.MAX_RUNS}` }) : info.why;
-    const lines = [`<div>${whatLine(req, item)}</div>`, `<div>${t('MOD_VOY_CARGO_TO', { port: `<b>${esc(portName(req.to))}</b>`, hexes: `${req.hexes}` })}</div>`, hullWarning(poi, req.to)];
+    const lines = [`<div>${whatLine(req, item)}</div>`, `<div>${t(crosses(poi, req.to) ? 'MOD_VOY_CARGO_TO_CROSS' : 'MOD_VOY_CARGO_TO', { port: `<b>${esc(portName(req.to))}</b>`, hexes: `${req.hexes}` })}</div>`, hullWarning(poi, req.to)];
     const due = dueFrom(req, 0, poi);
     if (due > 0) lines.push(`<div class="voyage-clock-chips">${dueChip('MOD_VOY_CARGO_DUE_CHIP', { time: state.clock?.duration?.(due) ?? '' }, 'voyage-chip-warn')}</div>`);
     if (why === undefined && info.limit !== undefined) lines.push(`<div class="text-info">${esc(partLoad(info, req.c))}</div>`);
@@ -684,7 +762,9 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   const planTo = (poi) => {
     const p = portRec.get(poi);
     if (p === undefined) return;
-    const target = { name: portName(poi), media: ctx.getResourceUrl(CONTAINER_ART.crate), hexes: [{ q: p.q, r: p.r }] };
+    // A port on the other map is planned through the portal (planner.mjs).
+    const name = portName(poi);
+    const target = { name, media: ctx.getResourceUrl(CONTAINER_ART.crate), hexes: [coordOf(p)] };
     if (state.planner?.planTo?.(target)) return;
     const hex = gameHex(p);
     try { state.openPage(game.pages.getObjectByID('melvorAoD:Cartography')); } catch {}
@@ -718,7 +798,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
         // The pay as the game's icons and numbers at the row's right, its sentence the tooltip (the UI/UX scan, 15 Dec 2026).
         pay = `<span class="voyage-errand-pay" title="${esc(pays)}">${icon(game.gp.media)}<b class="text-success">${shortNumber(left * (late ? M.latePer(run) : run.gp))}</b>`
           + (late || !(run.xp > 0) ? '' : ` ${icon(skill()?.media)}<b class="text-success">${shortNumber(left * run.xp)}</b>`) + '</span>';
-        line = `<div class="text-muted">${toLoad ? esc(t('MOD_VOY_CARGO_TO_LOAD', { port: portName(run.from) })) : t('MOD_VOY_CARGO_HEXES', { hexes: `${run.hexes}` })}</div>`;
+        line = `<div class="text-muted">${toLoad ? esc(t('MOD_VOY_CARGO_TO_LOAD', { port: portName(run.from) })) : t(crosses(run.from, run.to) ? 'MOD_VOY_CARGO_HEXES_CROSS' : 'MOD_VOY_CARGO_HEXES', { hexes: `${run.hexes}` })}</div>`;
         act = `<button type="button" class="btn btn-sm btn-outline-info" data-cargo-page="plan" data-poi="${esc(goTo)}">${esc(planLabel)}</button>`;
       }
       const prog = progress(run, aboard, toLoad);
@@ -803,17 +883,21 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     const c = data();
     const out = [];
     for (const [poi, p] of portRec) {
-      const pt = gameHex(p)?.pointOfInterest;
-      if (pt?.isDiscovered !== true) continue;
+      if (!knownPort(poi)) continue;
+      // An Abyss harbour shows its place's art; the Crimson Village's quay has no point of interest: the crate stands for it.
+      const poiMedia = gameHex(p)?.pointOfInterest?.media;
+      const media = p.m === 'abyss' ? (poiMedia ?? ctx.getResourceUrl(CONTAINER_ART.crate)) : poiMedia;
       const due = c === undefined ? 0 : c.runs.filter((r) => r.to === poi && packedIn(r, allKinds()) > 0).length;
-      out.push({ poi, name: portName(poi), q: p.q, r: p.r, media: pt.media, due });
+      out.push({ poi, name: portName(poi), ...coordOf(p), media, due });
     }
     return out;
   };
+  /** Every port and harbour as a saved coordinate with its id ({ poi, q, r, m? }), for the Notices and the contracts. */
+  const allPorts = () => [...portRec.values()].map((p) => ({ poi: p.poi, ...coordOf(p) }));
   /** The board is up (the Quay key closes it again). */
   const boardUp = () => { try { return openPoi !== undefined && Swal.isVisible(); } catch { return false; } };
   const close = () => { try { Swal.close(); } catch {} };
-  const api = { max: M.MAX_RUNS, shares, open, isOpen: boardUp, close, ports, portHere, portName, untilNext, panelLine, pill, errandsHtml, onPageClick, sealOf, art, has: () => (data()?.runs.length ?? 0) > 0 || state.tasks?.has?.() === true, count: () => data()?.runs.length ?? 0, redraw };
+  const api = { max: M.MAX_RUNS, shares, open, isOpen: boardUp, close, ports, allPorts, knownPort, portHere, portName, untilNext, panelLine, pill, errandsHtml, onPageClick, sealOf, art, has: () => (data()?.runs.length ?? 0) > 0 || state.tasks?.has?.() === true, count: () => data()?.runs.length ?? 0, redraw };
   state.cargo = api;
   return api;
 }

@@ -20,7 +20,10 @@ const STATUS_MEMO_MS = 5000;
 
 export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, log }) {
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const keyOf = (hex) => terrainMod.hexKey(hex.q, hex.r);
+  // Keyed with the map (a game hex by its own, a record by its m): the trader met on a world hex is not on its Abyss twin.
+  const keyOf = (hex) => terrainMod.hexKey(hex.q, hex.r, state.mOf?.(hex));
+  /** The table of a record's own map. */
+  const tableOf = (rec) => state.terrain?.for?.(rec?.m) ?? state.terrain;
   // Player-facing text comes from languages/<code>.json (Translatable text).
   const hexes = (n) => templateLangString(n === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${n}` });
   /** The trader met on this stranded spell: { key, coinsGiven }; undefined when none is here. */
@@ -38,9 +41,16 @@ export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, l
   };
   const tradeSpot = (hex) => {
     const rec = state.recordAt(hex);
-    return rec !== undefined && rec.cloud !== true && rules.tradeAllowedAt(rec, state.terrain.neighbours(rec.q, rec.r));
+    return rec !== undefined && rec.cloud !== true && rules.tradeAllowedAt(rec, tableOf(rec).neighbours(rec.q, rec.r));
   };
   const gpOf = (costs) => costs.getCurrencyQuantityArray().reduce((sum, { currency, quantity }) => sum + (currency === game.gp ? quantity : 0), 0);
+  /**
+   * The GP a road (a game path, destination first) still wants: on the Abyss the Abyssal Pieces on hand pay first and
+   * GP tops up the hexes they don't cover (state.travelPrice); the game's own GP price without it.
+   */
+  const roadPrice = (path, costs) => { try { const p = state.travelPrice?.(path); if (p !== undefined) return { gp: p.gp, ap: p.ap ?? 0 }; } catch {} return { gp: gpOf(costs ?? game.cartography.getTravelCosts(path)), ap: 0 }; };
+  /** Items a road wants, owned (the costs object checks the coins too; they are counted apart). */
+  const itemsOwned = (costs) => costs.getItemQuantityArray().every(({ item, quantity }) => game.bank.getQty(item) >= quantity);
 
   /** Cheapest road to any trading spot, known or not (survey state ignored): { path, gp, itemsOwned }. */
   const road = (pos) => {
@@ -50,10 +60,8 @@ export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, l
     const found = stranded.cheapestRoute(pos, { neighbours: neighboursOf(map), stepCost: (h) => h.getCombinedCost(mult), isGoal: tradeSpot, key: keyOf });
     if (found === undefined) return undefined;
     const costs = cart.getTravelCosts(found.path);
-    const gp = gpOf(costs);
     // Items: the costs object checks GP too; with GP covered separately, a failed check means missing items.
-    const itemsOwned = costs.getItemQuantityArray().every(({ item, quantity }) => game.bank.getQty(item) >= quantity);
-    return { path: found.path, gp, itemsOwned };
+    return { path: found.path, ...roadPrice(found.path, costs), itemsOwned: itemsOwned(costs) };
   };
 
   // ------------------------------------------------------------------------------------------------ combat road
@@ -71,8 +79,8 @@ export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, l
       const places = state.terrain.placesFor(area.id);
       // Grace of one hex (rules.PLACE_GRACE). An unplaced area may be fought anywhere, so gpSources already counts it.
       for (const p of places) {
-        for (const h of [p, ...state.terrain.neighbours(p.q, p.r)]) {
-          const k = terrainMod.hexKey(h.q, h.r);
+        for (const h of [p, ...tableOf(p).neighbours(p.q, p.r)]) {
+          const k = keyOf(h);
           if (!spots.has(k)) spots.set(k, area);
         }
       }
@@ -90,8 +98,7 @@ export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, l
     const found = stranded.cheapestRoute(pos, { neighbours: neighboursOf(map), stepCost: (h) => h.getCombinedCost(mult), isGoal: (h) => spots.has(keyOf(h)), key: keyOf });
     if (found === undefined) return undefined;
     const costs = cart.getTravelCosts(found.path);
-    const itemsOwned = costs.getItemQuantityArray().every(({ item, quantity }) => game.bank.getQty(item) >= quantity);
-    return { path: found.path, gp: gpOf(costs), itemsOwned, area: spots.get(keyOf(found.path[0])) };
+    return { path: found.path, ...roadPrice(found.path, costs), itemsOwned: itemsOwned(costs), area: spots.get(keyOf(found.path[0])) };
   };
 
   // ------------------------------------------------------------------------------------------------ GP sources
@@ -189,7 +196,7 @@ export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, l
       const need = v.combat.gp - game.gp.amount;
       const dest = v.combat.path[0];
       const at = (() => { try { const o = dest.to_oddq(); return `${o.col},\u00a0${o.row}`; } catch { return `${dest.q},\u00a0${dest.r}`; } })();
-      if (need > 0) return { gp: need, to: v.combat.area?.name ?? getLangString('MOD_VOY_TRADER_SOME_AREA'), at, dir: terrainMod.directionLabel(pos, dest), steps: v.combat.path.length - 1, combat: true };
+      if (need > 0) return { gp: need, ap: v.combat.ap ?? 0, to: v.combat.area?.name ?? getLangString('MOD_VOY_TRADER_SOME_AREA'), at, dir: terrainMod.directionLabel(pos, dest), steps: v.combat.path.length - 1, combat: true };
     }
     try {
       const rec = state.recordAt(pos);
@@ -203,12 +210,15 @@ export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, l
         if (!gathering.some((id) => rules.allowedAt(id, nrec, opts))) continue;
         if (!(state.ship?.allows?.(pos, n) ?? true)) continue;
         if ((n.travelCost.items ?? []).length > 0) continue;
-        const gp = (n.travelCost.currencies ?? []).reduce((s, { currency, quantity }) => s + (currency === game.gp ? Math.floor(quantity * cart.travelCostMultiplier * (state.land?.gpFactor(n) ?? 1)) : 0), 0);
-        if (best === undefined || gp < best.gp) best = { hex: n, gp };
+        // The step's GP as travel charges it (on the Abyss, what the pieces on hand leave to GP).
+        const price = state.travelPrice?.([n, pos]);
+        const gp = price !== undefined ? price.gp
+          : (n.travelCost.currencies ?? []).reduce((s, { currency, quantity }) => s + (currency === game.gp ? Math.floor(quantity * cart.travelCostMultiplier * (state.land?.gpFactor(n) ?? 1)) : 0), 0);
+        if (best === undefined || gp < best.gp) best = { hex: n, gp, ap: price?.ap ?? 0 };
       }
       if (best === undefined) return undefined;
       const need = best.gp - game.gp.amount;
-      return need > 0 ? { gp: need, dir: terrainMod.directionLabel(pos, best.hex) } : undefined;
+      return need > 0 ? { gp: need, ap: best.ap, dir: terrainMod.directionLabel(pos, best.hex) } : undefined;
     } catch (e) { log('spare coins failed', e); return undefined; }
   };
 
@@ -263,6 +273,8 @@ export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, l
     } else if (v.canSell === false) {
       lines.push(getLangString('MOD_VOY_TRADER_NO_ROAD'));
     }
+    // On the Abyss the road is paid in Abyssal Pieces first: say what it takes from the purse besides his GP.
+    if (coins?.ap > 0) lines.push(templateLangString('MOD_VOY_TRADER_ROAD_AP', { ap: numberWithCommas(coins.ap) }));
     const hasOffer = coins !== undefined || v.canSell !== false;
     try {
       SwalLocale.fire({
@@ -322,7 +334,7 @@ export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, l
       // The panel asks per render, a render per move and per listener call; the verdict off a trade place scans the bank
       // and the GP sources and may run two route searches (build .401).
       const pos = state.position();
-      const key = `${pos?.q},${pos?.r}|${game.bank.items.size}|${game.gp.amount}|${state.tradeLocked?.()}|${state.adrift?.isAdrift?.()}`;
+      const key = `${pos?.q},${pos?.r},${state.mOf?.(pos)}|${game.bank.items.size}|${game.gp.amount}|${state.tradeLocked?.()}|${state.adrift?.isAdrift?.()}`;
       const now = performance.now();
       if (statusMemo?.key === key && now - statusMemo.at < STATUS_MEMO_MS) return statusMemo.value;
       const value = verdict().stranded ? 'stranded' : undefined;

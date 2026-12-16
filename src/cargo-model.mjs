@@ -30,7 +30,8 @@ export const CONTAINERS = ['sack', 'crate'];
 /** Ports that never post or take cargo: the game's Fake Port ("it definitely isn't a Port") only looks like one. */
 export const NO_CARGO = ['FakePort'];
 
-export const hexDist = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.q + a.r - b.q - b.r) + Math.abs(a.r - b.r)) / 2;
+// A hex with `m: 'abyss'` is on the Abyss map: no distance to a world-map hex (Infinity), whatever its numbers.
+export const hexDist = (a, b) => ((a?.m === 'abyss') !== (b?.m === 'abyss') ? Infinity : (Math.abs(a.q - b.q) + Math.abs(a.q + a.r - b.q - b.r) + Math.abs(a.r - b.r)) / 2);
 const key = (h) => `${h.q},${h.r}`;
 const NEIGHBOURS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 const isSea = (rec) => rec !== undefined && (rec.t === 'water' || rec.t === 'shoal');
@@ -38,6 +39,121 @@ const isPort = (rec) => rec !== undefined && rec.cloud !== true && Array.isArray
 
 /** The ports of the hex table: [{ poi, q, r }]. */
 export const portsOf = (hexes) => hexes.filter(isPort).map((h) => ({ poi: h.poi, q: h.q, r: h.r }));
+
+// ---- the Abyss's harbours ----------------------------------------------------------------------------------------
+// The Abyss has no port of the game's. As the world's ports are its port places, the Abyss's harbours are named places
+// on the coasts of the seas the vessels sail (the user, 16 Dec 2026: "every pier is a harbor? Do here the same way"):
+// the northern sea they arrive on by the gate (the Swirling Gate, Smoggy Plain) and the southern one beyond the portage
+// at Crimson Village (the village itself, Dark Descent, the Whispering Sea, Whisperwind Cove). A harbour is its place
+// when the place is by those seas, else the nearest hex on their coast. The id is the board's and the market's key; no
+// world-map POI has one of them.
+export const ABYSS_TOWNS = [
+  { poi: 'SwirlingGate', q: 3, r: 0 },
+  { poi: 'SmoggyPlain', q: 12, r: -4 },
+  { poi: 'CrimsonVillage', q: 23, r: -3 },
+  { poi: 'DarkDescent', q: 2, r: 17 },
+  { poi: 'WhisperingSea', q: 12, r: 8 },
+  { poi: 'WhisperwindCove', q: 20, r: 6 },
+];
+
+/** The farthest a place's quay may lie from it, in hexes (the Crimson Village's north quay was 3 off). */
+export const QUAY_MAX = 3;
+
+/**
+ * The hexes with the portage's road (the table's `meta.portage`: { road: [{ q, r }], ends }) counted as sea: vessels
+ * are hauled over it, so for the seas they sail and the lanes between harbours it is water. No portage, no change.
+ */
+export function withPortage(hexes, portage) {
+  const road = new Set((portage?.road ?? []).map(key));
+  if (road.size === 0) return hexes;
+  return hexes.map((h) => (road.has(key(h)) ? { ...h, t: 'water', f: (h.f ?? []).filter((f) => f !== 'port'), poi: undefined } : h));
+}
+
+/** The sea hexes joined to the open water next to `from` ({ q, r }), as a Set of "q,r". */
+export function seaFrom(hexes, from) {
+  const byKey = new Map(hexes.map((h) => [key(h), h]));
+  const out = new Set();
+  const queue = [];
+  for (const [dq, dr] of NEIGHBOURS) {
+    const n = { q: from.q + dq, r: from.r + dr };
+    if (isSea(byKey.get(key(n))) && !out.has(key(n))) { out.add(key(n)); queue.push(n); }
+  }
+  for (let i = 0; i < queue.length; i++) {
+    for (const [dq, dr] of NEIGHBOURS) {
+      const n = { q: queue[i].q + dq, r: queue[i].r + dr };
+      if (out.has(key(n)) || !isSea(byKey.get(key(n)))) continue;
+      out.add(key(n));
+      queue.push(n);
+    }
+  }
+  return out;
+}
+
+/**
+ * The Abyss's harbours: [{ poi, q, r, m: 'abyss', town: { q, r, m } }], `q, r` the hex the board and the quay stand
+ * on. `gate` is where the vessels come through. A town not on the table, or with no coast on that sea, has none.
+ */
+export function harboursOf(hexes0, gate, towns = ABYSS_TOWNS, portage) {
+  const hexes = withPortage(hexes0, portage);
+  const byKey = new Map(hexes.map((h) => [key(h), h]));
+  const sea = seaFrom(hexes, gate);
+  const onSea = (h) => !isSea(h) && NEIGHBOURS.some(([dq, dr]) => sea.has(key({ q: h.q + dq, r: h.r + dr })));
+  const out = [];
+  for (const town of towns) {
+    if (byKey.get(key(town)) === undefined) continue;
+    let quay = onSea(byKey.get(key(town))) ? byKey.get(key(town)) : undefined;
+    if (quay === undefined) {
+      // The nearest coast hex on that sea; a tie goes to a hex with no place of its own, then by its numbers.
+      const coast = hexes.filter(onSea).map((h) => ({ h, d: hexDist({ q: town.q, r: town.r }, { q: h.q, r: h.r }) }))
+        .sort((a, b) => a.d - b.d || (a.h.poi === undefined ? 0 : 1) - (b.h.poi === undefined ? 0 : 1) || a.h.q - b.h.q || a.h.r - b.h.r);
+      // A quay farther off than QUAY_MAX is no quay of the place's: it has no harbour (a sea the vessels can't reach).
+      quay = coast[0] !== undefined && coast[0].d <= QUAY_MAX ? coast[0].h : undefined;
+    }
+    if (quay === undefined) continue;
+    out.push({ poi: town.poi, q: quay.q, r: quay.r, m: 'abyss', town: { q: town.q, r: town.r, m: 'abyss' } });
+  }
+  return out;
+}
+
+/**
+ * The hexes with `spots` ({ q, r, poi }) made ports of those ids. `only`: no other hex is a port (the Abyss's pier hexes
+ * carry the port feature with no id of their own; a lane is measured between named spots only).
+ */
+const asPort = (hexes, spots, only = false) => {
+  const at = new Map(spots.map((s) => [key(s), s.poi]));
+  return hexes.map((h) => (at.has(key(h)) ? { ...h, cloud: false, f: [...(h.f ?? []).filter((f) => f !== 'port'), 'port'], poi: at.get(key(h)) }
+    : only && Array.isArray(h.f) && h.f.includes('port') ? { ...h, f: h.f.filter((f) => f !== 'port') } : h));
+};
+
+/** Sea lanes between the Abyss's harbours, over its seas and the portage: { [poi]: { [poi]: hexes } } both ways. */
+export const abyssLanes = (abyssHexes, harbours, portage) => laneDistances(asPort(withPortage(abyssHexes, portage), harbours, true));
+
+/**
+ * Sea lanes through the portal (the user, 16 Dec 2026: cargo runs may join a world port and the Crimson Village): a
+ * world port's lane to the portal (`portal`, on the world map), one step through, and the lane from the gate (`gate`,
+ * on the Abyss) to each harbour. Returns { [poi]: { [poi]: hexes } } both ways; a pair with no lane either side is
+ * left out.
+ */
+export function crossLanes(worldHexes, portal, abyssHexes0, gate, harbours, portage) {
+  const abyssHexes = withPortage(abyssHexes0, portage);
+  const PORTAL = '\u0001portal';
+  const GATE = '\u0001gate';
+  const world = laneDistances(asPort(worldHexes, [{ ...portal, poi: PORTAL }]))[PORTAL] ?? {};
+  // A harbour at the gate itself (the Swirling Gate's pier) is no lane away from it.
+  const atGate = (h) => key(h) === key(gate);
+  const abyss = { ...(laneDistances(asPort(abyssHexes, [{ ...gate, poi: GATE }, ...harbours.filter((h) => !atGate(h))], true))[GATE] ?? {}) };
+  for (const h of harbours) if (atGate(h)) abyss[h.poi] = 0;
+  const out = {};
+  for (const [poi, d] of Object.entries(world)) {
+    for (const h of harbours) {
+      const e = abyss[h.poi];
+      if (e === undefined || NO_CARGO.includes(poi)) continue;
+      (out[poi] ??= {})[h.poi] = d + 1 + e;
+      (out[h.poi] ??= {})[poi] = d + 1 + e;
+    }
+  }
+  return out;
+}
 
 /**
  * Hexes between every two ports along the sea lanes: a breadth-first search over sea hexes and port hexes (lanes are

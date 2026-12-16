@@ -1,0 +1,177 @@
+{
+  "$schema": "https://melvoridle.com/assets/schema/gameData.json",
+  "namespace": "voyage",
+  "data": {
+    "shopPurchases": [
+      {
+        "id": "Abyssal_Walking_Orders",
+        "customName": "Abyssal Walking Orders",
+        "customDescription": "Walking Orders for the Abyss: send a Folk with you or within a hex there to a place the Journal knows. It walks there alone, eating from your stores, and starts its work on arrival.",
+        "media": "assets/abyssal_walking_orders.webp",
+        "category": "voyage:Voyage",
+        "contains": {
+          "items": [],
+          "modifiers": {}
+        },
+        "cost": {
+          "items": [
+            {
+              "id": "melvorItA:Azurian_Nightopal_Amulet_I",
+              "quantity": 200
+            }
+          ],
+          "currencies": [
+            {
+              "currency": "melvorItA:AbyssalPieces",
+              "type": "Fixed",
+              "cost": 50000
+            }
+          ]
+        },
+        "allowQuantityPurchase": false,
+        "unlockRequirements": [],
+        "purchaseRequirements": [
+          {
+            "type": "SkillLevel",
+            "skillID": "voyage:Voyage",
+            "level": 40
+          },
+          {
+            "type": "ShopPurchase",
+            "purchaseID": "voyage:Walking_Orders",
+            "count": 1
+          },
+          {
+            "type": "DungeonCompletion",
+            "dungeonID": "melvorItA:Into_The_Abyss",
+            "count": 1
+          }
+        ],
+        "defaultBuyLimit": 1,
+        "buyLimitOverrides": [],
+        "showBuyLimit": false
+      },
+      {
+        "id": "Abyssal_Couriers_Licence",
+        "customName": "Abyssal Courier's Licence",
+        "customDescription": "The Courier job in the Abyss: a Folk walks a route of stops there and carries what the Folks there hold to your bank.",
+        "media": "assets/abyssal_couriers_licence.webp",
+        "category": "voyage:Voyage",
+        "contains": {
+          "items": [],
+          "modifiers": {}
+        },
+        "cost": {
+          "items": [
+            {
+              "id": "melvorItA:Abyssal_Leather_Boots",
+              "quantity": 100
+            }
+          ],
+          "currencies": [
+            {
+              "currency": "melvorItA:AbyssalPieces",
+              "type": "Fixed",
+              "cost": 500000
+            }
+          ]
+        },
+        "allowQuantityPurchase": false,
+        "unlockRequirements": [],
+        "purchaseRequirements": [
+          {
+            "type": "SkillLevel",
+            "skillID": "voyage:Voyage",
+            "level": 55
+          },
+          {
+            "type": "ShopPurchase",
+            "purchaseID": "voyage:Couriers_Licence",
+            "count": 1
+          },
+          {
+            "type": "ShopPurchase",
+            "purchaseID": "voyage:Abyssal_Walking_Orders",
+            "count": 1
+          },
+          {
+            "type": "DungeonCompletion",
+            "dungeonID": "melvorItA:Into_The_Abyss",
+            "count": 1
+          }
+        ],
+        "defaultBuyLimit": 1,
+        "buyLimitOverrides": [],
+        "showBuyLimit": false
+      },
+      {
+        "id": "Abyssal_Supply_Contracts",
+        "customName": "Abyssal Supply Contracts",
+        "customDescription": "Couriers in the Abyss also bring your Folks their inputs from the bank, a quarter of a stack a trip, and from Hiring 60 carry supply lines along a route there.",
+        "media": "assets/abyssal_supply_contracts.webp",
+        "category": "voyage:Voyage",
+        "contains": {
+          "items": [],
+          "modifiers": {}
+        },
+        "cost": {
+          "items": [
+            {
+              "id": "melvorItA:Abyssium_Bar",
+              "quantity": 1000
+            },
+            {
+              "id": "melvorItA:Abyssia_Logs",
+              "quantity": 1000
+            }
+          ],
+          "currencies": [
+            {
+              "currency": "melvorItA:AbyssalPieces",
+              "type": "Fixed",
+              "cost": 2000000
+            }
+          ]
+        },
+        "allowQuantityPurchase": false,
+        "unlockRequirements": [],
+        "purchaseRequirements": [
+          {
+            "type": "SkillLevel",
+            "skillID": "voyage:Voyage",
+            "level": 85
+          },
+          {
+            "type": "ShopPurchase",
+            "purchaseID": "voyage:Supply_Contracts",
+            "count": 1
+          },
+          {
+            "type": "ShopPurchase",
+            "purchaseID": "voyage:Abyssal_Couriers_Licence",
+            "count": 1
+          },
+          {
+            "type": "DungeonCompletion",
+            "dungeonID": "melvorItA:Into_The_Abyss",
+            "count": 1
+          }
+        ],
+        "defaultBuyLimit": 1,
+        "buyLimitOverrides": [],
+        "showBuyLimit": false
+      }
+    ],
+    "shopDisplayOrder": [
+      {
+        "insertAt": "After",
+        "afterID": "voyage:Supply_Contracts",
+        "ids": [
+          "voyage:Abyssal_Walking_Orders",
+          "voyage:Abyssal_Couriers_Licence",
+          "voyage:Abyssal_Supply_Contracts"
+        ]
+      }
+    ]
+  }
+}

@@ -26,14 +26,16 @@ export function install(ctx, { state, R, shortNumber, log }) {
 
   // ---- the ground a debt is owed on ---------------------------------------------------------------------------------
   const NEAR = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
-  const hexKey = (h) => `${h.q},${h.r}`;
+  // Keyed with the map, so a coast of the Abyss never matches a world hex at the same numbers ('abyss' or none).
+  const mapTag = (h) => (state.mOf?.(h) === 'abyss' ? ',abyss' : '');
+  const hexKey = (h) => `${h.q},${h.r}${mapTag(h)}`;
   /** Whether hex `h` is on `ground`: a land ground by its terrain, a sea on it or next to it (its coast). */
   const onGroundOf = (ground) => {
     if (state.encounters?.isSea?.(ground) === true) {
       let sea = [];
       try { sea = state.charts?.seaOf?.(ground) ?? []; } catch {}
       const keys = new Set(sea.map(hexKey));
-      return (h) => keys.has(hexKey(h)) || NEAR.some(([dq, dr]) => keys.has(`${h.q + dq},${h.r + dr}`));
+      return (h) => keys.has(hexKey(h)) || NEAR.some(([dq, dr]) => keys.has(`${h.q + dq},${h.r + dr}${mapTag(h)}`));
     }
     return (h) => { try { return state.recordAt?.(h)?.t === ground; } catch { return false; } };
   };

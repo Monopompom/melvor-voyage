@@ -48,6 +48,9 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
     // alone: a longer value squeezes the labels onto two lines at phone width; Folks' own band gives the count.
     if (b.whole !== null) rows.push({ cells: [t('MOD_VOY_BACKUP_ROW_FOLKS'), t('MOD_VOY_BACKUP_FOLKS_WHOLE')] });
     else if (n > 0) rows.push({ cells: [t('MOD_VOY_BACKUP_ROW_FOLKS'), count(n, 'MOD_VOY_BACKUP_FOLK', 'MOD_VOY_BACKUP_FOLKS_N')] });
+    // The Abyss map's surveyed hexes, when the backup holds any (a game with Into the Abyss).
+    const hexes = b.abyss?.hexes.length ?? 0;
+    if (hexes > 0) rows.push({ cells: [t('MOD_VOY_BACKUP_ROW_ABYSS'), count(hexes, 'MOD_VOY_JOURNAL_HEXES_ONE', 'MOD_VOY_JOURNAL_PILOT_HEXES')] });
     return { table: { rows } };
   };
   /** The body around the bands, a closing line under them, and the popup's width (the help popups'). */
@@ -100,10 +103,54 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
     return out;
   };
 
+  /** The Abyss map as the game keeps it (backup-model cleanAbyss's shape), or null without Into the Abyss. */
+  const abyssNow = () => {
+    const map = state.abyss?.map;
+    if (map == null) return null;
+    try {
+      const hexes = [];
+      map.forEach((hex) => { if (hex.surveyXP > 0) hexes.push([hex.q, hex.r, hex.surveyXP]); });
+      const pois = map.pointsOfInterest.allObjects.map((poi) => [poi.id, poi.isDiscovered ? 1 : 0,
+        poi.fastTravel === undefined ? 0 : poi.fastTravel.isUnlocked ? 1 : 2, poi.surveyOrder ?? -1, poi.discoveryModifiers?.movesLeft ?? 0]);
+      const bonuses = map.masteryBonuses.allObjects.filter((b) => b.awarded).map((b) => b.id);
+      const p = map.playerPosition;
+      return { hexes, pois, bonuses, pos: p == null ? null : [p.q, p.r] };
+    } catch (e) { log('backup: Abyss map read failed', e); return null; }
+  };
+  /**
+   * The Abyss map back as the backup has it, never below now (backup-model abyssPlan). Written as the game's own load
+   * writes it, with no discovery popups, rewards or travel: a restore saves and reloads next, and the load counts the
+   * surveyed hexes and places found again.
+   */
+  const writeAbyss = (b) => {
+    const map = state.abyss?.map;
+    if (map == null || b.abyss === null) return;
+    const plan = B.abyssPlan(b.abyss, abyssNow());
+    for (const [q, r, xp] of plan.hexes) {
+      try { const hex = map.getHex(new HexCoords(q, r)); if (hex !== undefined && xp > hex.surveyXP) hex.addSurveyXP(xp - hex.surveyXP); } catch (e) { log(`backup: Abyss hex ${q},${r} not restored`, e); }
+    }
+    for (const [id, found, travel, order, moves] of plan.pois) {
+      try {
+        const poi = map.pointsOfInterest.getObjectByID(id);
+        if (poi === undefined) continue;
+        poi.isDiscovered = found === 1;
+        if (poi.fastTravel !== undefined && travel !== 0) poi.fastTravel.isUnlocked = travel === 1;
+        poi.surveyOrder = order;
+        if (poi.discoveryModifiers !== undefined) poi.discoveryModifiers.movesLeft = moves;
+      } catch (e) { log(`backup: Abyss place ${id} not restored`, e); }
+    }
+    for (const id of plan.bonuses) { try { const x = map.masteryBonuses.getObjectByID(id); if (x !== undefined) x.awarded = true; } catch (e) { log(`backup: Abyss bonus ${id} not restored`, e); } }
+    // Your hex on the Abyss only while you stand on the other map: where you stand now is the game's.
+    if (plan.pos !== null && game.cartography?.activeMap !== map) {
+      try { const hex = map.getHex(new HexCoords(plan.pos[0], plan.pos[1])); if (hex !== undefined) map._playerPosition = hex; } catch (e) { log('backup: Abyss position not restored', e); }
+    }
+    log(`backup restored the Abyss map: ${plan.hexes.length} hexes raised, ${plan.pois.length} places, ${plan.bonuses.length} bonuses`);
+  };
+
   /** The game now as a backup; `whole` all of Worker Folks as its own code, or null. */
   const current = (s, whole) => B.make({
     record: model.serializeSave(s.record), xp: s.xp, items: bankItems(), buys: shopBuys(),
-    settings: settingsIO?.read?.() ?? {}, storage: storage(), whole,
+    settings: settingsIO?.read?.() ?? {}, storage: storage(), whole, abyss: abyssNow(),
     folks: (() => { const api = folksApi(); return api === undefined ? null : folksNow(api) ?? null; })(),
     name: game.characterName, mode: game.currentGamemode?.id, mod: ctx.version, build: BUILD, save: model.SAVE_VERSION, at: Date.now(),
   });
@@ -230,6 +277,7 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
     }
     try { settingsIO?.write?.(b.settings); } catch (e) { log('backup: settings not restored', e); }
     for (const [k, v] of Object.entries(b.storage)) { if (STORAGE_KEYS.includes(k)) { try { ctx.characterStorage.setItem(k, v); } catch (e) { log('backup: storage not restored', e); } } }
+    try { writeAbyss(b); } catch (e) { log('backup: Abyss map not restored', e); }
     log(`backup restored: Voyage ${level(b.xp)}, ${plan.add.length} items topped up, ${plan.buys.length} purchases`);
   };
   const applyVoyage = (b) => {
@@ -399,10 +447,12 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
   const settle = (save) => {
     try {
       const p = game.cartography?.activeMap?.playerPosition;
-      const terrain = state.terrain;
-      if (p == null || terrain === undefined) return save;
-      const recOf = (h) => terrain.get(h.q, h.r);
-      return B.settleAtSea(save, { q: p.q, r: p.r }, {
+      if (p == null || state.terrain === undefined) return save;
+      // Each hex read on its own map (the world map or the Abyss: they share coordinates).
+      const m = state.mOf?.(p);
+      const terrain = typeof state.terrain.for === 'function' ? state.terrain.for(m) : state.terrain;
+      const recOf = (h) => state.recordAt(h);
+      return B.settleAtSea(save, { q: p.q, r: p.r, ...(m === 'abyss' ? { m } : {}) }, {
         isSea: (h) => { const r = recOf(h); return r !== undefined && shipModel.isSea(r); },
         // Any landmass counts here: no start to compare it with.
         coast: (h) => shipModel.freeBoatSpot(recOf(h), { q: Infinity, r: Infinity }, terrain, shipModel.hexDist),

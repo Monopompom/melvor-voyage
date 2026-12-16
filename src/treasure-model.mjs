@@ -237,6 +237,34 @@ export function prizeOf(grade, purse, r = Math.random) {
   return { gp: Math.max(0, Math.round(p.purses * (Number.isFinite(purse) ? purse : 0))), pitch: lo + Math.floor(r() * (hi - lo + 1)), extra };
 }
 
+// ---- the Abyss: its treasure pays in its own coin ------------------------------------------------------------------
+/** The Abyss's rings, the gate's sea outward, as the danger tier a treasure there counts as (its guard, its goods). */
+export const RING_TIER = { sea: 1, blight: 1, fear: 2, nightmares: 3, void: 4 };
+/** A purse on the Abyss in Abyssal Pieces, by ring: about one kill there, the same as a hex's travel price. */
+export const RING_AP = { sea: 750, blight: 1500, fear: 12000, nightmares: 40000, void: 90000 };
+/** The abyssal goods a treasure there holds, by tier: one kind a find. */
+export const ABYSS_GOODS = {
+  1: ['melvorItA:Abyssal_Stone', 'melvorItA:Abyssal_Stardust'],
+  2: ['melvorItA:Summoning_Shard_Crimson', 'melvorItA:Azurian_Bar'],
+  3: ['melvorItA:Voidfire_Ash', 'melvorItA:Ethereal_Soul'],
+  4: ['melvorItA:Shadow_Scale', 'melvorItA:Obsidian_Bar'],
+};
+/**
+ * A prize dug up on the Abyss: { ap, goods: { id, qty }, extra }. The grade's purses in Abyssal Pieces of the ring it lies
+ * in, one kind of abyssal goods for the Pitch (as many as the Pitch, fewer the deeper the ring: they are worth more), and
+ * the grade's extra rolls as at home.
+ */
+export function abyssPrizeOf(grade, ring, r = Math.random) {
+  const p = PRIZES[grade] ?? PRIZES[1];
+  const tier = RING_TIER[ring] ?? 1;
+  const list = ABYSS_GOODS[tier] ?? ABYSS_GOODS[1];
+  const [lo, hi] = p.pitch;
+  const qty = Math.max(1, Math.round((lo + Math.floor(r() * (hi - lo + 1))) / tier));
+  const id = list[Math.floor(r() * list.length) % list.length];
+  const extra = p.extra.filter(([, chance]) => r() < chance).map(([k]) => k);
+  return { ap: Math.round(p.purses * (RING_AP[ring] ?? RING_AP.sea)), goods: { id, qty }, extra };
+}
+
 /** A dig on `at` ({ q, r }) with map `m`: 'found', 'nothing', or 'apart' (the wrong dig that ends the map). */
 export function digOutcome(m, at) {
   if (m.q === at.q && m.r === at.r) return 'found';
@@ -246,9 +274,12 @@ export function digOutcome(m, at) {
 
 const int = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
 const coord = (x) => int(x, -512, 511);
+/** `{ m: 'abyss' }` for a thing on the Abyss, nothing for the world map's (a save from before the Abyss has no `m`). */
+const onMap = (x) => (x?.m === 'abyss' ? { m: 'abyss' } : {});
 /**
- * `record.maps` from the save: { n (maps read), held: [{ id, grade, q, r, facts, dug, at }], left: [{ q, r, grade, band }],
- * found, lost (counts for the Journal), dig?: { id, q, r, start, end } (the one dig running) }.
+ * `record.maps` from the save: { n (maps read), held: [{ id, grade, q, r, m?, facts, dug, at }], left: [{ q, r, m?, grade,
+ * band }], found, lost (counts for the Journal), dig?: { id, q, r, m?, start, end } (the one dig running) }. `m` is
+ * 'abyss' for a map read on the Abyss (its treasure, its dug hexes and its dig are there) and absent for the world map.
  */
 export function cleanMaps(raw) {
   const src = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
@@ -262,19 +293,19 @@ export function cleanMaps(raw) {
     const dug = [];
     for (const d of Array.isArray(m.dug) ? m.dug : []) if (Array.isArray(d) && coord(d[0]) && coord(d[1]) && !dug.some(([q, r]) => q === d[0] && r === d[1])) dug.push([d[0], d[1]]);
     ids.add(m.id);
-    held.push({ id: m.id, grade: m.grade, q: m.q, r: m.r, facts, dug: dug.slice(0, MAX_WRONG), at: Number.isFinite(m.at) ? m.at : 0 });
+    held.push({ id: m.id, grade: m.grade, q: m.q, r: m.r, ...onMap(m), facts, dug: dug.slice(0, MAX_WRONG), at: Number.isFinite(m.at) ? m.at : 0 });
     if (held.length >= MAX_HELD) break;
   }
   const left = [];
   for (const x of Array.isArray(src.left) ? src.left : []) {
     if (x === null || typeof x !== 'object' || !coord(x.q) || !coord(x.r) || !GRADES.includes(x.grade) || typeof x.band !== 'string' || !WORD.test(x.band)) continue;
-    if (left.some((y) => y.q === x.q && y.r === x.r)) continue;
-    left.push({ q: x.q, r: x.r, grade: x.grade, band: x.band });
+    if (left.some((y) => y.q === x.q && y.r === x.r && y.m === onMap(x).m)) continue;
+    left.push({ q: x.q, r: x.r, ...onMap(x), grade: x.grade, band: x.band });
     if (left.length >= LEFT_MAX) break;
   }
   const d = src.dig;
   const dig = d !== null && typeof d === 'object' && typeof d.id === 'string' && held.some((m) => m.id === d.id) && coord(d.q) && coord(d.r) && Number.isFinite(d.start) && Number.isFinite(d.end) && d.end >= d.start
-    ? { id: d.id, q: d.q, r: d.r, start: d.start, end: d.end } : undefined;
+    ? { id: d.id, q: d.q, r: d.r, ...onMap(d), start: d.start, end: d.end } : undefined;
   const out = { n: int(src.n, 0, 1e9) ? src.n : 0, held, left, found: int(src.found, 0, 1e9) ? src.found : 0, lost: int(src.lost, 0, 1e9) ? src.lost : 0 };
   if (dig !== undefined) out.dig = dig;
   return out;

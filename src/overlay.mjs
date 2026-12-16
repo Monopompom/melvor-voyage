@@ -17,7 +17,8 @@ export function install(ctx, { state, terrainMod, log }) {
   const tintFor = (hex) => {
     if (state.terrain === undefined || !state.settings.overlay()) return undefined;
     if (!hex.isFullySurveyed) return undefined;
-    const rec = state.terrain.get(hex.q, hex.r);
+    // The record of the hex's own map: the world map and the Abyss share hex numbers.
+    const rec = state.recordAt(hex);
     if (rec === undefined) return undefined;
     if (rec.cloud === true) return terrainMod.CLOUD_INFO.colour;
     if (rec.ice === true) return terrainMod.ICE_INFO.colour;
@@ -44,7 +45,14 @@ export function install(ctx, { state, terrainMod, log }) {
   let markLayer;
   let markTicker;
   let drawnScale;
-  const unKey = (key) => { const r512 = ((key % 1024) + 1024) % 1024; return { q: (key - r512) / 1024, r: r512 - 512 }; };
+  // A mark's key is terrain.hexKey(q, r, m): the Abyss's sit 1 << 20 above the world map's.
+  const ABYSS_KEY = 1 << 20;
+  const unKey = (key) => {
+    const m = key >= ABYSS_KEY ? 'abyss' : undefined;
+    const k = m === undefined ? key : key - ABYSS_KEY;
+    const r512 = ((k % 1024) + 1024) % 1024;
+    return { q: (k - r512) / 1024, r: r512 - 512, m };
+  };
   function drawMarks() {
     try {
       if (typeof cartographyMap === 'undefined' || cartographyMap.viewport === undefined || typeof PIXI === 'undefined') return;
@@ -70,8 +78,11 @@ export function install(ctx, { state, terrainMod, log }) {
       const radius = Math.max(...points.map(Math.abs));
       const width = Math.min(MARK_WIDTH_PX / (vp.scaled || 1), radius * MARK_MAX_SHARE);
       markLayer.lineStyle({ width, color: MARK_COLOUR, alpha: 1, alignment: 0 });
+      const shown = state.mapM?.();
       for (const key of state.mapMarks) {
-        const { q, r } = unKey(key);
+        const { q, r, m } = unKey(key);
+        // Only the marks of the map drawn: an Abyss mark never lands on its world twin, nor the other way.
+        if (m !== shown) continue;
         const hex = map.getHex(new HexCoords(q, r));
         if (hex === undefined) continue;
         const o = map.getHexOrigin(hex);
@@ -126,7 +137,8 @@ export function install(ctx, { state, terrainMod, log }) {
       // The polygon's points are from the hex's origin (its box's corner): the centre is the middle of the box.
       const mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
       const tall = Math.max(...ys) - Math.min(...ys);
-      const info = terrainMod.STORM_INFO;
+      // The map shown's storms: on the Abyss its void squalls, violet where the world's storms are grey.
+      const info = state.onAbyss?.() === true ? state.weather.squallInfo ?? terrainMod.STORM_INFO : terrainMod.STORM_INFO;
       const edge = Math.min(4 / (vp.scaled || 1), tall * 0.05);
       for (const st of storms) {
         stormLayer.lineStyle({ width: edge, color: info.edge, alpha: 0.85, alignment: 0 });
@@ -174,10 +186,12 @@ export function install(ctx, { state, terrainMod, log }) {
     const step = state.weather.stepMs?.() ?? 30 * 60000;
     const out = [];
     const seen = new Set();
+    // The storms are the map shown's; Pilotage is asked about that map's hexes (the Abyss's areas are its rings).
+    const m = state.mapM?.();
     for (let k = 1; k <= TRACK_STEPS; k++) {
       for (const st of state.weather.stormsAt(now + k * step)) {
         const id = `${st.q},${st.r}`;
-        if (seen.has(id) || !(P.seesStormAt ?? P.seesForecast)({ q: st.q, r: st.r })) continue;
+        if (seen.has(id) || !(P.seesStormAt ?? P.seesForecast)({ q: st.q, r: st.r, ...(m === undefined ? {} : { m }) })) continue;
         seen.add(id);
         out.push({ q: st.q, r: st.r, k });
       }
@@ -219,7 +233,7 @@ export function install(ctx, { state, terrainMod, log }) {
     }
     return text.texture;
   };
-  const folkKey = (vp, map) => `${folkStamp}|${vp?.scaled}|${map?.id}|${cartographyMap.lastDrawnMap === map}|${state.active?.()}|${state.folksGuarded === true}`;
+  const folkKey = (vp, map) => `${folkStamp}|${state.mapM?.()}|${vp?.scaled}|${map?.id}|${cartographyMap.lastDrawnMap === map}|${state.active?.()}|${state.folksGuarded === true}`;
   function drawFolks() {
     try {
       if (typeof cartographyMap === 'undefined' || cartographyMap.viewport === undefined || typeof PIXI === 'undefined') return;
@@ -246,10 +260,12 @@ export function install(ctx, { state, terrainMod, log }) {
       bindFolkHover();
       if (map === undefined || cartographyMap.lastDrawnMap !== map || !state.active?.() || !state.folksGuarded) return;
       const counts = new Map();
+      const shown = state.mapM?.();
       for (const f of state.folksApi?.()?.folks() ?? []) {
-        if (f.place === null || f.travel !== 'idle') continue;
+        // A Folk's place with no map is on the world map: no badge for it while the Abyss is drawn.
+        if (f.place === null || f.travel !== 'idle' || state.mOf?.(f.place) !== shown) continue;
         const key = `${f.place.q},${f.place.r}`;
-        counts.set(key, { q: f.place.q, r: f.place.r, n: (counts.get(key)?.n ?? 0) + 1, stop: counts.get(key)?.stop ?? state.haul?.markAt?.(f.place.q, f.place.r) });
+        counts.set(key, { q: f.place.q, r: f.place.r, n: (counts.get(key)?.n ?? 0) + 1, stop: counts.get(key)?.stop ?? state.haul?.markAt?.(f.place.q, f.place.r, state.mOf?.(f.place)) });
       }
       if (counts.size === 0) return;
       const points = cartographyMap.hexPolygon?.points;
@@ -319,7 +335,8 @@ export function install(ctx, { state, terrainMod, log }) {
     if (spot === undefined) { hideFolkTip(); return; }
     const key = `${spot.q},${spot.hr}`;
     if (key === tipKey) return;
-    const folks = (state.folksApi?.()?.folks() ?? []).filter((f) => f.travel === 'idle' && f.place !== null && f.place.q === spot.q && f.place.r === spot.hr);
+    const shown = state.mapM?.();
+    const folks = (state.folksApi?.()?.folks() ?? []).filter((f) => f.travel === 'idle' && f.place !== null && f.place.q === spot.q && f.place.r === spot.hr && state.mOf?.(f.place) === shown);
     if (folks.length === 0) { hideFolkTip(); return; }
     const vp = cartographyMap.viewport;
     const canvas = canvasOf();

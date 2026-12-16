@@ -5,6 +5,9 @@
 // the game's. A running task is replaced after a confirm. The rules are pure (slayer-model.mjs); this module draws.
 //
 // The save: `record.slayer.taken` (v31), { "port_tier": { season, monster } } for the contracts taken this season.
+//
+// Two maps (Into the Abyss): the Crimson Village's board posts the Abyssal Slayer tiers, each monster fought near it on
+// the Abyss; the world's ports post the Melvor tiers as before. A port's places are read on its own map's table.
 
 const NO_CONTRACTS = ['FakePort'];
 
@@ -14,26 +17,39 @@ export function install(ctx, { state, SM, M, terrainMod, hexes, log }) {
   const skill = () => state.voyageSkill?.();
   const notify = (text, kind = 'success') => { try { notifyPlayer(game.slayer, text, kind); } catch {} };
   const ports = new Map(hexes.filter((h) => h.cloud !== true && (h.f ?? []).includes('port') && !NO_CONTRACTS.includes(h.poi)).map((h) => [h.poi, { poi: h.poi, q: h.q, r: h.r }]));
+  // The Crimson Village's quay (cargo.mjs, installed before this module), with `m: 'abyss'`.
+  for (const p of state.cargo?.allPorts?.() ?? []) if (p.m === 'abyss') ports.set(p.poi, p);
   const here = () => state.cargo?.portHere?.()?.poi;
   const seedOf = () => { try { return game.characterName ?? 'captain'; } catch { return 'captain'; } };
   const season = () => M.seasonOf(Date.now());
-  const known = (h) => state.knowledge?.isKnown(state.terrain.get(h.q, h.r) ?? h) ?? true;
+  // The places a contract names are read on its port's map's table, wherever the player stands.
+  const tableOf = (port) => state.terrain?.for?.(port?.m === 'abyss' ? 'abyss' : undefined) ?? state.terrain;
+  const known = (h, port) => state.knowledge?.isKnown(tableOf(port).get(h.q, h.r) ?? h) ?? true;
+  const ABYSSAL = 'melvorItA:Abyssal';
   const changed = () => { const s = skill(); if (s !== undefined) s.renderQueue.page = true; state.onSettingsChange(); };
 
-  /** The Slayer tiers the game lets you roll now, in its order (the Melvor realm; Abyss tiers are not on the map). */
-  const tiers = () => {
+  /**
+   * The Slayer tiers the game lets you roll now, in its order: the Melvor realm's at a world port, the Abyssal
+   * realm's at the Crimson Village (by your Slayer level and abyssal level, each within its cap).
+   */
+  const tiers = (port) => {
     const sl = game.slayer;
-    return game.combat.slayerTask.categories.allObjects.filter((c) => c.realm === game.defaultRealm && (c.abyssalLevel ?? 0) === 0
+    const all = game.combat.slayerTask.categories.allObjects;
+    if (port?.m === 'abyss') {
+      return all.filter((c) => c.realm?.id === ABYSSAL && c.level <= sl.level && c.level <= (sl.currentLevelCap ?? Infinity)
+        && (c.abyssalLevel ?? 0) <= (sl.abyssalLevel ?? 0) && (c.abyssalLevel ?? 0) <= (sl.currentAbyssalLevelCap > 0 ? sl.currentAbyssalLevelCap : Infinity));
+    }
+    return all.filter((c) => c.realm === game.defaultRealm && (c.abyssalLevel ?? 0) === 0
       && c.level <= sl.level && c.level <= (sl.currentLevelCap ?? Infinity));
   };
   /** A monster's area and its nearest known hex from `from`: { area, hex, d }; d 0 for an area fought anywhere. */
   const whereFrom = (monster, from) => {
     const area = game.getMonsterArea(monster);
-    const places = area !== undefined && typeof area.id === 'string' ? state.terrain.placesFor(area.id) : [];
+    const places = area !== undefined && typeof area.id === 'string' ? tableOf(from).placesFor(area.id) : [];
     if (places.length === 0) return { area, hex: undefined, d: 0 };
     let best;
     for (const h of places) {
-      if (!known(h)) continue;
+      if (!known(h, from)) continue;
       const d = SM.hexDist(from, h);
       if (best === undefined || d < best.d) best = { hex: h, d };
     }
@@ -96,7 +112,7 @@ export function install(ctx, { state, SM, M, terrainMod, hexes, log }) {
     const areaName = c.area?.name ?? '';
     lines.push(`<div class="text-muted">${esc(c.hex === undefined ? t('MOD_VOY_CONTRACT_ANYWHERE')
       : c.d === 0 ? t('MOD_VOY_CONTRACT_AT_HERE', { area: areaName })
-      : t('MOD_VOY_CONTRACT_AT', { area: areaName, n: `${c.d}`, dir: dirWord(terrainMod.directionLabel(port, c.hex)) }))}</div>`);
+      : t(c.d === 1 ? 'MOD_VOY_CONTRACT_AT_ONE' : 'MOD_VOY_CONTRACT_AT', { area: areaName, n: `${c.d}`, dir: dirWord(terrainMod.directionLabel(port, c.hex)) }))}</div>`);
     const cost = costBlock(c.tier);
     const taken = SM.isTaken(rec.taken, poi, c.tier.localID, season());
     const task = game.combat.slayerTask;
@@ -116,7 +132,7 @@ export function install(ctx, { state, SM, M, terrainMod, hexes, log }) {
     if (rec === undefined) return `<div class="text-warning">${esc(t('MOD_VOY_PAGE_NO_SHIP'))}</div>`;
     if (NO_CONTRACTS.includes(poi)) return `<div class="voyage-cargo-empty">${esc(t('MOD_VOY_CARGO_FAKE'))}</div>`;
     let out = `<div class="voyage-cargo-head">${esc(t('MOD_VOY_CONTRACT_HEAD'))}</div>`;
-    const list = tiers().map((tier) => contractFor(poi, tier)).filter((c) => c !== undefined);
+    const list = tiers(ports.get(poi)).map((tier) => contractFor(poi, tier)).filter((c) => c !== undefined);
     out += list.length === 0 ? `<div class="voyage-cargo-empty">${esc(t('MOD_VOY_CONTRACT_NONE'))}</div>` : list.map((c) => row(c, poi, rec)).join('');
     return `${out}<div class="voyage-cargo-foot text-muted">${esc(t('MOD_VOY_CONTRACT_FOOT', { when: state.cargo?.untilNext?.() ?? '' }))}</div>`;
   };

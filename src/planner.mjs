@@ -11,6 +11,16 @@
 // Home port (save v29 `home`, `recent`): a place on the map set as home from the map's panel, one click from a plan on
 // the page and in the panel; and the last places set off for, kept as ids (voyage-model.mjs recentEntry) and planned
 // again from the empty block.
+//
+// Two maps (the Abyss): a target's hexes, the home and the recent places keep their map (`m: 'abyss'` on the Abyss).
+// A target with hexes on the map you are on is planned there. One wholly on the other map is planned through the portal
+// (the user, 16 Dec 2026: "it counts route till the portal to Abyss and then on the other side up untill task location
+// in the Abyss"): this map's way to its portal (on it or next to it), the step through, the other map's way from where
+// the step puts you (the Swirling Gate going in, the hex you stepped in from coming out). The far leg is an estimate:
+// it is priced with the vessels where the portal will leave them and the cheapest way, and planned again once across.
+// Set off sails the first leg, steps through (abyss.mjs step: refused in a raid, under way, with a hull hauled out),
+// then sails the rest; the arrival pick starts at the end. The crossing under way is kept in memory, not in the save:
+// a reload before the step leaves you at the portal with the plan gone.
 
 const VOYAGE_PAGE = 'voyage:Voyage';
 const CARTOGRAPHY_PAGE = 'melvorAoD:Cartography';
@@ -33,7 +43,14 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   const open = () => usable() && skill().level >= model.PLAN_LEVEL;
   const owned = () => usable() && skill().record.navigator === true;
   const live = () => game.cartography?.activeMap;
-  const liveHex = (q, r) => { try { return live()?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
+  const isShown = (m) => (m === 'abyss') === (state.onAbyss?.() === true);
+  /** The game hex of a saved hex on the map shown now; undefined for one on the other map. */
+  const liveHex = (q, r, m) => { if (!isShown(m)) return undefined; try { return live()?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
+  /** The game hex of a saved hex on its own map, shown or not (a name, a picture). */
+  const mapOfM = (m) => { try { return m === 'abyss' ? state.abyss?.map : game.cartography?.worldMaps.getObjectByID('melvorAoD:Melvor'); } catch { return undefined; } };
+  const hexOn = (q, r, m) => { try { return mapOfM(m)?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
+  /** A map's own name in the player's language ("Melvor", "The Abyss"). */
+  const mapName = (m) => mapOfM(m)?.name ?? '';
   /** Coordinates in a name saved before build .587 keep a plain space: made unbreakable where shown. */
   const nb = (s) => String(s).replace(/\((-?\d+), (-?\d+)\)/g, '($1,\u00a0$2)');
   const at = (hex) => { try { const o = hex.to_oddq(); return `(${o.col},\u00a0${o.row})`; } catch { return `(${hex.q},\u00a0${hex.r})`; } };
@@ -56,7 +73,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const b = sh?.boat?.();
     const g = sh?.big?.();
     let surveyed = 0;
-    for (const h of target.hexes) if (liveHex(h.q, h.r)?.isFullySurveyed === true) surveyed++;
+    for (const h of target.hexes) if (hexOn(h.q, h.r, h.m)?.isFullySurveyed === true) surveyed++; // the other map's too: a plan through the portal
     return `${by}|${map?.id}|${from?.q},${from?.r}|${targetId(target)}|${surveyed}|${b?.q},${b?.r},${b?.cond},${b?.aboard}|${g?.q},${g?.r},${g?.cond}|${state.terrain?.version}|${state.knowledge?.version}|${state.land?.speed?.()}|${state.gear?.pace?.()}|${state.weather?.key?.() ?? ''}|${state.weather?.windKey?.() ?? ''}`;
   };
   /** The nearest of the target's hexes by route: { dest, path (game order: destination first) } or a reason. */
@@ -64,10 +81,16 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const map = live();
     const from = map?.playerPosition;
     if (map === undefined || from === undefined) return { why: 'noway' };
-    const hexes = target.hexes.map((h) => liveHex(h.q, h.r)).filter((h) => h !== undefined);
-    if (hexes.some((h) => h === from)) return { why: 'here', dest: from };
+    const hexes = target.hexes.map((h) => liveHex(h.q, h.r, h.m)).filter((h) => h !== undefined);
     const by = routeBy();
-    const key = by === 'cheap' ? undefined : routeKey(by);
+    return routeTo(map, from, hexes, by, by === 'cheap' ? undefined : routeKey(by));
+  };
+  /**
+   * The nearest of `hexes` (game hexes of `map`) by route from `from`, by the measure `by`: { dest, path } or a reason.
+   * `key` memoises a chosen route's search (routeKey); the cheapest is the game's own computePath, on any map.
+   */
+  const routeTo = (map, from, hexes, by, key) => {
+    if (hexes.some((h) => h === from)) return { why: 'here', dest: from };
     if (key !== undefined && routeMemo?.key === key && performance.now() - routeMemo.at < ROUTE_MEMO_MS) return routeMemo.value;
     const near = hexes.filter((h) => h.isFullySurveyed)
       .sort((a, b) => terrainMod.hexDistance(from, a) - terrainMod.hexDistance(from, b)).slice(0, CANDIDATES);
@@ -95,8 +118,15 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
    */
   const pathFor = (map, start, goal) => {
     if (cheapest || target === undefined || map !== live() || start !== map.playerPosition || routeBy() === 'cheap') return undefined;
-    if (!target.hexes.some((h) => h.q === goal.q && h.r === goal.r)) return undefined;
-    const r = route();
+    const goalAt = terrainMod.at(goal, state.mOf(goal));
+    let r;
+    if (target.hexes.some((h) => terrainMod.sameHex(h, goalAt))) r = route();
+    else {
+      // A plan through the portal: its first leg, when the goal is the hex by the portal it heads for.
+      const c = crossing();
+      if (c === undefined || !c.ring.some((h) => terrainMod.sameHex(h, goalAt))) return undefined;
+      r = routeToPortal(c);
+    }
     if (r.path === undefined || r.dest !== goal) return undefined;
     const path = [...r.path];
     if (r.path.voyageModes !== undefined) path.voyageModes = [...r.path.voyageModes];
@@ -146,7 +176,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const g = sh?.big?.();
     const st = state.stores;
     let surveyed = 0;
-    for (const h of target.hexes) if (liveHex(h.q, h.r)?.isFullySurveyed === true) surveyed++;
+    for (const h of target.hexes) if (hexOn(h.q, h.r, h.m)?.isFullySurveyed === true) surveyed++; // the other map's too: a plan through the portal
     const bank = st?.enabled?.() === true ? st.loadable().map((x) => `${x.item.id}:${x.qty}`).join(',') : '';
     const have = st?.stores?.();
     return `${map?.id}|${from?.q},${from?.r}|${targetId(target)}|${surveyed}|${b?.q},${b?.r},${b?.cond},${b?.aboard}|${g?.q},${g?.r},${g?.cond}|${state.terrain?.version}|${state.knowledge?.version}|${have?.food},${have?.fuel}|${bank}|${state.crew?.count?.()}|${state.land?.tier?.()}|${sh?.enabled?.()}|${st?.supplyVersion?.() ?? 0}|${routeBy()}`;
@@ -165,8 +195,18 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     return value;
   };
   const computeNow = () => {
+    const c = crossing();
+    if (c !== undefined) return crossPlan(c);
     const r = route();
     if (r.path === undefined) return r;
+    return planLeg(r);
+  };
+  /**
+   * One leg's plan along a route `r` ({ dest, path }): { ...r, walk, steps, split, costs, counts, refused, refusedHint }.
+   * `start` (the far leg of a plan through the portal): { have (the stores and hulls it starts with), bank (what is
+   * left to load), wait (ms from now until it begins) }; by default the stores and the bank as they are now.
+   */
+  const planLeg = (r, start) => {
     const walk = [...r.path].reverse();
     const n = walk.length - 1;
     const steps = state.ship?.stepsOf?.(r.path) ?? [];
@@ -176,9 +216,9 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
       // Hull condition: the boat's, or with the big ship (build .150) each vessel's own.
       const sh = state.ship;
       const on = sh?.boat?.() != null && sh.enabled();
-      const have = { ...st.stores(), ...(!on ? {} : sh.big?.() != null ? { conds: { boat: sh.cond('boat'), ship: sh.cond('ship') } } : { cond: sh.cond('boat') }) };
+      const have = start?.have ?? { ...st.stores(), ...(!on ? {} : sh.big?.() != null ? { conds: { boat: sh.cond('boat'), ship: sh.cond('ship') } } : { cond: sh.cond('boat') }) };
       const cap = st.capacity();
-      const bank = st.loadable().map((x) => ({ id: x.item.id, kind: x.kind, unit: x.unit, qty: x.qty }));
+      const bank = start?.bank ?? st.loadable().map((x) => ({ id: x.item.id, kind: x.kind, unit: x.unit, qty: x.qty }));
       const price = (h, from, to) => st.priceSteps(h, steps.slice(from, to), walk[to]);
       // Local supply (4.4a): each stop's stock as it will be on arrival, the route's own step times with Timed travel
       // (now with it off: the trip is one move). Set off checks again when it is pressed.
@@ -189,7 +229,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
           if (Array.isArray(ms)) { arrive = [0]; for (const x of ms) arrive.push(arrive[arrive.length - 1] + x); }
         } catch (e) { log('plan arrival times failed', e); }
       }
-      const t0 = state.gameNow?.() ?? Date.now();
+      const t0 = (state.gameNow?.() ?? Date.now()) + (start?.wait ?? 0);
       // A place in reach of two stops gives once (build .520): the second stop finds what the first took gone. Taken
       // off the stock on arrival, which counts the refill since the first stop as lost (it plans a little short).
       const loadAt = (i, h, stock, taken) => {
@@ -224,6 +264,125 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
       }
     } catch (e) { log('plan careen check failed', e); }
     return { ...r, walk, steps, split, costs, counts, refused, refusedHint };
+  };
+
+  // ---- through the portal ------------------------------------------------------------------------------------------
+  /** The way across for the target (plan-model crossingFor) with the hexes this map's portal is used from, or undefined. */
+  const crossing = () => {
+    const a = state.abyss;
+    if (a === undefined || target === undefined) return undefined;
+    const m = state.mapM?.();
+    const c = P.crossingFor(target.hexes, m, true);
+    return c === undefined ? undefined : { ...c, from: m, ring: P.portalRing(m === 'abyss' ? a.GATE : a.PORTAL, m) };
+  };
+  /** This map's way to the nearest hex its portal is used from, by the route choice in force. */
+  const routeToPortal = (c) => {
+    const map = live();
+    const from = map?.playerPosition;
+    if (map === undefined || from === undefined) return { why: 'noway' };
+    const hexes = c.ring.map((h) => liveHex(h.q, h.r, h.m)).filter((h) => h !== undefined);
+    const by = routeBy();
+    return routeTo(map, from, hexes, by, by === 'cheap' ? undefined : `${routeKey(by)}|portal`);
+  };
+  /** Where the step puts you on the other map (a game hex): the Swirling Gate going in, the hex you stepped in from coming out. */
+  const arrivalOf = (c) => {
+    try {
+      const other = mapOfM(c.to);
+      return c.dir === 'in' ? other?.getHex(new HexCoords(state.abyss.GATE.q, state.abyss.GATE.r)) : other?.playerPosition;
+    } catch { return undefined; }
+  };
+  /**
+   * Runs `fn` with the vessels where the portal will leave them by `hex` (as ship.mjs carries them: on it at sea, else
+   * the sea beside it), so the far map's pathing and pricing find them there. Put back afterwards in the same call:
+   * nothing is told, drawn or saved in between.
+   */
+  const withVesselsBy = (hex, fn) => {
+    const r = record();
+    const sh = state.ship;
+    if (r === undefined || hex === undefined || sh?.enabled?.() !== true || (r.boat == null && r.ship == null)) return fn();
+    let spot;
+    try {
+      const rec = sh.recOf(hex);
+      spot = terrainMod.isSea(rec) && rec.cloud !== true ? rec : sh.dockOf?.(hex) ?? rec;
+    } catch (e) { log('far-side vessels failed', e); return fn(); }
+    const boat = r.boat;
+    const ship = r.ship;
+    const next = P.vesselsAt(boat, ship, { q: spot.q, r: spot.r, ...(state.mOf(hex) === 'abyss' ? { m: 'abyss' } : {}) });
+    try {
+      if (boat != null) r.boat = next.boat;
+      if (ship != null) r.ship = next.ship;
+      return fn();
+    } finally {
+      if (boat != null) r.boat = boat;
+      if (ship != null) r.ship = ship;
+    }
+  };
+  /** What the bank still holds to load after a leg's loadings (the last one's), or undefined when it loads nothing. */
+  const bankAfter = (leg) => {
+    const loads = [leg.split.depart, ...leg.split.legs.map((l) => l.load)].filter((l) => l !== undefined);
+    return loads.length === 0 ? undefined : loads[loads.length - 1].bank;
+  };
+  /** A leg's time and hungry surcharge with Timed travel, and what the stores lose on the way: { ms, stepMs, hungry, rot }. */
+  const legTimes = (leg) => {
+    const out = { ms: 0, stepMs: undefined, hungry: { gp: 0, ap: 0, hexes: 0 }, rot: undefined };
+    const clock = state.clock;
+    if (leg?.path === undefined || clock?.on?.() !== true) return out;
+    try {
+      const info = clock.routeInfo(leg.path);
+      out.ms = info.ms;
+      out.stepMs = info.stepMs;
+      out.hungry = { gp: info.hungryGp ?? 0, ap: info.hungryAp ?? 0, hexes: info.plan?.plan?.hungry?.length ?? 0 };
+    } catch (e) { log('plan time failed', e); }
+    try { if (leg.split.ok && out.stepMs !== undefined) out.rot = state.stores?.spoilAhead?.(leg.path, out.stepMs, leg.split); } catch (e) { log('plan spoilage failed', e); }
+    return out;
+  };
+  /**
+   * The plan through the portal: { cross: { dir, to, from, near (this map's leg, undefined when you stand by the
+   * portal), far (the other map's, undefined when you arrive on the target), nearTimes, farTimes, arrival }, dest (the
+   * near leg's end), path (its route), costs and counts of both legs, split { ok, why, have }, refused }; or { why,
+   * cross: { failed: 'near' | 'far' } } when a leg has no way.
+   */
+  const crossPlan = (c) => {
+    const map = live();
+    const from = map?.playerPosition;
+    if (map === undefined || from === undefined) return { why: 'noway' };
+    const rA = routeToPortal(c);
+    if (rA.path === undefined && rA.why !== 'here') return { why: rA.why, dest: undefined, cross: { ...c, failed: 'near' } };
+    const near = rA.path === undefined ? undefined : planLeg(rA);
+    const nearTimes = legTimes(near);
+    const arrival = arrivalOf(c);
+    const other = mapOfM(c.to);
+    if (arrival === undefined || other === undefined) return { why: 'noway', dest: near?.dest ?? from, cross: { ...c, failed: 'far' } };
+    let far;
+    let farTimes;
+    const was = cheapest;
+    try {
+      withVesselsBy(arrival, () => {
+        const hexes = c.hexes.map((h) => hexOn(h.q, h.r, h.m)).filter((h) => h !== undefined);
+        const rB = routeTo(other, arrival, hexes, 'cheap');
+        if (rB.path === undefined) { far = rB; return; }
+        const start = near === undefined ? undefined : near.split.ok ? { have: near.split.have, bank: bankAfter(near), wait: nearTimes.ms } : undefined;
+        far = planLeg(rB, start);
+        farTimes = legTimes(far);
+      });
+    } catch (e) { log('far leg failed', e); far = { why: 'noway' }; } finally { cheapest = was; }
+    if (far.path === undefined && far.why !== 'here') return { why: far.why, dest: near?.dest ?? from, cross: { ...c, failed: 'far' } };
+    if (far.path === undefined) far = undefined;
+    const legs = [near, far].filter((l) => l !== undefined);
+    // Both legs' prices in one Costs: the Cost row's totals and the purse check.
+    const cur = legs.reduce((acc, l) => P.addQuantities(acc, l.costs?.getCurrencyQuantityArray?.() ?? [], 'currency'), []);
+    const items = legs.reduce((acc, l) => P.addQuantities(acc, l.costs?.getItemQuantityArray?.() ?? [], 'item'), []);
+    let costs;
+    try {
+      costs = new Costs(game);
+      for (const { currency, quantity } of cur) if (quantity > 0) costs.addCurrency(currency, quantity);
+      for (const { item, quantity } of items) if (quantity > 0) costs.addItem(item, quantity);
+    } catch (e) { log('crossing costs failed', e); costs = undefined; }
+    const bad = legs.find((l) => !l.split.ok);
+    const split = { ok: bad === undefined, why: bad?.split.why, have: (far ?? near)?.split.have, legs: [] };
+    const refusedBy = legs.find((l) => l.refused !== undefined);
+    return { cross: { ...c, near, far, nearTimes, farTimes: farTimes ?? legTimes(undefined), arrival }, dest: near?.dest ?? from, path: near?.path,
+      costs, counts: P.addCounts(near?.counts, far?.counts), split, refused: refusedBy?.refused, refusedHint: refusedBy?.refusedHint };
   };
 
   // ---- arrival -----------------------------------------------------------------------------------------------------
@@ -386,6 +545,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   };
   const sail = () => {
     const plan = compute();
+    if (plan?.cross !== undefined) { sailCross(plan); return; }
     if (plan?.path === undefined || !plan.split.ok || plan.refused !== undefined || !owned() || !(plan.costs?.checkIfOwned() ?? true)) return;
     const name = target.name;
     // Timed travel (phase 5a): the whole route becomes one voyage, loading at the planned stops, the pick started on
@@ -422,7 +582,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   const forTravel = (path) => {
     if (!open() || target === undefined) return undefined;
     const plan = compute();
-    const how = P.travelHandover(target.hexes, path, plan?.path);
+    const how = P.travelHandover(target.hexes, path, plan?.path, state.mOf(path?.[0]));
     if (how === 'none') return undefined;
     const stops = how === 'route' && plan.split?.ok === true && plan.refused === undefined && owned() && (plan.costs?.checkIfOwned() ?? true);
     return {
@@ -448,7 +608,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   const travelInstant = (path, travel) => {
     if (!open() || target === undefined) return undefined;
     const plan = compute();
-    const how = P.travelHandover(target.hexes, path, plan?.path);
+    const how = P.travelHandover(target.hexes, path, plan?.path, state.mOf(path?.[0]));
     if (how === 'none') return undefined;
     if (how === 'route' && plan.split?.ok === true && plan.refused === undefined && owned() && (plan.costs?.checkIfOwned() ?? true)) {
       sailLegs(plan, target.name);
@@ -467,16 +627,21 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     refresh();
     return true;
   };
-  /** The instant way (Timed travel off): leg by leg through movePlayer, loading here first and at the planned stops. */
-  const sailLegs = (plan, name) => {
+  /**
+   * The instant way (Timed travel off): leg by leg through movePlayer, loading here first and at the planned stops.
+   * `then` (a plan through the portal): called at the leg's end instead of the arrival, the plan handed to it.
+   */
+  const sailLegs = (plan, name, then) => {
     const cart = game.cartography;
-    remember(target);
+    remember(then === undefined ? target : pending?.target ?? target);
     if (plan.split.depart !== undefined) loadHere();
     for (const leg of plan.split.legs) {
       const path = P.legPath(plan.walk, leg.from, leg.to, plan.path.voyageModes);
       try { cart.movePlayer(path, false); } catch (e) { log('plan leg failed', e); }
       if (cart.activeMap?.playerPosition !== plan.walk[leg.to]) {
         notify(t('MOD_VOY_PLAN_STOPPED', { at: at(cart.activeMap?.playerPosition ?? plan.walk[leg.from]) }), 'danger');
+        // A crossing stopped short keeps its plan in the block, to be set off again from here.
+        if (then !== undefined && pending !== undefined) { target = pending.target; arrivalPick = pending.pick; pending = undefined; }
         try { cart.render(); } catch {}
         refresh();
         return;
@@ -484,12 +649,147 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
       if (leg.load !== undefined) loadHere();
     }
     try { cart.render(); } catch {}
+    if (then !== undefined) { log(`sailed to the portal in ${plan.split.legs.length} leg(s)`); target = undefined; then(); return; }
     log(`sailed to ${name} in ${plan.split.legs.length} leg(s)`);
     notify(t('MOD_VOY_PLAN_ARRIVED', { name }));
     arrive();
     target = undefined;
     refresh();
   };
+
+  // ---- Set off through the portal ---------------------------------------------------------------------------------
+  /**
+   * A crossing under way, until it is through the portal: { target, pick, dir, to, timed } (timed: the near leg is a
+   * Timed travel voyage, so its end is heard through the state listeners). In memory only.
+   */
+  let pending;
+  const crossOk = (plan) => plan.cross.failed === undefined && plan.split.ok && plan.refused === undefined && owned() && (plan.costs?.checkIfOwned() ?? true);
+  /** Set off on a plan through the portal: the near leg (the Set off popup with Timed travel), then continueCross. */
+  const sailCross = (plan) => {
+    if (!crossOk(plan)) return;
+    const X = plan.cross;
+    const go = { target, pick: arrivalPick, dir: X.dir, to: X.to };
+    const near = X.near;
+    const portal = portalNames(X).from;
+    if (near === undefined) {
+      // By the portal already: the step, then the far side.
+      pending = go;
+      remember(target);
+      target = undefined;
+      refresh();
+      continueCross();
+      return;
+    }
+    const clock = state.clock;
+    if (clock?.on?.() === true && typeof clock.confirmSetOff === 'function') {
+      const loads = near.split.legs.filter((leg) => leg.load !== undefined).map((leg) => leg.to);
+      clock.confirmSetOff(near.path, () => { pending = go; sailLegs(near, portal, continueCross); }, undefined, {
+        name: portal,
+        loads,
+        split: near.split,
+        started: () => {
+          remember(go.target);
+          if (near.split.depart !== undefined) loadHere();
+          pending = { ...go, timed: true };
+          target = undefined;
+          try { game.cartography.render(); } catch {}
+          refresh();
+        },
+      });
+      return;
+    }
+    pending = go;
+    sailLegs(near, portal, continueCross);
+  };
+  let crossRetries = 0;
+  let crossTimer;
+  let crossStepping = false;
+  /**
+   * What a crossing under way does next (plan-model crossNext): waits while a voyage runs or the game catches up time
+   * away, steps through by the portal (abyss.mjs step, which says why when it refuses: the plan then stays in the block
+   * to try again), plans and sails the rest once across, or is given up when the voyage stopped short elsewhere.
+   */
+  const continueCross = () => {
+    const go = pending;
+    if (go === undefined || crossStepping) return;
+    const a = state.abyss;
+    if (a === undefined) { pending = undefined; return; }
+    let offline = false;
+    try { offline = game._isInOnlineLoop === false; } catch {}
+    let near = false;
+    try { near = a.portalHere() === go.dir; } catch {}
+    const next = P.crossNext({ pending: go, running: state.clock?.running?.() === true, offline, m: state.mapM?.(), near });
+    if (next === 'wait') {
+      if (offline && crossRetries++ < 600) { clearTimeout(crossTimer); crossTimer = setTimeout(continueCross, 1000); }
+      return;
+    }
+    crossRetries = 0;
+    if (next === 'drop') { pending = undefined; log('crossing given up: the voyage stopped short of the portal'); return; }
+    if (next === 'on') { pending = undefined; onOtherSide(go); return; }
+    crossStepping = true;
+    Promise.resolve().then(() => a.step(go.dir)).then((ok) => {
+      pending = undefined;
+      if (ok === true && state.mapM?.() === go.to) { onOtherSide(go); return; }
+      // Refused (a raid, a hull hauled out): step() said why; the plan waits in the block.
+      target = go.target;
+      arrivalPick = go.pick;
+      refresh();
+    }).catch((e) => { pending = undefined; log('portal step failed', e); target = go.target; arrivalPick = go.pick; refresh(); })
+      .finally(() => { crossStepping = false; });
+  };
+  /** Through the portal: the rest of the way planned on this map and sailed, or left in the block with its reason. */
+  const onOtherSide = (go) => {
+    target = go.target;
+    arrivalPick = go.pick;
+    planMemo = undefined;
+    routeMemo = undefined;
+    const name = target.name;
+    let plan;
+    try { plan = compute(); } catch (e) { log('far leg plan failed', e); }
+    if (plan?.why === 'here') {
+      log(`through the portal at ${name}`);
+      notify(t('MOD_VOY_PLAN_ARRIVED', { name }));
+      arrive();
+      target = undefined;
+      refresh();
+      return;
+    }
+    if (plan !== undefined && plan.cross === undefined && plan.path !== undefined && plan.split?.ok === true && plan.refused === undefined && owned() && (plan.costs?.checkIfOwned() ?? true)) {
+      sailOn(plan, name);
+      return;
+    }
+    notify(t('MOD_VOY_PLAN_CROSS_WAITS', { name }), 'danger');
+    refresh();
+  };
+  /**
+   * The far leg set off without asking again: with Timed travel a voyage with the arrival pick as its start (the Set
+   * off popup only when storms lie ahead, for its wait, or when the clock refuses), else leg by leg.
+   */
+  const sailOn = (plan, name) => {
+    const clock = state.clock;
+    if (clock?.on?.() !== true) { sailLegs(plan, name); return; }
+    let storms = false;
+    try { storms = (clock.routeInfo(plan.path)?.storms?.length ?? 0) > 0; } catch (e) { log('far leg storms failed', e); }
+    const choice = pickChoice();
+    const loads = plan.split.legs.filter((leg) => leg.load !== undefined).map((leg) => leg.to);
+    if (!storms && typeof clock.setOff === 'function' && clock.setOff({ path: plan.path, name, chain: choice === undefined ? [] : [choice], loads })) {
+      remember(target);
+      if (plan.split.depart !== undefined) loadHere();
+      target = undefined;
+      try { game.cartography.render(); } catch {}
+      refresh();
+      return;
+    }
+    sail();
+  };
+  // A Timed travel voyage to the portal ends: the crossing goes on once the voyage's own ending is done.
+  try {
+    state.listeners?.push?.(() => {
+      if (pending?.timed !== true || state.clock?.running?.() === true) return;
+      clearTimeout(crossTimer);
+      crossTimer = setTimeout(continueCross, 0);
+    });
+  } catch (e) { log('crossing listener failed', e); }
 
   // ---- Navigator's Charts ------------------------------------------------------------------------------------------
   const pitch = () => game.items.getObjectByID('voyage:Pitch');
@@ -546,6 +846,45 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const fuel = l.used.filter((u) => u.kind === 'fuel').reduce((s, u) => s + u.added, 0);
     return amounts(food, S.roundFuel(fuel));
   };
+  /** A route's hexes as the Route row writes them; counts of zero drop out ("1 fast travel hop", not "0 on land · 0 at sea · 1 fast travel hop"; the UI/UX review). */
+  const routeBits = (c) => {
+    const parts = [];
+    if (c.land > 0 || (c.sea === 0 && c.hops === 0)) parts.push(`<span class="voyage-plan-bit"><i class="fa fa-shoe-prints"></i>${esc(t('MOD_VOY_PLAN_LAND', { count: `${c.land}` }))}</span>`);
+    if (c.sea > 0) parts.push(`<span class="voyage-plan-bit"><i class="fa fa-water"></i>${esc(t('MOD_VOY_PLAN_SEA', { count: `${c.sea}` }))}</span>`);
+    if (c.hops > 0) parts.push(`<span class="voyage-plan-bit"><i class="fa fa-ship"></i>${esc(t(c.hops === 1 ? 'MOD_VOY_PLAN_HOP' : 'MOD_VOY_PLAN_HOPS', { count: `${c.hops}` }))}</span>`); // one hop, singular (.308, A-23)
+    return parts.join('');
+  };
+  /** The two portals of a crossing in the player's language: `from` the one you step through, `to` the one you come out of. */
+  const portalNames = (X) => {
+    let n = {};
+    try { n = state.abyss.names(); } catch {}
+    return X.dir === 'in' ? { from: n.portal ?? '', to: n.gate ?? '' } : { from: n.gate ?? '', to: n.portal ?? '' };
+  };
+  /** One leg of a crossing as its map's row: its hexes, its time with Timed travel, its price. */
+  const legValue = (leg, times) => {
+    const price = [];
+    try {
+      for (const { currency, quantity } of leg.costs?.getCurrencyQuantityArray?.() ?? []) if (quantity > 0) price.push(costIcon(currency.media, quantity, currency.amount, currency.name));
+      for (const { item, quantity } of leg.costs?.getItemQuantityArray?.() ?? []) if (quantity > 0) price.push(costIcon(item.media, quantity, game.bank.getQty(item), item.name, item.id));
+    } catch {}
+    let time = '';
+    try { if (times.ms > 0) time = `<span class="voyage-plan-bit">${helpLayout.timeHtml(state.clock.duration(times.ms))}</span>`; } catch {}
+    return routeBits(leg.counts) + time + price.join('');
+  };
+  /**
+   * The ledger's rows for a plan through the portal: this map's leg under its map's name, the portal, the other map's
+   * leg (an estimate, said under it). `row(label, value)` is the ledger's.
+   */
+  const crossRows = (X, row) => {
+    const n = portalNames(X);
+    let out = '';
+    if (X.near !== undefined) out += row(mapName(X.from), legValue(X.near, X.nearTimes));
+    out += row(t('MOD_VOY_PLAN_ROW_PORTAL'), `<span><i class="fa fa-circle-notch text-info mr-1" aria-hidden="true"></i>${esc(t('MOD_VOY_PLAN_PORTAL_STEP', { from: n.from, to: n.to }))}</span>`);
+    if (X.far !== undefined) out += row(mapName(X.to), legValue(X.far, X.farTimes) + `<div class="voyage-plan-by-note text-muted">${esc(t('MOD_VOY_PLAN_CROSS_ESTIMATE'))}</div>`);
+    return out;
+  };
+  /** Two legs' spoilage ({ food, fuel }) added up; undefined when neither loses anything. */
+  const addRot = (a, b) => (a === undefined && b === undefined ? undefined : { food: (a?.food ?? 0) + (b?.food ?? 0), fuel: (a?.fuel ?? 0) + (b?.fuel ?? 0) });
   const VERDICT = { food: 'FOOD', fuel: 'FUEL', ashore: 'ASHORE', deep: 'HULL', hull: 'HULL', hullAshore: 'HULL', noway: 'NOWAY', uncharted: 'UNCHARTED', here: 'HERE' };
 
   /** Navigator's Charts for sale: drawn in the Ship block's Shipwright row since build .205 (was under the plan). */
@@ -571,16 +910,23 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     if (target === undefined) return homeSection() + recentSection() + section(`<div class="voyage-empty text-muted">${esc(t('MOD_VOY_PLAN_EMPTY'))}</div><div class="voyage-hold-main"><button type="button" class="btn btn-outline-info" data-voyage-plan="journal">${esc(t('MOD_VOY_PLAN_OPEN_JOURNAL'))}</button></div>`); // the one empty-state form (.309, scan A-21)
     const plan = compute();
     const media = target.media ? `<img class="voyage-plan-icon mr-2" src="${esc(target.media)}" alt="">` : '';
+    // Through the portal (the Abyss): the far leg's end is where you are headed, the near leg's only the portal.
+    const X = plan.cross;
+    const shownDest = X === undefined ? plan.dest : X.far?.dest;
     // Not after a bare hex: its name already is the coordinates (.308, scan A2-17).
-    const destAt = plan.dest !== undefined && !nb(target.name).endsWith(at(plan.dest)) ? ` <span class="text-muted">${at(plan.dest)}</span>` : '';
+    const destAt = shownDest !== undefined && !nb(target.name).endsWith(at(shownDest)) ? ` <span class="text-muted">${at(shownDest)}</span>` : '';
     let out = section(`<div class="voyage-row"><div class="d-flex align-items-center">${media}<div><small class="text-muted d-block">${esc(t('MOD_VOY_PLAN_TO'))}</small><b>${esc(nb(target.name))}</b>${destAt}</div></div>` +
       `<button type="button" class="btn btn-sm btn-outline-info" data-voyage-plan="clear">${esc(t('MOD_VOY_PLAN_CLEAR'))}</button></div>`);
-    if (plan.path === undefined) {
+    if (plan.path === undefined && (X === undefined || X.failed !== undefined)) {
       // Uncharted: where to survey, with the map; a target with no hex on this map says so (.309, scan A2-27).
-      const onMap = target.hexes.map((h) => liveHex(h.q, h.r)).filter((h) => h !== undefined);
+      const onMap = target.hexes.map((h) => liveHex(h.q, h.r, h.m)).filter((h) => h !== undefined);
       let verdict = t(`MOD_VOY_PLAN_VERDICT_${VERDICT[plan.why] ?? 'NOWAY'}`);
       let more = '';
-      if (plan.why === 'uncharted' && onMap.length > 0) {
+      if (X !== undefined) {
+        // Through the portal with no way on one side: the verdict, and which side it is.
+        const n = portalNames(X);
+        more = `<div class="text-muted mt-1">${esc(t('MOD_VOY_PLAN_CROSS_VIA', { portal: n.from, map: mapName(X.failed === 'near' ? X.from : X.to) }))}</div>`;
+      } else if (plan.why === 'uncharted' && onMap.length > 0) {
         verdict = t('MOD_VOY_PLAN_VERDICT_UNCHARTED_AT', { at: at(onMap[0]) });
         more = `<div class="voyage-plan-buttons mt-2"><button type="button" class="btn btn-outline-info" data-voyage-plan="map">${esc(t('MOD_VOY_PLAN_SHOW_MAP'))}</button></div>`;
       } else if (onMap.length === 0 && target.hexes.length > 0) verdict = t('MOD_VOY_PLAN_VERDICT_OFF_MAP', { name: target.name });
@@ -595,11 +941,6 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const icon = (path, alt) => `<img class="voyage-plan-ico" src="${ctx.getResourceUrl(path)}" alt="${esc(alt)}">`;
     const arrow = `<span class="voyage-plan-arrow" aria-hidden="true">→</span>`;
     const tone = (v, low) => (v <= 0 ? 'text-danger' : v < low ? 'text-warning' : '');
-    // Counts of zero drop out ("1 fast travel hop", not "0 on land · 0 at sea · 1 fast travel hop"; the UI/UX review).
-    const parts = [];
-    if (c.land > 0 || (c.sea === 0 && c.hops === 0)) parts.push(`<span class="voyage-plan-bit"><i class="fa fa-shoe-prints"></i>${esc(t('MOD_VOY_PLAN_LAND', { count: `${c.land}` }))}</span>`);
-    if (c.sea > 0) parts.push(`<span class="voyage-plan-bit"><i class="fa fa-water"></i>${esc(t('MOD_VOY_PLAN_SEA', { count: `${c.sea}` }))}</span>`);
-    if (c.hops > 0) parts.push(`<span class="voyage-plan-bit"><i class="fa fa-ship"></i>${esc(t(c.hops === 1 ? 'MOD_VOY_PLAN_HOP' : 'MOD_VOY_PLAN_HOPS', { count: `${c.hops}` }))}</span>`); // one hop, singular (.308, A-23)
     // The route choice (round 4): the ship rules' own; the pressed one filled, the game's cheapest way by default.
     const choices = P.routeChoices({ rules: state.ship?.enabled?.() === true, timed: state.clock?.on?.() === true });
     const by = routeBy();
@@ -608,45 +949,70 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const byNote = by !== 'cheap' && plan.same === true ? `<div class="voyage-plan-by-note text-muted">${esc(t(BY_SAME[by]))}</div>` : '';
     let rows = choices.length === 0 ? '' : row(t('MOD_VOY_PLAN_ROW_BY'), `<div class="voyage-plan-by" role="group" aria-label="${esc(t('MOD_VOY_PLAN_ROW_BY'))}">${choices.map((c) =>
       `<button type="button" class="btn btn-sm btn-outline-info${c === by ? ' active' : ''}" lang="${esc(typeof setLang === 'string' ? setLang : 'en')}" aria-pressed="${c === by}" data-voyage-plan="by" data-by="${c}">${esc(t(BY_LABEL[c]))}</button>`).join('')}</div>${byNote}`);
-    rows += row(t('MOD_VOY_PLAN_ROW_ROUTE'), parts.join(''));
-    // Timed travel (phase 5a): how long the route takes and when you arrive.
     const clock = state.clock;
     let stepMs;
-    let hungry = { gp: 0, hexes: 0 };
-    if (clock?.on?.() === true) {
+    let hungry = { gp: 0, ap: 0, hexes: 0 };
+    if (X !== undefined) {
+      // Through the portal: one row per map (its way, price and time), the portal's row between them; the Time and
+      // Cost rows below are the totals.
+      rows += crossRows(X, row);
+      if (clock?.on?.() === true) {
+        const ms = X.nearTimes.ms + X.farTimes.ms;
+        hungry = ['gp', 'ap', 'hexes'].reduce((h, k) => ({ ...h, [k]: X.nearTimes.hungry[k] + X.farTimes.hungry[k] }), {});
+        try { rows += row(t('MOD_VOY_PLAN_ROW_TIME'), `${helpLayout.timeHtml(clock.duration(ms))}<span class="text-muted ml-2">${esc(t('MOD_VOY_CLOCK_ARRIVE_AT', { time: clock.clockAt(Date.now() + ms) }))}</span>`); } catch (e) { log('plan time failed', e); }
+      }
+    } else rows += row(t('MOD_VOY_PLAN_ROW_ROUTE'), routeBits(c));
+    // Timed travel (phase 5a): how long the route takes and when you arrive.
+    if (X === undefined && clock?.on?.() === true) {
       try {
         const info = clock.routeInfo(plan.path);
         const ms = info.ms;
         stepMs = info.stepMs;
         // Hexes walked hungry cost more GP: counted in the Cost row, as Set off counts them.
-        hungry = { gp: info.hungryGp ?? 0, hexes: info.plan?.plan?.hungry?.length ?? 0 };
+        hungry = { gp: info.hungryGp ?? 0, ap: info.hungryAp ?? 0, hexes: info.plan?.plan?.hungry?.length ?? 0 };
         rows += row(t('MOD_VOY_PLAN_ROW_TIME'), `${helpLayout.timeHtml(clock.duration(ms))}<span class="text-muted ml-2">${esc(t('MOD_VOY_CLOCK_ARRIVE_AT', { time: clock.clockAt(Date.now() + ms) }))}</span>`);
       } catch (e) { log('plan time failed', e); }
     }
     const legs = [];
-    if (sp.depart !== undefined) legs.push(`<li>${esc(t('MOD_VOY_PLAN_DEPART'))} <span class="text-success d-block">${esc(loadText(sp.depart))}</span></li>`);
-    sp.legs.forEach((leg) => {
-      if (leg.load !== undefined) legs.push(`<li>${esc(t('MOD_VOY_PLAN_STOP', { place: stopName(plan.walk[leg.to], leg.load.place) }))} <span class="text-success d-block">${esc(loadText(leg.load))}</span></li>`);
-    });
+    // Through the portal the stops of both legs, in order; the far leg's loading where you arrive is a stop there.
+    const stopsOf = (p, first) => {
+      if (p?.split === undefined) return;
+      if (p.split.depart !== undefined) {
+        legs.push(first ? `<li>${esc(t('MOD_VOY_PLAN_DEPART'))} <span class="text-success d-block">${esc(loadText(p.split.depart))}</span></li>`
+          : `<li>${esc(t('MOD_VOY_PLAN_STOP', { place: stopName(p.walk[0], p.split.depart.place) }))} <span class="text-success d-block">${esc(loadText(p.split.depart))}</span></li>`);
+      }
+      p.split.legs.forEach((leg) => {
+        if (leg.load !== undefined) legs.push(`<li>${esc(t('MOD_VOY_PLAN_STOP', { place: stopName(p.walk[leg.to], leg.load.place) }))} <span class="text-success d-block">${esc(loadText(leg.load))}</span></li>`);
+      });
+    };
+    if (X === undefined) stopsOf(plan, true);
+    else { stopsOf(X.near, true); stopsOf(X.far, false); }
     rows += row(t('MOD_VOY_PLAN_ROW_STOPS'), legs.length === 0 ? `<span class="text-muted">${esc(t('MOD_VOY_PLAN_ONE_GO'))}</span>` : `<ol class="voyage-plan-legs mb-0">${legs.join('')}</ol>`);
-    // Costs: the game's travel costs.
+    // Costs: the game's travel costs (on the Abyss its pieces first and GP for the rest, land.mjs).
     const costParts = [];
+    const apc = state.apCurrency?.();
     try {
       for (const { currency, quantity } of plan.costs?.getCurrencyQuantityArray() ?? []) {
-        const need = quantity + (currency === game.gp ? hungry.gp : 0);
+        const need = quantity + (currency === game.gp ? hungry.gp : apc !== undefined && currency === apc ? hungry.ap : 0);
         if (need > 0) costParts.push(costIcon(currency.media, need, currency.amount, currency.name));
       }
       for (const { item, quantity } of plan.costs?.getItemQuantityArray() ?? []) if (quantity > 0) costParts.push(costIcon(item.media, quantity, game.bank.getQty(item), item.name, item.id));
     } catch {}
-    const hungryNote = hungry.gp > 0 ? `<div class="text-warning voyage-plan-note">${esc(t('MOD_VOY_CLOCK_HUNGRY_GP', { gp: shortNumber(hungry.gp), hexes: t(hungry.hexes === 1 ? 'MOD_VOY_CLOCK_HEX_ONE' : 'MOD_VOY_CLOCK_HEX_MANY', { count: `${hungry.hexes}` }), pct: `${Math.round(S.HUNGRY_GP * 100)}` }))}</div>` : '';
-    if (costParts.length > 0) rows += row(t('MOD_VOY_PLAN_ROW_COST'), costParts.join('') + hungryNote);
+    const hungryWords = { hexes: t(hungry.hexes === 1 ? 'MOD_VOY_CLOCK_HEX_ONE' : 'MOD_VOY_CLOCK_HEX_MANY', { count: `${hungry.hexes}` }), pct: `${Math.round(S.HUNGRY_GP * 100)}` };
+    const hungryNote = hungry.ap > 0 && clock?.priceText !== undefined
+      ? `<div class="text-warning voyage-plan-note">${esc(t('MOD_VOY_CLOCK_HUNGRY_COST', { cost: clock.priceText({ gp: hungry.gp, ap: hungry.ap }), ...hungryWords }))}</div>`
+      : hungry.gp > 0 ? `<div class="text-warning voyage-plan-note">${esc(t('MOD_VOY_CLOCK_HUNGRY_GP', { gp: shortNumber(hungry.gp), ...hungryWords }))}</div>` : '';
+    // Some Abyss hexes paid in GP for want of pieces: one line says so.
+    let topUpNote = '';
+    try { if ((X === undefined ? [plan.path] : [X.near?.path, X.far?.path]).some((p) => p !== undefined && (state.travelPrice?.(p)?.topUp ?? 0) > 0)) topUpNote = `<div class="text-warning voyage-plan-note">${esc(t('MOD_VOY_TRAVEL_TOPUP'))}</div>`; } catch (e) { log('plan top-up line failed', e); }
+    if (costParts.length > 0) rows += row(t('MOD_VOY_PLAN_ROW_COST'), costParts.join('') + topUpNote + hungryNote);
     // The stores and the hull, now and on arrival.
     const st = state.stores;
     if (st?.enabled?.() === true) {
       const have = st.stores();
       // Spoilage (4.4b): what the stores lose on the way, a timed trip only (an instant one takes no game time). The
       // floors keep every leg paid, so it only lowers what arrives.
-      const rot = sp.ok && stepMs !== undefined ? st.spoilAhead?.(plan.path, stepMs, sp) : undefined;
+      const rot = X !== undefined ? addRot(X.nearTimes.rot, X.farTimes.rot) : sp.ok && stepMs !== undefined ? st.spoilAhead?.(plan.path, stepMs, sp) : undefined;
       const end = !sp.ok ? undefined : rot === undefined ? sp.have : { ...sp.have, food: Math.max(0, sp.have.food - rot.food), fuel: S.roundFuel(Math.max(0, sp.have.fuel - rot.fuel)) };
       const hp = (n) => esc(t('MOD_VOY_PLAN_FOOD', { count: st.hp(n) }));
       // The Stores block's number form, with the unit (.308, scan A2-18).
@@ -741,6 +1107,8 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   /** Plans a voyage to `target` and opens the Voyage page on the planner. */
   const planTo = (next) => {
     if (!open() || next === undefined || !Array.isArray(next.hexes) || next.hexes.length === 0) return false;
+    // A new plan gives up a crossing under way: the voyage to the portal ends there.
+    pending = undefined;
     target = next;
     arrivalPick = next.pick;
     refresh();
@@ -763,31 +1131,37 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
       to = found.length > 0 ? found : (state.zonesOn?.() ? (state.zoneCandidates?.(action.id) ?? []).filter(known) : []);
     }
     if (to.length === 0) to = hexes;
-    return { name: name ?? action?.name ?? game.skills.getObjectByID(skillId)?.name ?? skillId, media: action?.media, hexes: to.map((h) => ({ q: h.q, r: h.r })), arrival: action === undefined ? undefined : { kind: 'action', skillId, action } };
+    return { name: name ?? action?.name ?? game.skills.getObjectByID(skillId)?.name ?? skillId, media: action?.media, hexes: to.map((h) => terrainMod.at(h, state.mOf(h))), arrival: action === undefined ? undefined : { kind: 'action', skillId, action } };
   };
   /** A target for a combat area, slayer area or dungeon: its known places on the map. */
   const forArea = (area, monster) => {
     if (!open()) return undefined;
     const places = (state.terrain?.placesFor(area.id) ?? []).filter((h) => state.knowledge?.isKnown(h) !== false);
-    return { name: area.name ?? area.id, media: area.media, hexes: places.map((h) => ({ q: h.q, r: h.r })), arrival: { kind: 'area', area },
+    return { name: area.name ?? area.id, media: area.media, hexes: places.map((h) => terrainMod.at(h, state.mOf(h))), arrival: { kind: 'area', area },
       pick: monster === undefined ? undefined : `m:${monster.id}` };
   };
 
   // ---- home port and recent places (save v29) -------------------------------------------------------------------
   const record = () => (usable() ? skill().record : undefined);
+  /** Hexes from a game hex to a saved one as the crow flies; on the other map through the portal (its step one hex). */
+  const distTo = (from, h) => (state.abyss?.crossDist !== undefined ? state.abyss.crossDist(from, h) : terrainMod.mapDist(from, h));
   /** A discovered place on the map: what can be home. */
   const placeOf = (hex) => { const poi = hex?.pointOfInterest; return poi !== undefined && poi.isDiscovered === true ? poi : undefined; };
-  /** The home: { q, r, name, media, here, distance } (distance in hexes as the crow flies), or undefined. */
+  /**
+   * The home: { q, r, m, name, media, here, distance, away } (distance in hexes as the crow flies; `away` the other
+   * map's name while the home is there), or undefined.
+   */
   const home = () => {
     if (!open()) return undefined;
     const h = model.cleanHome(record()?.home);
     if (h === null) return undefined;
-    const hex = liveHex(h.q, h.r);
+    const hex = hexOn(h.q, h.r, h.m);
     const poi = placeOf(hex);
     const from = live()?.playerPosition;
-    const d = from === undefined ? undefined : terrainMod.hexDistance(from, h);
-    return { q: h.q, r: h.r, name: poi?.name ?? (hex === undefined ? `(${h.q},\u00a0${h.r})` : at(hex)), media: poi?.media,
-      here: from !== undefined && from.q === h.q && from.r === h.r, distance: Number.isFinite(d) ? d : undefined };
+    const d = from === undefined ? undefined : distTo(from, h);
+    const away = isShown(h.m) ? undefined : mapName(h.m);
+    return { q: h.q, r: h.r, m: h.m, name: poi?.name ?? (hex === undefined ? `(${h.q},\u00a0${h.r})` : at(hex)), media: poi?.media,
+      here: from !== undefined && terrainMod.sameHex(from, h), distance: Number.isFinite(d) ? d : undefined, away };
   };
   /** Whether the place you stand on can be made home now: 'home' (it is), true, or false (no place here). */
   const homeHere = () => {
@@ -795,13 +1169,13 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const pos = live()?.playerPosition;
     if (placeOf(pos) === undefined) return false;
     const h = model.cleanHome(record()?.home);
-    return h !== null && h.q === pos.q && h.r === pos.r ? 'home' : true;
+    return h !== null && terrainMod.sameHex(h, pos) ? 'home' : true;
   };
   /** Makes the place you stand on home (the map panel's Make home). */
   const setHome = () => {
     if (homeHere() !== true) return false;
     const pos = live().playerPosition;
-    record().home = { q: pos.q, r: pos.r };
+    record().home = terrainMod.at(pos, state.mOf(pos));
     notify(t('MOD_VOY_HOME_SET', { name: placeOf(pos).name }));
     log(`home set at ${at(pos)}`);
     refresh();
@@ -812,7 +1186,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   const planHome = () => {
     const h = home();
     if (h === undefined || h.here) return false;
-    return planTo({ name: h.name, media: h.media, hexes: [{ q: h.q, r: h.r }], home: true });
+    return planTo({ name: h.name, media: h.media, hexes: [terrainMod.at(h, h.m)], home: true });
   };
   /** A saved place in the language shown now: its action or area, else the place on its one hex, else the saved words. */
   const recentName = (e) => {
@@ -820,7 +1194,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
       const a = e.arrival;
       const live = a?.kind === 'action' ? game.skills.getObjectByID(a.skillId)?.actions?.getObjectByID(a.actionId)
         : a?.kind === 'area' ? (game.combatAreas.getObjectByID(a.areaId) ?? game.slayerAreas.getObjectByID(a.areaId) ?? game.dungeons.getObjectByID(a.areaId))
-          : e.hexes.length === 1 ? placeOf(liveHex(e.hexes[0].q, e.hexes[0].r)) : undefined;
+          : e.hexes.length === 1 ? placeOf(hexOn(e.hexes[0].q, e.hexes[0].r, e.hexes[0].m)) : undefined;
       return live?.name || e.name;
     } catch { return e.name; }
   };
@@ -847,7 +1221,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
         if (area !== undefined) { arrival = { kind: 'area', area }; media = area.media; }
       }
     } catch (err) { log('recent place lookup failed', err); }
-    if (media === undefined && e.hexes.length === 1) media = placeOf(liveHex(e.hexes[0].q, e.hexes[0].r))?.media;
+    if (media === undefined && e.hexes.length === 1) media = placeOf(hexOn(e.hexes[0].q, e.hexes[0].r, e.hexes[0].m))?.media;
     return planTo({ name: e.name, media, hexes: e.hexes, arrival, pick: arrival === undefined ? undefined : e.pick });
   };
   const awayText = (n) => (n === undefined ? '?' : hexesText(n));
@@ -857,8 +1231,10 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const label = `<span class="voyage-plan-home-label">${esc(t('MOD_VOY_PLAN_HOME_LABEL'))}</span>${gap(t('MOD_VOY_PLAN_HOME_LABEL'))}`;
     if (h === undefined) return section(`<div>${label}<span class="text-muted">${esc(t('MOD_VOY_PLAN_HOME_NONE'))}</span></div>`);
     const icon = h.media ? `<img class="voyage-plan-icon mr-2" src="${esc(h.media)}" alt="">` : '';
-    const where = `<div class="d-flex align-items-center">${icon}<div>${label}<b>${esc(nb(h.name))}</b> <span class="text-muted">· ${esc(h.here ? t('MOD_VOY_PLAN_HOME_HERE') : t('MOD_VOY_PLAN_HOME_AWAY', { hexes: awayText(h.distance) }))}</span></div></div>`;
-    if (h.here) return section(where);
+    const far = h.here ? t('MOD_VOY_PLAN_HOME_HERE') : h.away !== undefined ? t('MOD_VOY_PLAN_HOME_OTHER_MAP', { map: h.away }) : t('MOD_VOY_PLAN_HOME_AWAY', { hexes: awayText(h.distance) });
+    const where = `<div class="d-flex align-items-center">${icon}<div>${label}<b>${esc(nb(h.name))}</b> <span class="text-muted">· ${esc(far)}</span></div></div>`;
+    // A home on the other map is planned through the portal; without the portal (no Into the Abyss) the line only says where.
+    if (h.here || (h.away !== undefined && state.abyss === undefined)) return section(where);
     return section(`<div class="voyage-row">${where}<button type="button" class="btn btn-sm btn-outline-info" data-voyage-plan="home">${esc(t('MOD_VOY_PLAN_HOME_BUTTON'))}</button></div>`);
   };
   /** The empty block's recent places: one button each, newest first. */
@@ -876,7 +1252,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     if (!open() || target === undefined) return undefined;
     const from = live()?.playerPosition;
     if (from === undefined) return undefined;
-    const d = Math.min(...target.hexes.map((h) => terrainMod.hexDistance(from, h)));
+    const d = Math.min(...target.hexes.map((h) => distTo(from, h)));
     return { name: target.name, media: target.media, distance: Number.isFinite(d) ? d : undefined };
   };
   const reopen = () => { if (target === undefined) return false; showBlock(); return true; };

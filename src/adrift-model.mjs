@@ -182,6 +182,8 @@ export function cleanAdrift(a) {
   return {
     q: a.q,
     r: a.r,
+    // The map the spell began on: 'abyss' on the Abyss, none on the world map (every spell saved before).
+    ...(a.m === 'abyss' ? { m: 'abyss' } : {}),
     why: CAUSES.includes(a.why) ? a.why : 'food',
     since: Number.isFinite(a.since) ? a.since : 0,
     left: isInt(a.left) && a.left > 0 ? a.left : 1,

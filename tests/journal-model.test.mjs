@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultSave, loadSave, serializeSave, emptyJournal, cleanJournal, JOURNAL_GUIDES, JOURNAL_LIMITS, FREE_CHART_LEVELS, GOLBIN_GIFT } from '../src/voyage-model.mjs';
+import { defaultSave, loadSave, serializeSave, emptyJournal, cleanJournal, JOURNAL_GUIDES, JOURNAL_LIMITS, FREE_CHART_LEVELS, GOLBIN_GIFT, SAVE_VERSION } from '../src/voyage-model.mjs';
+const upTo = (from) => Array.from({ length: SAVE_VERSION - from }, (_, i) => from + i);
 import { fold, boldLeads, addFound, addMiss, addPlace, placesOf, learn, byDistance, search, searchIndex, searchIn, parseHex, splitLinks, linkTargetExists, folksLines, chart, chartChance, freeChartsLeft, markUnread, markRead, unreadCount, CHART_ITEMS, JOURNAL_GUIDE_SECTIONS, JOURNAL_CHAPTERS, JOURNAL_WRITTEN } from '../src/journal-model.mjs';
 
 test('v6 saves get an empty journal', () => {
   const v6 = { v: 6, landHexes: 3, waterHexes: 0, backfilled: true, ship: null, shipChecked: true, stores: { food: 10, fuel: 1 }, kitGiven: true, hold: [], unlockNotice: [] };
   const { save, report } = loadSave(JSON.stringify(v6));
-  assert.deepEqual(report.applied, [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
+  assert.deepEqual(report.applied, upTo(6));
   assert.deepEqual(save.journal, { ...emptyJournal(), opened: true });
   assert.equal(save.landHexes, 3);
 });
@@ -143,7 +144,7 @@ test('crosslinks: split into text and links, targets checked', () => {
 test('v7 saves get charting and unread marks, the rest kept', () => {
   const v7 = { v: 7, landHexes: 1, waterHexes: 0, backfilled: true, ship: null, shipChecked: true, stores: { food: 0, fuel: 0 }, kitGiven: true, hold: [], unlockNotice: [], journal: { found: { a: ['1,1'] }, missed: {}, places: {}, guides: ['zone'] } };
   const { save, report } = loadSave(JSON.stringify(v7));
-  assert.deepEqual(report.applied, [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
+  assert.deepEqual(report.applied, upTo(7));
   assert.deepEqual(save.journal, { found: { a: ['1,1'] }, missed: {}, places: {}, guides: ['zone'], charted: [], freeUsed: 0, unread: {}, golbin: false, ports: {}, opened: true });
 });
 
@@ -263,6 +264,49 @@ test('folksLines: a {folks} line shows only with Folks on, its mark gone', () =>
   assert.deepEqual(folksLines(wf, false, { orders: true, sev: true }), ['A.'], 'nothing of Folks with Folks off');
 });
 
+test('the Abyss chapter is shown only with Into the Abyss', async () => {
+  const { shownChapters } = await import('../src/journal-model.mjs');
+  const base = { adventure: false, folks: true, help: true, encounters: true };
+  assert.ok(!shownChapters({ ...base, ita: false }).includes('abyss'), 'without the expansion');
+  assert.ok(!shownChapters().includes('abyss'), 'nothing known: no Abyss');
+  assert.ok(shownChapters({ ...base, ita: true }).includes('abyss'), 'with the expansion');
+  // The other chapters are untouched by it.
+  assert.deepEqual(shownChapters({ ...base, ita: true }).filter((c) => c !== 'abyss'), shownChapters({ ...base, ita: false }));
+  assert.ok(JOURNAL_WRITTEN.abyss.sections.length > 1, 'written in sections');
+  // The old gates hold: Adventure, the crew, the bands.
+  assert.ok(!shownChapters({ ...base, ita: true }).includes('adventure'));
+  assert.ok(!shownChapters({ ...base, folks: false }).includes('crew'));
+  assert.ok(!shownChapters({ ...base, encounters: false }).includes('encounters'));
+  assert.deepEqual(shownChapters({}), JOURNAL_CHAPTERS.filter((c) => c === 'crafts' || JOURNAL_WRITTEN[c] !== undefined && c !== 'abyss' && c !== 'adventure' && c !== 'encounters'));
+});
+
+test('itaLines: an {ita} line shows only with Into the Abyss, and with {folks} after it needs Folks too', async () => {
+  const { itaLines } = await import('../src/journal-model.mjs');
+  const lines = ['Plain.', '- {ita} Through the portal.', '{ita} {folks} Folks there.', '> {ita} A note.'];
+  assert.deepEqual(itaLines(lines, false), ['Plain.']);
+  assert.deepEqual(itaLines(lines, true), ['Plain.', '- Through the portal.', '{folks} Folks there.', '> A note.']);
+  assert.deepEqual(folksLines(itaLines(lines, true), false), ['Plain.', '- Through the portal.', '> A note.']);
+  assert.deepEqual(folksLines(itaLines(lines, true), true), ['Plain.', '- Through the portal.', 'Folks there.', '> A note.']);
+  assert.deepEqual(folksLines(itaLines(['- {ita} {wf:maps} On the Abyss.'], true), true, { maps: true }), ['- On the Abyss.']);
+  assert.deepEqual(folksLines(itaLines(['- {ita} {wf:maps} On the Abyss.'], true), true), [], 'an older Worker Folks keeps no map');
+});
+
+test('no Abyss in a line a player without Into the Abyss reads, in every language', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { itaLines } = await import('../src/journal-model.mjs');
+  // The names the Abyss goes by in each language; the Abyss's own chapter, its twins and its {ita} lines are the
+  // only places they may stand in the book's texts.
+  const WORDS = { en: /Abyss|Eternal Darkness/, de: /Abgrund|Ewige Dunkelheit/, fr: /Abysse|abyss|Ténèbres éternelles/, ja: /深淵|永遠の闇/, 'zh-CN': /深渊|永恒黑暗/, 'zh-TW': /深淵|永暗/ };
+  const noItaTwin = new Set(['MOD_VOY_JOURNAL_CH_WEATHER_RARE_BODY']);
+  for (const [lang, word] of Object.entries(WORDS)) {
+    const d = JSON.parse(readFileSync(new URL(`../languages/${lang}.json`, import.meta.url), 'utf8'));
+    for (const [k, v] of Object.entries(d)) {
+      if (!k.startsWith('MOD_VOY_JOURNAL_') || k.startsWith('MOD_VOY_JOURNAL_CH_ABYSS_') || k.startsWith('MOD_VOY_JOURNAL_ABYSS_') || noItaTwin.has(k)) continue;
+      for (const l of itaLines(v.split('\n'), false)) assert.doesNotMatch(l, word, `${lang} ${k}`);
+    }
+  }
+});
+
 test('raids, road moments and cairns in the Bands chapter: every line needs Worker Folks, in every language', async () => {
   const { readFileSync } = await import('node:fs');
   for (const lang of ['en', 'de', 'fr', 'zh-CN', 'zh-TW']) {
@@ -300,4 +344,25 @@ test('the Bands chapter bolds the same points in every language as in English', 
     const json = read(lang);
     for (const k of keys) assert.deepEqual(marks(json, k), marks(en, k), `${lang} ${k}`);
   }
+});
+
+test('Abyss hexes are kept apart from world hexes with the same numbers', () => {
+  const j = { ...emptyJournal(), found: {}, missed: {}, places: {} };
+  assert.equal(addFound(j, 'a', 2, 3, { q: 0, r: 0 }, 5), 'new');
+  assert.equal(addFound(j, 'a', 2, 3, { q: 0, r: 0 }, 5, 'abyss'), 'more');
+  assert.deepEqual(j.found.a, ['2,3', 'a:2,3']);
+  assert.deepEqual(parseHex('a:2,3'), { q: 2, r: 3, m: 'abyss' });
+  assert.deepEqual(parseHex('2,3'), { q: 2, r: 3 });
+  assert.equal(parseHex('a:x,3'), undefined);
+  assert.equal(addMiss(j, 'a', 2, 3, 5, 'abyss'), false);
+  assert.equal(addMiss(j, 'a', 4, 4, 5, 'abyss'), true);
+  assert.deepEqual(j.missed.a, ['a:4,4']);
+  assert.equal(addPlace(j, 'poi', 'x', 1, 1, 'abyss'), true);
+  assert.equal(j.places['poi|x'], 'a:1,1');
+  // Past the limit an Abyss find never sorts against the world start: its numbers mean nothing there.
+  for (let i = 0; i < 6; i++) addFound(j, 'b', 10 + i, 0, { q: 0, r: 0 }, 3, 'abyss');
+  assert.equal(j.found.b.length, 3);
+  assert.ok(j.found.b.includes('a:15,0'));
+  const near = byDistance(['a:0,1', '0,2', '5,5'], { q: 0, r: 0 });
+  assert.deepEqual(near[near.length - 1], { q: 0, r: 1, m: 'abyss', distance: Infinity });
 });

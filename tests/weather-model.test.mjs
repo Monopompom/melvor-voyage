@@ -358,3 +358,72 @@ test('storms in the schedule and the wear: ×1.5 the time, a push adds a calm he
   assert.equal(wearOf({ sea: true, deep: true, storm: STORM_WEAR }), 6);
   assert.equal(wearOf({ fastTravel: true, hop: 2, storm: STORM_WEAR }), 2);
 });
+
+// ---- the Abyss's skies ----
+import * as WM from '../src/weather-model.mjs';
+
+test('Abyss skies: weights sum to 1, every sky turns up, the roll is seeded and stable', () => {
+  const total = WM.SKIES.reduce((a, id) => a + WM.SKY[id].weight, 0);
+  assert.ok(Math.abs(total - 1) < 1e-9);
+  const seen = new Map();
+  for (let k = 0; k < 4000; k++) { const s = WM.skyOfTurn(12345, k); seen.set(s, (seen.get(s) ?? 0) + 1); }
+  for (const id of WM.SKIES) {
+    const share = (seen.get(id) ?? 0) / 4000;
+    assert.ok(Math.abs(share - WM.SKY[id].weight) < 0.05, `${id} ${share}`);
+  }
+  assert.equal(WM.skyOfTurn(777, 42), WM.skyOfTurn(777, 42));
+  assert.equal(WM.skyAt(777, WM.WIND_ORIGIN + 42 * WM.WIND_TURN_MS + 1000), WM.skyOfTurn(777, 42));
+  // Its own seed: not the world wind's.
+  assert.notEqual(WM.abyssSeed(777), 777);
+  const a = WM.abyssSeed(0x7fffffff);
+  assert.ok(Number.isInteger(a) && a >= 1 && a <= 0x7ffffffe);
+});
+
+test('Abyss skies: ash fall slows land and burns fuel, never the sea; the others leave land plain', () => {
+  const ash = WM.skyEffects('ash', 'grasslands');
+  assert.equal(ash.time, 1.25);
+  assert.equal(ash.fuel, 1.25);
+  assert.equal(ash.band, 'mild');
+  assert.equal(ash.t, undefined);
+  assert.equal(ash.sky, 'ash');
+  assert.ok(!WM.isPlain(ash));
+  assert.ok(WM.isPlain(WM.skyEffects('ash', 'water')));
+  for (const id of ['gloom', 'squalls', 'still']) assert.ok(WM.isPlain(WM.skyEffects(id, 'cursedlands')), id);
+});
+
+test('Abyss skies: still air is close-hauled every way, half for small boats; squall odds by sky', () => {
+  assert.equal(WM.stillGap(WM.headingOf(1, 0)), WM.STILL_GAP);
+  assert.equal(WM.stillGap(undefined), undefined);
+  assert.equal(WM.stillFactor(false), WM.WIND_FACTORS[WM.STILL_GAP]);
+  assert.equal(WM.stillFactor(true), 1 + (WM.WIND_FACTORS[WM.STILL_GAP] - 1) * WM.SMALL_WIND);
+  assert.equal(WM.skyWindy('still'), false);
+  assert.equal(WM.skyWindy('gloom'), true);
+  assert.equal(WM.skyStormChance('still'), 0);
+  assert.ok(WM.skyStormChance('squalls') > WM.skyStormChance('gloom'));
+  assert.equal(WM.skyStormChance('nope'), 0);
+});
+
+test('Abyss skies: the next different sky is found ahead and begins on a turn', () => {
+  const now = WM.WIND_ORIGIN + 100 * WM.WIND_TURN_MS + 5000;
+  const n = WM.nextSky(999, now);
+  assert.ok(n !== undefined);
+  assert.notEqual(n.sky, WM.skyAt(999, now));
+  assert.equal((n.at - WM.WIND_ORIGIN) % WM.WIND_TURN_MS, 0);
+  assert.ok(n.at > now);
+  // Every turn between now and then keeps today's sky.
+  for (let t = WM.nextWindTurnAt(now); t < n.at; t += WM.WIND_TURN_MS) assert.equal(WM.skyAt(999, t), WM.skyAt(999, now));
+});
+
+test('storms: the turn\'s own odds override the season (the Abyss), and none at 0', () => {
+  const sea = [{ q: 5, r: 5 }, { q: 6, r: 5 }];
+  let any = 0;
+  for (let k = 0; k < 200; k++) {
+    assert.equal(WM.stormOfTurn(4321, k, WINTER, sea, 0), undefined);
+    if (WM.stormOfTurn(4321, k, SPRING, sea, 1) !== undefined) any += 1;
+  }
+  assert.equal(any, 200);
+  // Without odds the season still rules, as before.
+  assert.deepEqual(WM.stormOfTurn(4321, 7, FALL, sea), WM.stormOfTurn(4321, 7, FALL, sea, undefined));
+  const ms = WM.WIND_ORIGIN + 50 * WM.WIND_TURN_MS;
+  assert.deepEqual(WM.stormsAt(4321, ms, SPRING, sea, () => 0, () => 0), []);
+});

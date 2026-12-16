@@ -26,6 +26,12 @@ const TEXTURES = {
   'brig.parked': 'assets/marker_brig_parked.webp',
   'galleon.aboard': 'assets/marker_galleon_aboard.webp',
   'galleon.parked': 'assets/marker_galleon_parked.webp',
+  // Hauled over the portage (the Abyss): the hull on log rollers, its crew still aboard.
+  'dinghy.hauled': 'assets/marker_dinghy_hauled.webp',
+  'longboat.hauled': 'assets/marker_longboat_hauled.webp',
+  'brig.hauled': 'assets/marker_brig_hauled.webp',
+  'galleon.hauled': 'assets/marker_galleon_hauled.webp',
+  portage: 'assets/marker_portage.webp',
 };
 
 export function install(ctx, { state, log }) {
@@ -45,8 +51,17 @@ export function install(ctx, { state, log }) {
    * A vessel's own texture for `look` ('aboard' or 'parked'); when its hull has none (it failed to load), the brig's for
    * a big ship and the dinghy's for a small boat.
    */
+  /**
+   * True when a saved thing (`m: 'abyss'` on the Abyss, no `m` on the world map) is on the map being drawn: the two
+   * maps share coordinates, so a marker of the other map would show on its twin hex.
+   */
+  const onDrawn = (x, map) => (state.mOf?.({ map }) ?? undefined) === (x?.m === 'abyss' ? 'abyss' : undefined);
   const hullTex = (v, look) => tex[`${v?.hull}.${look}`] ?? tex[`${v?.hull === 'brig' || v?.hull === 'galleon' ? 'brig' : 'dinghy'}.${look}`];
   const pinTexture = () => {
+    // On the portage's road in a vessel, its hull on rollers (the user, 16 Dec 2026: a picture for each boat).
+    let hauled;
+    try { hauled = state.ship?.hauled?.(); } catch {}
+    if (hauled !== undefined) { const h = hullTex(state.ship.vessel(hauled), 'hauled'); if (h !== undefined) return h; }
     const kind = state.ship?.inVessel?.();
     const want = kind === undefined ? undefined : hullTex(state.ship.vessel(kind), 'aboard');
     return want ?? tex.land;
@@ -73,7 +88,7 @@ export function install(ctx, { state, log }) {
       const at = display.markerLayer.getChildIndex(display.playerPin);
       display.markerLayer.addChildAt(sprite, Math.max(0, at));
     }
-    const hexDisplay = display.getHexDisplay(v);
+    const hexDisplay = onDrawn(v, map) ? display.getHexDisplay(v) : undefined;
     // With the Voyage rules off too (1.8.1, a player's report: the galleon "pins at the last port but is not visible"):
     // the vessel is still yours, its block and Show on map point at it, so the map shows where it lies.
     const show = hexDisplay !== undefined && v.aboard !== true && state.ship.inVessel() !== kind && display.playerPin.visible;
@@ -118,7 +133,8 @@ export function install(ctx, { state, log }) {
         const at = display.markerLayer.getChildIndex(display.playerPin);
         display.markerLayer.addChildAt(m.g, Math.max(0, at));
       }
-      const hexDisplay = display.getHexDisplay(c);
+      // A cairn stands where a Folk's road ran: the world map's (Folks have no map of their own yet).
+      const hexDisplay = onDrawn(c, map) ? display.getHexDisplay(c) : undefined;
       const show = hexDisplay !== undefined && display.playerPin.visible;
       m.g.visible = show;
       if (!show) continue;
@@ -129,6 +145,40 @@ export function install(ctx, { state, log }) {
       m.g.x = hexDisplay.x + 2 * map.hexScale.x * 0.38;
       m.g.y = hexDisplay.y + tall * 0.1;
     }
+  };
+
+  /**
+   * The portage (Abyss round 3): one marker, log rollers on a track, halfway along the Abyss's portage road, once a
+   * road hex shows on the map (surveyed at least once), so the way between its two seas can be found. One for the
+   * whole road (the user, 16 Dec 2026: "why 2 icons? 2 boats?"); the boat itself shows on your pin while you haul.
+   */
+  let portageMark;
+  const placePortage = (display, map) => {
+    if (display?.markerLayer === undefined) return;
+    const road = state.mOf?.({ map }) === 'abyss' ? (state.abyss?.table?.meta?.portage?.road ?? []) : [];
+    const seen = [];
+    for (const h of road) {
+      let hex;
+      try { hex = map.getHex(new HexCoords(h.q, h.r)); } catch {}
+      const hd = hex === undefined || !(hex.surveyLevel > 0) ? undefined : display.getHexDisplay(hex);
+      if (hd !== undefined) seen.push(hd);
+    }
+    if (seen.length === 0 || tex.portage === undefined) { if (portageMark !== undefined && !portageMark.destroyed) portageMark.visible = false; return; }
+    if (portageMark === undefined || portageMark.destroyed) {
+      portageMark = new PIXI.Sprite(tex.portage);
+      portageMark.anchor.set(0.5, 1);
+      portageMark.eventMode = 'none';
+    }
+    if (portageMark.parent !== display.markerLayer) {
+      const at = display.markerLayer.getChildIndex(display.playerPin);
+      display.markerLayer.addChildAt(portageMark, Math.max(0, at));
+    }
+    const tall = HexCoords.SQRT3 * map.hexScale.y;
+    portageMark.visible = true;
+    portageMark.scale.set(tall / tex.portage.orig.height / 2.2);
+    // Halfway along the road seen so far (two hexes: on their shared edge, clear of the pin on either hex).
+    portageMark.x = seen.reduce((a, d) => a + d.x, 0) / seen.length;
+    portageMark.y = seen.reduce((a, d) => a + d.y, 0) / seen.length + tall * 0.22;
   };
 
   /** Puts the right texture on the pin, lets the game rescale it, and places the moored dinghy. */
@@ -143,6 +193,7 @@ export function install(ctx, { state, log }) {
     placeParked(cartographyMap, map, 'ship');
     placeParked(cartographyMap, map, 'boat');
     try { placeCairns(cartographyMap, map); } catch (e) { log('cairn markers failed', e); }
+    try { placePortage(cartographyMap, map); } catch (e) { log('portage markers failed', e); }
   };
 
   ctx.patch(WorldMapDisplayElement, 'configurePlayerPin').before(function () {
@@ -175,6 +226,8 @@ export function install(ctx, { state, log }) {
   });
 
   state.ship?.onChange(() => { try { refresh(); } catch (e) { log('marker refresh failed', e); } });
+  // The other map shown: its own vessels and cairns, none of the map left.
+  state.mapSwitchHooks?.push(() => { try { refresh(); } catch (e) { log('marker refresh failed', e); } });
   /** For voyageDev.marker(): what the moored-vessel sprites are doing right now. */
   const debug = () => {
     const map = drawn();

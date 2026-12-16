@@ -53,7 +53,7 @@ export function berthRefusal(steps, crew, berthsFor) {
   if (typeof crew !== 'function' && !(crew > 0)) return undefined;
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
-    if (!(s.sea || s.hop > 0)) continue;
+    if (!(s.sea || s.hop > 0 || s.portage === true)) continue;
     const vessel = s.vessel ?? 'boat';
     const n = aboard(vessel);
     if (!(n > 0)) continue;

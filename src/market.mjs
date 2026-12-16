@@ -5,6 +5,8 @@
 // Market pressure (round 6, market-pressure-model.mjs): what you sell at a market presses its price for that kind of
 // goods, and the price comes back over a game day. Port happenings (round 6, src/happenings.mjs) change it further: a
 // shortage pays its own percent for what it still wants, a festival pays more for its goods and takes more of them.
+// Two maps (Into the Abyss): the Crimson Village, the Abyss's one town, is a market as a world town is, with its list,
+// its pressure and its shortages; there the abyssal goods (sold for Abyssal Pieces) press, as GP goods do at home.
 
 /** Where each skill's goods go: [category, processed]. */
 const SKILL_CATEGORY = {
@@ -23,21 +25,40 @@ const ESSENCES = ['melvorD:Rune_Essence', 'melvorTotH:Pure_Essence'];
 const DUSTS = ['melvorF:Stardust', 'melvorF:Golden_Stardust'];
 /** How long the sale prices' shared context (the market here, a Haggler, the trader, an outpost's Merchant) is kept. */
 const SALE_CTX_MS = 500;
+/** The Abyss's coin, the game's id. */
+const AP_ID = 'melvorItA:AbyssalPieces';
+/** A market's depth in Abyssal Pieces is this share of its depth in GP: a piece buys far more than a coin. [BALANCE] */
+const AP_DEPTH = 0.1;
+/** The names of the Abyss's towns (no point of interest of the game's names them). */
+const TOWN_NAMES = { CrimsonVillage: 'MOD_VOY_ABYSS_TOWN_CrimsonVillage' };
 
 export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  const markets = MM.marketsOf(hexes, rules.isTradePlace);
+  // The markets of both maps, keyed by their hexes as the journal writes them ("q,r", "a:q,r" on the Abyss: an Abyss
+  // hex shares its numbers with a world-map one).
+  const abyssHexes = (() => { try { return state.abyss?.table?.hexes ?? []; } catch { return []; } })();
+  const abyssMarkets = MM.abyssMarketsOf(abyssHexes, rules.isTradePlace);
+  const markets = [...MM.marketsOf(hexes, rules.isTradePlace), ...abyssMarkets];
   const byId = new Map(markets.map((m) => [m.id, { ...m, prices: MM.pricesOf(m) }]));
-  const hexMarket = new Map(hexes.filter(rules.isTradePlace).map((h) => [`${h.q},${h.r}`, MM.marketOf(h.poi)]).filter(([, id]) => id !== undefined));
+  const hexMarket = new Map([
+    ...hexes.filter(rules.isTradePlace).map((h) => [MM.placeKey(h.q, h.r), MM.marketOf(h.poi)]).filter(([, id]) => id !== undefined),
+    // Every trading hex of the Abyss, so a market of two hexes (the Crimson Village and its quay) is found from both.
+    ...abyssHexes.filter(rules.isTradePlace).map((h) => [MM.placeKey(h.q, h.r, 'abyss'), MM.abyssMarketId(h)]),
+  ]);
   const enabled = () => state.mode !== 'dormant';
+  const worldMap = () => { try { return game.cartography.worldMaps?.getObjectByID(state.terrain?.for?.(undefined)?.meta?.mapId ?? state.terrain?.meta?.mapId) ?? game.cartography.activeMap; } catch { return undefined; } };
+  const mapOn = (m) => (m === 'abyss' ? state.abyss?.map : worldMap());
+  /** The map of a game hex, a record or a saved coordinate. */
+  const mOf = (x) => (state.mOf === undefined ? (x?.m === 'abyss' ? 'abyss' : undefined) : state.mOf(x));
 
-  /** A market's name as the game has it (its first POI; the Capital City by its own name). */
+  /** A market's name as the game has it (its first POI; the Capital City and the Abyss's towns by their own names). */
   const name = (id) => {
     if (id === 'CapitalCity') return t('MOD_VOY_MARKET_CAPITAL');
+    if (TOWN_NAMES[id] !== undefined) return t(TOWN_NAMES[id]);
     const m = byId.get(id);
-    try { return game.cartography.activeMap?.getHex(new HexCoords(m.q, m.r))?.pointOfInterest?.name ?? id; } catch { return id; }
+    try { return mapOn(m.m)?.getHex(new HexCoords(m.q, m.r))?.pointOfInterest?.name ?? id; } catch { return id; }
   };
 
   // ---- goods ------------------------------------------------------------------------------------------------------
@@ -80,18 +101,21 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
   const here = () => {
     const pos = state.position?.();
     if (pos === undefined || state.terrain === undefined) return undefined;
-    const own = hexMarket.get(`${pos.q},${pos.r}`);
+    const m = mOf(pos);
+    const own = hexMarket.get(MM.placeKey(pos.q, pos.r, m));
     if (own !== undefined) return byId.get(own);
     const rec = state.recordAt(pos);
     if (rec === undefined) return undefined;
-    const n = state.knownNeighbours(rec).map((x) => hexMarket.get(`${x.q},${x.r}`)).filter(Boolean).sort();
+    const n = state.knownNeighbours(rec).map((x) => hexMarket.get(MM.placeKey(x.q, x.r, m))).filter(Boolean).sort();
     return n.length > 0 ? byId.get(n[0]) : undefined;
   };
   /** A noted place whose point of interest is still undiscovered stays out, as in the journal's list. */
   const discovered = (hex) => {
     try {
-      const [q, r] = hex.split(',').map(Number);
-      return game.cartography.activeMap?.getHex(new HexCoords(q, r))?.pointOfInterest?.isDiscovered !== false;
+      if (typeof hex !== 'string') return false;
+      const abyss = hex.startsWith('a:');
+      const [q, r] = (abyss ? hex.slice(2) : hex).split(',').map(Number);
+      return mapOn(abyss ? 'abyss' : undefined)?.getHex(new HexCoords(q, r))?.pointOfInterest?.isDiscovered !== false;
     } catch { return true; }
   };
   /** The markets whose lists you know: the trading places the journal has noted (and lists). */
@@ -105,7 +129,8 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
     }
     return [...out].map((id) => byId.get(id));
   };
-  const marketAt = (q, r) => byId.get(hexMarket.get(`${q},${r}`));
+  /** The market on a hex of map `m` ('abyss', or undefined for the world map). */
+  const marketAt = (q, r, m) => byId.get(hexMarket.get(MM.placeKey(q, r, m === 'abyss' ? 'abyss' : undefined)));
 
   // ---- market pressure (round 6) --------------------------------------------------------------------------------
   // Each market keeps a pressure for each kind of goods (the categories and an "other goods" bucket), kept in the save
@@ -113,20 +138,32 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
   // their usual price everywhere).
   const gameNow = () => { try { return state.gameNow?.() ?? Date.now(); } catch { return Date.now(); } };
   const level = () => { try { return state.voyageSkill?.()?.level ?? 1; } catch { return 1; } };
-  const hexAt = new Map(hexes.map((h) => [`${h.q},${h.r}`, h]));
+  const hexAt = new Map([...hexes.map((h) => [MM.placeKey(h.q, h.r), h]), ...abyssHexes.map((h) => [MM.placeKey(h.q, h.r, 'abyss'), h])]);
   /** A market's size: the Capital City, a city, a farm, a port, else a market POI. */
   const sizes = new Map();
   const sizeOf = (m) => {
     if (!sizes.has(m.id)) {
-      const f = hexAt.get(`${m.q},${m.r}`)?.f ?? [];
+      const f = hexAt.get(MM.placeKey(m.q, m.r, m.m))?.f ?? [];
       sizes.set(m.id, PM.sizeOf({ capital: m.id === 'CapitalCity' || f.includes('capital'), city: f.includes('city'), farm: MM.FARMS.includes(m.id), port: m.port === true }));
     }
     return sizes.get(m.id);
   };
-  const depth = (m) => PM.depthOf(sizeOf(m), level());
+  /** A market's depth in its own coin (an Abyss market's in Abyssal Pieces). */
+  const depth = (m) => PM.depthOf(sizeOf(m), level()) * (m?.coin === 'ap' ? AP_DEPTH : 1);
   /** The depth a sale of an item presses against: a festival takes more of its goods before the price falls. */
   const depthFor = (m, item) => { let f = 1; try { f = state.happenings?.depthFactor?.(m, item) ?? 1; } catch {} return depth(m) * f; };
-  const pressable = (item) => item !== undefined && item.namespace !== 'voyage' && item.sellsFor?.currency === game.gp && item.sellsFor.quantity > 0;
+  /** The coin an item sells for: 'gp', 'ap' (Abyssal Pieces), or undefined for any other. */
+  const coinOf = (item) => {
+    const c = item?.sellsFor?.currency;
+    if (c === undefined) return undefined;
+    if (c === game.gp) return 'gp';
+    return c?.id === AP_ID ? 'ap' : undefined;
+  };
+  /**
+   * Goods that press a market: sold for its coin (GP at a world market, Abyssal Pieces at the Abyss's), never Voyage's
+   * own. With no market, GP goods.
+   */
+  const pressable = (item, m) => item !== undefined && item.namespace !== 'voyage' && item.sellsFor?.quantity > 0 && coinOf(item) === (m?.coin ?? 'gp');
   const kindOf = (item) => PM.kindOf(categoryOf(item)?.[0]);
   let cleanedFor;
   /** The save's pressure entries, checked once per record. */
@@ -143,7 +180,7 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
   const backIn = (m, kind) => (m === undefined ? 0 : PM.msUntilFull(entryOf(m, kind), gameNow()));
   /** The multiplier a sale of `qty` of an item fetches: the average of the pressure it makes as it sells. */
   const saleMultiplier = (m, item, qty) => {
-    if (m === undefined || !pressable(item)) return 1;
+    if (m === undefined || !pressable(item, m)) return 1;
     const share = PM.shareAt(entryOf(m, kindOf(item)), gameNow());
     return PM.averagePress(share, item.sellsFor.quantity * Math.max(1, qty || 1), depthFor(m, item));
   };
@@ -152,8 +189,8 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
   /** A sale of `n` items went through at the market in reach (the bank's, or the hold's from hold.mjs). */
   const noteSale = (item, n) => {
     try {
-      if (!enabled() || !pressable(item) || !(n > 0)) return;
-      const m = saleContext().market;
+      const m = enabled() ? saleContext().market : undefined;
+      if (m === undefined || !pressable(item, m) || !(n > 0)) return;
       const p = m === undefined ? undefined : entries();
       if (p === undefined) return;
       const now = gameNow();
@@ -301,8 +338,10 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
       const c = categoryOf(item);
       const anchor = this.sellItemButton?.parentElement;
       const m0 = enabled() ? here() : undefined;
-      const pressed = m0 !== undefined && pressable(item) ? pressNow(m0, kindOf(item)) : 1;
-      if (!enabled() || (c === undefined && pressed >= 1) || anchor == null || item.sellsFor?.currency !== game.gp) { line?.classList.add('d-none'); return; }
+      const pressed = m0 !== undefined && pressable(item, m0) ? pressNow(m0, kindOf(item)) : 1;
+      // GP goods, and at an Abyss market its own coin's goods too.
+      const coin = coinOf(item);
+      if (!enabled() || (c === undefined && pressed >= 1) || anchor == null || !(coin === 'gp' || (coin !== undefined && coin === m0?.coin))) { line?.classList.add('d-none'); return; }
       if (line === null) {
         line = document.createElement('div');
         line.className = 'col-12 voyage-market-line voyage-ui';
@@ -316,7 +355,7 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
       const forGoods = FOR_FORM[goodsKey] !== undefined ? t(FOR_FORM[goodsKey]) : lowGoods(t(goodsKey));
       if (m !== undefined) {
         const p = percent(m, item);
-        const press = pressable(item) ? pressNow(m, kindOf(item)) : 1;
+        const press = pressable(item, m) ? pressNow(m, kindOf(item)) : 1;
         // A shortage here says the market once: its own line leads, then what the goods fetch past it; the usual
         // line would read 100% beside the shortage's 250% for one sale (the UI/UX review, 7 Dec 2026).
         let short = false;
@@ -342,7 +381,8 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
         const h = m === undefined ? undefined : state.folkTraits?.haggle?.();
         if (h !== undefined) parts.push(`<div>${t('MOD_VOY_MARKET_HAGGLER', { name: `<b>${esc(h.folk.name)}</b>`, pct: `<span class="text-success font-w600">+${pctOf(h.pct)}</span>` })}</div>`);
       } catch {}
-      const bw = c === undefined ? undefined : MM.bestAndWorst(known(), c[0], c[1], (km, pct) => Math.round(pct * pressNow(km, c[0])));
+      // Compared among the markets of the item's coin: the Abyss's for abyssal goods, the world's for the rest.
+      const bw = c === undefined ? undefined : MM.bestAndWorst(known().filter((km) => (km.coin ?? 'gp') === coin), c[0], c[1], (km, pct) => Math.round(pct * pressNow(km, c[0])));
       if (bw !== undefined) {
         parts.push(`<div>${t('MOD_VOY_MARKET_BEST', { market: `<b>${esc(name(bw.best.id))}</b>`, pct: pctHtml(bw.best.percent) })}</div>`);
         if (bw.worst.id !== bw.best.id) parts.push(`<div>${t('MOD_VOY_MARKET_WORST', { market: `<b>${esc(name(bw.worst.id))}</b>`, pct: pctHtml(bw.worst.percent) })}</div>`);
@@ -404,7 +444,7 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
   const api = {
     enabled, here, known, marketAt, name, listOf, categoryOf, percent, soldForNothing, noteSale, duration, total: () => markets.length,
     // For the port happenings (src/happenings.mjs): every market, its size and depth, the goods and their kinds.
-    all: () => [...byId.values()], sizeOf, depth, pressable, kindOf, goods: categories, catName, pctHtml,
+    all: () => [...byId.values()], sizeOf, depth, pressable, coinOf, kindOf, goods: categories, catName, pctHtml,
     redrawSell: () => redrawSellSoon(),
   };
   state.market = api;

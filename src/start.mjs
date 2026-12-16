@@ -4,7 +4,8 @@
 // surveys its own start, and moves them there. Everything else is the game's own map.
 //
 // Asked only of a character still on the game's start hex with no Voyage travel yet; any other character is marked
-// 'game' quietly (they have long since started).
+// 'game' quietly (they have long since started). Never on the Abyss: the start is the world map's (a character loaded
+// there has been travelling).
 
 const GATHER_SKILLS = ['melvorD:Woodcutting', 'melvorD:Fishing', 'melvorD:Mining'];
 
@@ -13,25 +14,28 @@ export function install(ctx, { state, SM, M, rules, shipModel, hexes, helpLayout
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const skill = () => state.voyageSkill?.();
   const usable = () => { const s = skill(); return s !== undefined && s.futureRaw === undefined; };
-  const map = () => { try { return game.cartography?.activeMap; } catch { return undefined; } };
+  const map = () => { try { return game.cartography?.worldMaps.getObjectByID('melvorAoD:Melvor'); } catch { return undefined; } };
+  /** The world map's table, whichever map is shown. */
+  const world = () => (state.terrain?.for === undefined ? state.terrain : state.terrain.for(undefined));
 
   const tierOf = (() => {
     const byLandmass = new Map();
     return (rec) => {
-      if (state.terrain === undefined) return 1;
+      const w = world();
+      if (w === undefined) return 1;
       if (byLandmass.size === 0) {
         for (const island of shipModel.ISLANDS) {
-          const a = state.terrain.poi(island.anchor);
-          if (a !== undefined) byLandmass.set(state.terrain.landmass(a.q, a.r), island.tier);
+          const a = w.poi(island.anchor);
+          if (a !== undefined) byLandmass.set(w.landmass(a.q, a.r), island.tier);
         }
       }
-      return byLandmass.get(state.terrain.landmass(rec.q, rec.r)) ?? 1;
+      return byLandmass.get(w.landmass(rec.q, rec.r)) ?? 1;
     };
   })();
   /** Something to gather on the hex or next to it, under the Strict rules. */
   const gathers = (rec) => {
     const opts = { ...state.ruleOpts({ all: true }), strictness: 'strict' };
-    const around = [rec, ...state.terrain.neighbours(rec.q, rec.r)].filter((x) => x !== undefined && x.cloud !== true);
+    const around = [rec, ...world().neighbours(rec.q, rec.r)].filter((x) => x !== undefined && x.cloud !== true);
     return GATHER_SKILLS.some((id) => around.some((x) => rules.allowedAt(id, x, opts)));
   };
   const pick = () => {
@@ -67,6 +71,7 @@ export function install(ctx, { state, SM, M, rules, shipModel, hexes, helpLayout
 
   /** True when this character may still choose: on the game's start, never travelled. */
   const mayChoose = (rec) => {
+    if (state.onAbyss?.() === true) return false;
     const m = map();
     const pos = m?.playerPosition;
     return rec.landHexes + rec.waterHexes === 0 && pos !== undefined && pos === m.startingLocation;

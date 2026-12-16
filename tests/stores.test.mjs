@@ -4,7 +4,7 @@ import {
   RATION_HP, HEX_COST, isEasy, fuelFactor, foodHP, loadingAt, loadAmount, stepCost, pathCost, planMove, ashoreReserve, STARTER_KIT,
   capacity, loadCount, wearOf, pathWear, hullReserve, WORN, crewMul, roundFuel,
   isNight, nextTurn, nightHours, lightCost, planLight, lightFactor, lightable,
-  HUNGRY_GP, hungrySurcharge, hungryRouteGp, hungryMoveGp, NIGHT_SIGHT, nightSight, markNeverLoad,
+  HUNGRY_GP, hungrySurcharge, hungryRouteGp, hungryRouteCost, hungryMoveGp, NIGHT_SIGHT, nightSight, markNeverLoad,
 } from '../src/stores-model.mjs';
 import * as terrainMod from '../src/terrain.mjs';
 
@@ -315,4 +315,15 @@ test('food priority: marking a food Never load adds it once, at the end; clearin
   assert.deepEqual(markNeverLoad(['melvorD:Shark', 'melvorD:Lobster'], 'melvorD:Shark', false), ['melvorD:Lobster']);
   assert.deepEqual(markNeverLoad(['melvorD:Lobster'], 'melvorD:Shark', false), ['melvorD:Lobster']);
   assert.deepEqual(markNeverLoad(undefined, 'melvorD:Shark', true), ['melvorD:Shark']);
+});
+
+test('hungryRouteCost: on the Abyss each hungry step pays its share in the coin it was paid in', () => {
+  // Step 0 paid in Abyssal Pieces, step 1 in GP (the pieces ran short), step 2 in pieces.
+  const steps = [{ gp: 0, ap: 1500 }, { gp: 2000000, ap: 0 }, { gp: 0, ap: 300 }];
+  assert.deepEqual(hungryRouteCost((i) => steps[i], []), { gp: 0, ap: 0 });
+  assert.deepEqual(hungryRouteCost((i) => steps[i], [0, 1, 1]), { gp: Math.round(2000000 * HUNGRY_GP), ap: Math.round(1500 * HUNGRY_GP) });
+  // On the world map the GP is hungryRouteGp's.
+  const gp = [100, 250, 3042];
+  assert.deepEqual(hungryRouteCost((i) => ({ gp: gp[i], ap: 0 }), [0, 2]), { gp: hungryRouteGp((i) => gp[i], [0, 2]), ap: 0 });
+  assert.deepEqual(hungryRouteCost(undefined, [0]), { gp: 0, ap: 0 });
 });

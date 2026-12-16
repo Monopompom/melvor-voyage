@@ -71,13 +71,15 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     if (j === undefined || action === undefined || action === null || !zoned.has(action.id) || !state.zonesOn?.()) return;
     const pos = state.position();
     if (pos === undefined) return;
+    // An Abyss hex is kept as "a:q,r": its numbers are a world-map hex's too.
+    const m = state.mOf(pos);
     // The common case first (build .401): a hex already in the entry is one lookup, before the lock check's neighbours.
-    if (j.found[action.id]?.includes(`${pos.q},${pos.r}`) === true) return;
+    if (j.found[action.id]?.includes(jm.hexStr(pos.q, pos.r, m)) === true) return;
     // Only where the skill works (build .386): a Folk's action ticking while you sail put Water hexes in the journal.
     try { if (state.skillLockedHere?.(skillId) === true) return; } catch {}
-    const res = jm.addFound(j, action.id, pos.q, pos.r, start, model.JOURNAL_LIMITS.found);
+    const res = jm.addFound(j, action.id, pos.q, pos.r, start, model.JOURNAL_LIMITS.found, m);
     if (res === undefined) return;
-    markKnown([pos]);
+    markKnown([terrainMod.at(pos, m)]);
     unread(j, `a:${action.id}`, res === 'new' && !j.charted.includes(action.id) ? 'new' : 'more');
     if (res === 'new') notify(t('MOD_VOY_JOURNAL_NEW_ENTRY', { name: action.name ?? action.id }), action.media);
     // Worked by grace (one hex out from its place): the grace page.
@@ -88,12 +90,13 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   const miss = (action, pos) => {
     const j = journal();
     if (j === undefined || action === undefined || pos === undefined || !zoned.has(action.id)) return;
-    if (jm.addMiss(j, action.id, pos.q, pos.r, model.JOURNAL_LIMITS.missed)) refresh();
+    if (jm.addMiss(j, action.id, pos.q, pos.r, model.JOURNAL_LIMITS.missed, state.mOf(pos))) refresh();
   };
   const place = (kind, id, hex) => {
     const j = journal();
     if (j === undefined || hex === undefined || id === undefined) return;
-    if (jm.addPlace(j, kind, id, hex.q, hex.r)) { markKnown([hex]); unread(j, `p:${kind}|${id}`, 'new'); refresh(); }
+    const m = state.mOf(hex);
+    if (jm.addPlace(j, kind, id, hex.q, hex.r, m)) { markKnown([terrainMod.at(hex, m)]); unread(j, `p:${kind}|${id}`, 'new'); refresh(); }
   };
 
   /** What a running gathering skill is doing (several trees at once for Woodcutting). */
@@ -181,7 +184,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
    * tradeAllowedAt). Only a place the player knows is noted (build .173, the user): a trade on the Monolith went through
    * Whispering Port next door, undiscovered, and was listed as "Water". A market with no POI is always known.
    */
-  const tradeKnown = (h) => { const poi = liveHex(h.q, h.r)?.pointOfInterest; return poi === undefined || poi.isDiscovered === true; };
+  const tradeKnown = (h) => { const poi = liveHex(h.q, h.r, state.mOf(h))?.pointOfInterest; return poi === undefined || poi.isDiscovered === true; };
   const tradePlace = () => {
     if (!state.active() || state.tradeLocked?.() || state.trader?.present?.()) return undefined;
     const rec = state.recordAt(state.position());
@@ -193,9 +196,9 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     try {
       const h = tradePlace();
       if (h === undefined) return;
-      place('trade', jm.hexStr(h.q, h.r), h);
-      // A market with prices: its guide page the first time (phase 4).
-      if (state.market?.enabled?.() && state.market.marketAt(h.q, h.r) !== undefined) learn('market');
+      place('trade', jm.hexStr(h.q, h.r, state.mOf(h)), h);
+      // A market with prices: its guide page the first time (phase 4). The price lists are the world map's.
+      if (state.mOf(h) === undefined && state.market?.enabled?.() && state.market.marketAt(h.q, h.r) !== undefined) learn('market');
     } catch (e) { log('journal trade place failed', e); }
   };
   ctx.patch(Bank, 'processItemSale').after(onTrade);
@@ -204,13 +207,16 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   // Islands reached (phase 4 wrap-up): a named island (ship-model ISLANDS) or the mainland,
   // noted at the first hex you stand on it. The mainland is the landmass of the game's own start hex, axial (15, 9).
   const MAINLAND_HEX = { q: 15, r: 9 };
+  // The islands and the mainland are the world map's: on the Abyss no hex is one of them.
   const islandIdOf = (rec) => {
+    if (rec === undefined || state.mOf(rec) !== undefined) return undefined;
     const geo = state.ship?.geo?.();
-    if (rec === undefined || geo === undefined || shipModel.isSea(rec)) return undefined;
+    if (geo === undefined || shipModel.isSea(rec)) return undefined;
     const island = geo.islandOf(rec);
     if (island !== undefined) return island.id;
-    const home = state.terrain?.get(MAINLAND_HEX.q, MAINLAND_HEX.r);
-    return home !== undefined && state.terrain.landmass(rec.q, rec.r) === state.terrain.landmass(home.q, home.r) ? 'mainland' : undefined;
+    const world = homeTerrain();
+    const home = world?.get(MAINLAND_HEX.q, MAINLAND_HEX.r);
+    return home !== undefined && world.landmass(rec.q, rec.r) === world.landmass(home.q, home.r) ? 'mainland' : undefined;
   };
   const onLand = () => {
     try {
@@ -237,7 +243,8 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   const portUsed = (poi, deed, hex) => {
     const j = journal();
     if (j === undefined || hex === undefined || !model.PORT_DEEDS.includes(deed)) return;
-    if (jm.notePort(j, poi, deed, hex.q, hex.r)) { markKnown([hex]); unread(j, `p:port|${poi}`, 'new'); }
+    const m = state.mOf(hex);
+    if (jm.notePort(j, poi, deed, hex.q, hex.r, m)) { markKnown([terrainMod.at(hex, m)]); unread(j, `p:port|${poi}`, 'new'); }
     else unread(j, `p:port|${poi}`, 'more');
     refresh();
   };
@@ -257,7 +264,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       for (const list of Object.values(j.found)) for (const h of list) { const p = jm.parseHex(h); if (p !== undefined) hexes.push(p); }
       for (const h of Object.values(j.places)) { const p = jm.parseHex(h); if (p !== undefined) hexes.push(p); }
       // Charted countries are known too, as the zone draws them now.
-      for (const id of j.charted) for (const rec of state.zoneCandidates?.(id) ?? []) hexes.push({ q: rec.q, r: rec.r });
+      for (const id of j.charted) for (const rec of state.zoneCandidates?.(id) ?? []) hexes.push(terrainMod.at(rec));
       markKnown(hexes);
       badge();
       // The compass came with the welcome: a character that has it knows its page.
@@ -277,25 +284,32 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   });
 
   // ---------------------------------------------------------------------------------------------------- words
-  const live = () => game.cartography?.activeMap;
-  const liveHex = (q, r) => { try { return live()?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
+  // Every hex the book names is read on its own map (`m`: undefined the world map, 'abyss' the Abyss), whichever is shown.
+  const WORLD_ID = 'melvorAoD:Melvor';
+  const mapFor = (m) => { try { return m === 'abyss' ? state.abyss?.map : game.cartography?.worldMaps.getObjectByID(WORLD_ID); } catch { return undefined; } };
+  const liveHex = (q, r, m) => { try { return mapFor(m)?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
+  /** One map's table: the world map's for undefined. */
+  const terrainOf = (m) => (state.terrain?.for === undefined ? state.terrain : state.terrain.for(m));
+  const homeTerrain = () => terrainOf(undefined);
   /** The game's display coordinates (the ones its map shows), else axial. */
   /** Coordinates in a name saved before build .587 keep a plain space: made unbreakable where shown. */
   const nb = (s) => String(s).replace(/\((-?\d+), (-?\d+)\)/g, '($1,\u00a0$2)');
-  const at = (q, r) => { try { const o = liveHex(q, r)?.to_oddq(); if (o !== undefined) return `(${o.col},\u00a0${o.row})`; } catch {} return `(${q},\u00a0${r})`; };
-  const land = (q, r) => {
-    const rec = state.terrain?.get(q, r);
+  const at = (q, r, m) => { try { const o = liveHex(q, r, m)?.to_oddq(); if (o !== undefined) return `(${o.col},\u00a0${o.row})`; } catch {} return `(${q},\u00a0${r})`; };
+  const land = (q, r, m) => {
+    const rec = terrainOf(m)?.get(q, r);
     if (rec === undefined) return '';
     return rec.cloud === true ? t(terrainMod.CLOUD_KEY) : t(terrainMod.recKey(rec));
   };
+  /** How far and which way from you; a hex on the other map gives that map's name instead. */
   const fromHere = (h) => {
     const p = state.position();
     if (p === undefined) return '';
-    const d = terrainMod.hexDistance(p, h);
+    const d = terrainMod.mapDist(p, h);
+    if (!Number.isFinite(d)) return mapFor(state.mOf(h))?.name ?? '';
     if (d === 0) return t('MOD_VOY_JOURNAL_HERE');
     return `${t(d === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${d}` })} ${t(`MOD_VOY_DIR_SHORT_${terrainMod.directionLabel(p, h)}`)}`;
   };
-  const poiAt = (q, r) => { const poi = liveHex(q, r)?.pointOfInterest; return poi !== undefined && poi.isDiscovered ? poi : undefined; };
+  const poiAt = (q, r, m) => { const poi = liveHex(q, r, m)?.pointOfInterest; return poi !== undefined && poi.isDiscovered ? poi : undefined; };
   const areaById = (id) => {
     for (const list of ['combatAreas', 'slayerAreas', 'dungeons', 'strongholds', 'abyssDepths']) {
       try { const a = game[list]?.getObjectByID(id); if (a !== undefined) return a; } catch {}
@@ -484,10 +498,15 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   const adventure = () => { try { return game.currentGamemode?.allowSkillUnlock === true; } catch { return false; } };
   /** Worker Folks drives Folks here: the crew chapter and the book's `{folks}` lines show. */
   const folksOn = () => state.crew !== undefined && state.folksGuarded === true;
-  const chapters = () => jm.JOURNAL_CHAPTERS.filter((c) => (c === 'adventure' ? adventure()
-    : c === 'crew' ? folksOn() && typeof state.helpSections === 'function'
-    : c === 'encounters' ? state.encounters !== undefined
-    : c === 'crafts' || jm.JOURNAL_WRITTEN[c] !== undefined || typeof state.helpSections === 'function'));
+  /**
+   * Into the Abyss is owned and on (abyss.mjs registers only then): the Abyss chapter and the book's `{ita}` lines show.
+   * Without it the book never names the Abyss (the user, 16 Dec 2026).
+   */
+  const itaOn = () => state.abyss !== undefined;
+  const chapters = () => jm.shownChapters({ adventure: adventure(), folks: folksOn(), help: typeof state.helpSections === 'function',
+    encounters: state.encounters !== undefined, ita: itaOn() });
+  /** A text's lines as the book shows them: its `{ita}` lines only with Into the Abyss, its `{folks}` and `{wf:…}` ones only with Folks. */
+  const bookLines = (text, has) => jm.folksLines(jm.itaLines(String(text).split('\n').filter((x) => x.trim() !== ''), itaOn()), folksOn(), has);
 
   /** A book-only chapter (journal-model.mjs JOURNAL_WRITTEN): its sections from en.json, plus the live parts. */
   /**
@@ -503,7 +522,26 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       signLevel: `${state.landModel?.SIGN.level ?? 35}`, map: state.settings.mapKey?.() || '',
       quay: state.settings.quayKey?.() || '', places: state.settings.placesKey?.() || '',
       stowShare: num(em?.STOWAWAY_PRICE_SHARE * 100), hungryPct: num(storesModel?.HUNGRY_GP * 100),
-      stormWaitH: num((state.clock?.stormWaitMax ?? NaN) / 3600000), ...gearVars(), ...crewVars(), ...encVars() };
+      stormWaitH: num((state.clock?.stormWaitMax ?? NaN) / 3600000), ...gearVars(), ...crewVars(), ...encVars(), ...abyssVars() };
+  };
+  /**
+   * The Abyss chapter's names, in the player's language (build .791): the portal and the gate, the world map, the
+   * realms, Abyssal Pieces, the Crimson Village, the weather setting, the map's size and the portage's road,
+   * the harbours and the Abyss's own purchases. Blank without Into the Abyss (its lines are not shown then).
+   */
+  const abyssVars = () => {
+    const A = state.abyss;
+    const n = A?.names?.() ?? {};
+    const realm = (id) => { try { return game.realms.getObjectByID(id)?.name ?? ''; } catch { return ''; } };
+    let homeRealm = '';
+    try { homeRealm = game.defaultRealm?.name ?? ''; } catch { homeRealm = ''; }
+    const buy = (id) => (A === undefined ? '' : shopPurchase(id)?.name ?? '');
+    return { portal: n.portal ?? '', gate: n.gate ?? '', home: n.home ?? '', abyssRealm: A === undefined ? '' : realm('melvorItA:Abyssal'), homeRealm,
+      ap: A === undefined ? '' : state.apCurrency?.()?.name ?? '', village: t('MOD_VOY_ABYSS_TOWN_CrimsonVillage'),
+      eternalRealm: A === undefined ? '' : realm('melvorItA:Eternal'), abyssWeather: t('MOD_VOY_SETTING_ABYSS_WEATHER'),
+      abyssHexes: `${A?.table?.meta?.hexCount ?? ''}`, roadHexes: `${A?.table?.meta?.portage?.road?.length ?? ''}`,
+      harbours: A === undefined ? '' : `${(state.cargo?.allPorts?.() ?? []).filter((p) => p.m === 'abyss').length}`,
+      walkOrders: buy('Abyssal_Walking_Orders'), courierLicence: buy('Abyssal_Couriers_Licence'), supplyContracts: buy('Abyssal_Supply_Contracts') };
   };
   /**
    * The rival captain's record under his section (round 5): shown once you have met him. How often you met, paid, ran,
@@ -661,6 +699,10 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     MOD_VOY_JOURNAL_CH_LEAVING_WHAT_BODY: 'MOD_VOY_JOURNAL_CH_LEAVING_WHAT_BODY_NR',
   };
   const relicKey = (key) => (relicsOn() ? key : NO_RELICS[key] ?? key);
+  // Into the Abyss is named only for those who have it (the user, 16 Dec 2026): a paragraph that names it in passing
+  // has a twin without it (Eternal Darkness is its season).
+  const NO_ITA = { MOD_VOY_JOURNAL_CH_WEATHER_RARE_BODY: 'MOD_VOY_JOURNAL_CH_WEATHER_RARE_BODY_NOITA' };
+  const itaKey = (key) => (itaOn() ? key : NO_ITA[key] ?? key);
   /** The gear's pace and cargo pay worn now, and their ceilings (gear.mjs, build .394); zeros without the gear module. */
   const gearVars = () => {
     let e = {};
@@ -695,7 +737,9 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       xpPerHour: byRank(r?.hiringXPPerHour), qualLevels: byRank(r?.qualification), qualLower: `${r?.qualificationLowering ?? ''}`, sevSteps: sev,
       cbPer: `${cb?.per ?? 3}`, cbCap, ordersLevel: `${r?.workOrdersLevel ?? ''}`, marksLevel: `${r?.marksLevel ?? ''}`, marksPct: Number.isFinite(r?.marksShare) ? pct(r.marksShare) : '' };
     vars.wfHas = { xp: vars.xpPerHour !== '', qual: vars.qualLevels !== '' && vars.qualLower !== '', sev: sev !== '',
-      orders: vars.ordersLevel !== '', marks: vars.marksLevel !== '' && vars.marksPct !== '' };
+      orders: vars.ordersLevel !== '', marks: vars.marksLevel !== '' && vars.marksPct !== '',
+      // A Worker Folks that keeps a place's map: Folks work, walk and run routes on the Abyss too.
+      maps: state.folksMapOk?.() === true };
     return vars;
   };
   /** A guide page's account under its lesson (journal-model.mjs JOURNAL_GUIDE_SECTIONS), drawn as a chapter's sections. */
@@ -704,7 +748,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     if (spec === undefined) return '';
     const vars = bookVars();
     return spec.sections.map((sec) => {
-      const lines = jm.folksLines(t(`MOD_VOY_JOURNAL_CH_${spec.from}_${sec}_BODY`, vars).split('\n').filter((x) => x.trim() !== ''), folksOn(), vars.wfHas);
+      const lines = bookLines(t(`MOD_VOY_JOURNAL_CH_${spec.from}_${sec}_BODY`, vars), vars.wfHas);
       // The Quay key (1.8.1), under the board's first line while it is set.
       if (spec.from === 'CARGO' && sec === 'BOARD' && vars.quay !== '') lines.splice(1, 0, t('MOD_VOY_JOURNAL_CH_CARGO_BOARD_KEY', vars));
       return `<div class="vj-section"><h3 class="vj-h3">${secIcon(spec.from, sec)}${esc(t(`MOD_VOY_JOURNAL_CH_${spec.from}_${sec}_HEAD`))}</h3>${prose(lines)}</div>`;
@@ -714,13 +758,13 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const spec = jm.JOURNAL_WRITTEN[id];
     const key = id.toUpperCase();
     const vars = bookVars();
-    const line = (k) => jm.folksLines(t(k, vars).split('\n').filter((x) => x.trim() !== ''), folksOn(), vars.wfHas);
+    const line = (k) => bookLines(t(k, vars), vars.wfHas);
     let html = id === 'lighthouse' ? lighthouse() : '';
     for (const sec of spec.sections) {
       // The map's key line follows the setting: a cleared key turns the shortcut off.
       // So does the foreword's journal key line (build .118).
       const bodyKey = id === 'map' && sec === 'KEYS' && vars.key === '' ? `MOD_VOY_JOURNAL_CH_MAP_KEYS_BODY_OFF`
-        : id === 'foreword' && sec === 'BOOK' && vars.journal === '' ? `MOD_VOY_JOURNAL_CH_FOREWORD_BOOK_BODY_OFF` : relicKey(`MOD_VOY_JOURNAL_CH_${key}_${sec}_BODY`);
+        : id === 'foreword' && sec === 'BOOK' && vars.journal === '' ? `MOD_VOY_JOURNAL_CH_FOREWORD_BOOK_BODY_OFF` : itaKey(relicKey(`MOD_VOY_JOURNAL_CH_${key}_${sec}_BODY`));
       const lines = line(bodyKey);
       // A section all of whose lines tell of a feature this Worker Folks lacks is left out, heading and all.
       if (lines.length === 0) continue;
@@ -728,6 +772,9 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       if (id === 'map' && sec === 'KEYS' && vars.map !== '') lines.unshift(t('MOD_VOY_JOURNAL_CH_MAP_KEYS_OPEN', vars));
       // The Places key (1.8.1) gets its line while it is set.
       if (id === 'map' && sec === 'PLACES' && vars.places !== '') lines.push(t('MOD_VOY_JOURNAL_CH_MAP_PLACES_KEY', vars));
+      // The Abyss's squalls in the words the map's panel uses; a note while its realm is still shut (build .791).
+      if (id === 'abyss' && sec === 'SKIES') lines.push(`- ${t('MOD_VOY_SQUALL_HINT')}`);
+      if (id === 'abyss' && sec === 'WORK' && state.abyss?.open?.() !== true) lines.push(`> ${t('MOD_VOY_JOURNAL_ABYSS_SHUT', vars)}`);
       const body = spec.points ? `<ul class="vj-points">${lines.map((l) => `<li>${rich(l)}</li>`).join('')}</ul>` : prose(lines, figures.WRITTEN_FIGS[id]?.[sec]);
       // The bands chapter (the user, 30 Oct 2026): an icon on each heading, the game's words marked.
       const headIcon = id === 'encounters' && ENC_HEAD_ICON[sec] ? fa(ENC_HEAD_ICON[sec], 'vj-h3-icon') : secIcon(id, sec);
@@ -745,6 +792,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       if (id === 'lands' && sec === 'FEATURES') html += featuresTable();
       if (id === 'road' && sec === 'MOUNTS') html += mountsTable() + unicorn();
       if (id === 'road' && sec === 'SIGN') html += signLedger();
+      if (id === 'abyss') html += abyssLedger(sec);
       if (id === 'crew_hire' && sec === 'START') html += crewAboard();
       if (id === 'crew_hire' && sec === 'WORKER') html += crewQual(vars);
       if (id === 'crew_ranks' && sec === 'TIERS') html += crewTiers();
@@ -788,6 +836,147 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     rows.numeric = [false, true, false, false];
     rows.stack = true; // four columns do not fit a phone: each row stacks under its name there
     return ledger([t('MOD_VOY_JOURNAL_ROAD_COL_MOUNT'), t('MOD_VOY_JOURNAL_ROAD_COL_LEVEL'), t(timed ? 'MOD_VOY_JOURNAL_ROAD_COL_SPEED' : 'MOD_VOY_JOURNAL_ROAD_COL_CUT'), t('MOD_VOY_JOURNAL_ROAD_COL_PRICE')], rows);
+  };
+  // ---- the Abyss chapter's ledgers (build .791), live from the maps, the shop and the models ----
+  /** A price as its currency's icon, the amount and the name ('Abyssal Pieces', 'GP'). */
+  const costSpan = (cur, n) => `<span class="vj-cost">${cur?.media ? `<img src="${cur.media}" alt="">` : ''}${esc(shortNumber(n))} ${esc(cur?.name ?? '')}</span>`;
+  const travelMult = () => { try { const m = game.cartography?.travelCostMultiplier; return Number.isFinite(m) ? m : 1; } catch { return 1; } };
+  /** The two ways through: the portal on the world map, the gate on the Abyss; where each is and how far from you. */
+  const abyssDoors = () => {
+    const A = state.abyss;
+    const n = A.names?.() ?? {};
+    const row = (name, h) => [{ html: `<b>${esc(name)}</b>` }, { text: at(h.q, h.r, h.m), cls: 'vj-num' }, { text: fromHere(h), plain: true }];
+    const rows = [row(n.portal ?? '', { q: A.PORTAL.q, r: A.PORTAL.r }), row(n.gate ?? '', { q: A.GATE.q, r: A.GATE.r, m: 'abyss' })];
+    rows.numeric = [false, true, false];
+    return ledger([t('MOD_VOY_JOURNAL_COL_PLACE'), t('MOD_VOY_JOURNAL_COL_HEX'), t('MOD_VOY_JOURNAL_COL_FROM_HERE')], rows);
+  };
+  /** The Abyss's reaches, as Pilotage names them (literal keys, for the language check). */
+  const ABYSS_REACHES = { sea: 'MOD_VOY_PILOT_ABYSS_SEA', blight: 'MOD_VOY_PILOT_ABYSS_BLIGHT', fear: 'MOD_VOY_PILOT_ABYSS_FEAR', nightmares: 'MOD_VOY_PILOT_ABYSS_NIGHTMARES', void: 'MOD_VOY_PILOT_ABYSS_VOID' };
+  /**
+   * A land and a sea hex of each reach at today's price: its Abyssal Pieces from the game's hex, and the GP it costs
+   * when they run short (its record's, the game's travel cost bonus and the mount's cut on land as land.mjs pays it).
+   */
+  const abyssPrices = () => {
+    const A = state.abyss;
+    const L = state.landModel;
+    const tbl = A?.table;
+    if (tbl === undefined || L?.hexGp === undefined) return '';
+    const apc = state.apCurrency?.();
+    const mult = travelMult();
+    const tier = state.timed?.() === true ? 0 : state.land?.tier?.() ?? 0;
+    const rings = tbl.meta?.rings ?? {};
+    const sample = {};
+    for (const h of tbl.hexes ?? []) {
+      const ring = rings[`${h.q},${h.r}`];
+      if (ABYSS_REACHES[ring] === undefined) continue;
+      sample[ring] ??= {};
+      sample[ring][shipModel.isSea(h) ? 'sea' : 'land'] ??= h;
+    }
+    const apOf = (h) => {
+      let n = 0;
+      try { for (const c of A.map.getHex(new HexCoords(h.q, h.r))?.travelCost?.currencies ?? []) if (c.currency === apc) n += c.quantity; } catch {}
+      return n;
+    };
+    const cell = (h, land) => {
+      if (h === undefined) return { text: t('MOD_VOY_HELP_NONE') };
+      const gp = L.hexGp(Number.isFinite(h.gp) ? h.gp : 0, mult, tier, land);
+      return { html: `<span class="vj-costs">${apc === undefined ? '' : costSpan(apc, Math.floor(apOf(h) * mult))}${costSpan(game.gp, gp)}</span>` };
+    };
+    const rows = Object.keys(ABYSS_REACHES).filter((r) => sample[r] !== undefined)
+      .map((r) => [{ html: `<b>${esc(t(ABYSS_REACHES[r]))}</b>` }, cell(sample[r].land, true), cell(sample[r].sea, false)]);
+    if (rows.length === 0) return '';
+    rows.stack = true;
+    return ledger([t('MOD_VOY_JOURNAL_ABYSS_COL_AREA'), t('MOD_VOY_JOURNAL_ABYSS_COL_LAND'), t('MOD_VOY_JOURNAL_ABYSS_COL_SEA')], rows);
+  };
+  /** The Abyss's harbours: where each is and how far, once you know its hex (the game's fog keeps the rest). */
+  const abyssHarbours = () => {
+    const ports = (state.cargo?.allPorts?.() ?? []).filter((p) => p.m === 'abyss');
+    if (ports.length === 0) return '';
+    const unknown = { text: t('MOD_VOY_JOURNAL_ABYSS_UNFOUND'), cls: 'vj-faint', plain: true };
+    const rows = ports.map((p) => {
+      const h = { q: p.q, r: p.r, m: 'abyss' };
+      let known = false;
+      try { known = state.knowledge?.isKnown?.(h) === true; } catch { known = false; }
+      return [{ html: `<b>${esc(state.cargo.portName?.(p.poi) ?? p.poi)}</b>` }, known ? { text: at(h.q, h.r, 'abyss'), cls: 'vj-num' } : { text: t('MOD_VOY_HELP_NONE'), cls: 'vj-num' }, known ? { text: fromHere(h), plain: true } : unknown];
+    });
+    rows.numeric = [false, true, false];
+    return ledger([t('MOD_VOY_JOURNAL_COL_PLACE'), t('MOD_VOY_JOURNAL_COL_HEX'), t('MOD_VOY_JOURNAL_COL_FROM_HERE')], rows);
+  };
+  /** The portage's terms for each vessel: the time and the haulers' fee a road hex (ship-model PORTAGE, today's travel cost). */
+  const abyssPortage = () => {
+    const P = shipModel?.PORTAGE;
+    const L = state.landModel;
+    if (P === undefined || L?.hexGp === undefined) return '';
+    const apc = state.apCurrency?.();
+    const mult = travelMult();
+    const sep = getLangString('MOD_VOY_GATE_LIST_SEP');
+    const time = (ms) => state.clock?.duration?.(ms) ?? `${Math.round(ms / 60000)}`;
+    const row = (names, terms) => [{ html: `<b>${esc(names.join(sep))}</b>` }, { text: time(terms.ms), cls: 'vj-num' },
+      { html: `<span class="vj-costs">${apc === undefined ? '' : costSpan(apc, Math.floor(terms.ap * mult))}${costSpan(game.gp, L.hexGp(terms.gp, mult, 0, false))}</span>` }];
+    const rows = [row([t('MOD_VOY_HULL_NAME_DINGHY'), t('MOD_VOY_HULL_NAME_LONGBOAT')], shipModel.portageTerms('boat')),
+      row([t('MOD_VOY_HULL_NAME_BRIG'), t('MOD_VOY_HULL_NAME_GALLEON')], shipModel.portageTerms('ship'))];
+    rows.numeric = [false, true, false];
+    rows.stack = true;
+    return ledger([t('MOD_VOY_JOURNAL_BILL_COL_VESSEL'), t('MOD_VOY_JOURNAL_ABYSS_COL_HAUL'), t('MOD_VOY_JOURNAL_ABYSS_COL_FEE')], rows);
+  };
+  /**
+   * The Abyss's skies: each with its share of the turns, its odds of a void squall and what it does (weather.mjs
+   * skies(), when it offers them), then the sky over you now while you are on the Abyss with its weather on.
+   */
+  const abyssSkies = () => {
+    const wx = state.weather;
+    let html = '';
+    let list;
+    try { list = wx?.skies?.(); } catch (e) { log('journal skies failed', e); }
+    if (Array.isArray(list) && list.length > 0) {
+      const rows = list.map((s) => [{ html: `<span class="vj-mount">${fa(s.icon ?? 'fa-cloud')}<b>${esc(s.name)}</b></span>`, plain: true },
+        { text: pctOf(Math.round((s.share ?? 0) * 100)), cls: 'vj-num' },
+        { text: s.squall > 0 ? oddsText(s.squall) : t('MOD_VOY_HELP_NONE'), cls: 'vj-num', plain: true },
+        { text: s.hint ?? '', plain: true }]);
+      rows.numeric = [false, true, true, false];
+      rows.stack = true;
+      html += ledger([t('MOD_VOY_JOURNAL_ABYSS_COL_SKY'), t('MOD_VOY_JOURNAL_ABYSS_COL_TURNS'), t('MOD_VOY_JOURNAL_ABYSS_COL_SQUALL'), t('MOD_VOY_JOURNAL_KEYS_COL_DOES')], rows);
+    }
+    let s;
+    try { s = wx?.sky?.(); } catch { s = undefined; }
+    if (s !== undefined) {
+      const off = { text: t('MOD_VOY_JOURNAL_OFF'), cls: 'text-muted' };
+      const rows = [[t('MOD_VOY_JOURNAL_ABYSS_COL_SKY'), { text: [s.name, wx.skyNextWords?.(s) ?? ''].filter((x) => x !== '').join('. '), plain: true }]];
+      const w = wx.wind?.();
+      rows.push([t('MOD_VOY_JOURNAL_WX_WIND'), w === undefined ? off : { text: t('MOD_VOY_JOURNAL_WX_WIND_NOW', { from: w.word, time: state.clock?.duration?.(w.msLeft) ?? `${Math.round(w.msLeft / 3600000)}h` }), plain: true }]);
+      const p = wx.stormOdds?.();
+      rows.push([t('MOD_VOY_JOURNAL_ABYSS_COL_SQUALL'), Number.isFinite(p) && p > 0 ? { text: oddsText(p), plain: true } : off]);
+      rows.numeric = [false, false];
+      html += ledger([t('MOD_VOY_JOURNAL_WX_COL'), t('MOD_VOY_JOURNAL_COL_NOW')], rows);
+    }
+    return html;
+  };
+  /** The Abyss's own purchases for Folks there, laid out as the road's: needs a Worker Folks that keeps maps. */
+  const abyssShop = () => {
+    if (!folksOn() || state.folksMapOk?.() !== true) return '';
+    const rows = ['Abyssal_Walking_Orders', 'Abyssal_Couriers_Licence', 'Abyssal_Supply_Contracts'].map(shopPurchase).filter((p) => p !== undefined).map((p) => {
+      let level;
+      try { level = p.purchaseRequirements?.find((r) => r.type === 'SkillLevel')?.level; } catch { level = undefined; }
+      return [{ html: `<span class="vj-mount">${p.media ? `<img src="${p.media}" alt="">` : ''}<span><b>${esc(p.name)}</b>${owns(p) ? `<span class="vj-yes">${esc(t('MOD_VOY_JOURNAL_ROAD_YOURS'))}</span>` : ''}</span></span>` },
+        { text: level === undefined ? t('MOD_VOY_HELP_NONE') : `${level}`, cls: 'vj-num' }, { html: `<span class="vj-costs">${priceHtml(p)}</span>` }];
+    });
+    if (rows.length === 0) return '';
+    rows.numeric = [false, true, false];
+    rows.stack = true;
+    return ledger([t('MOD_VOY_JOURNAL_ROAD_COL_MOUNT'), t('MOD_VOY_JOURNAL_ROAD_COL_LEVEL'), t('MOD_VOY_JOURNAL_ROAD_COL_PRICE')], rows);
+  };
+  /** The live part under a section of the Abyss chapter. */
+  const abyssLedger = (sec) => {
+    if (!itaOn()) return '';
+    try {
+      if (sec === 'PORTAL') return abyssDoors();
+      if (sec === 'PAY') return abyssPrices();
+      if (sec === 'HARBOURS') return abyssHarbours();
+      if (sec === 'PORTAGE') return abyssPortage();
+      if (sec === 'SKIES') return abyssSkies();
+      if (sec === 'WORK') return abyssShop();
+    } catch (e) { log('journal Abyss ledger failed', e); }
+    return '';
   };
   // The shipwright's bill (build .178, the hull chapter): every hull's price live from ship-model.mjs, laid out like
   // the mounts ledger: hull icon, name, Yours (or what it was rebuilt as), where and how it is had, reach and crates.
@@ -937,6 +1126,8 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
    * The weather as it stands (build .423, the user: the weather page read as plain text): the season and its turn, the
    * degrees where I stand, the wind and its turn, this season's storms. '' with the weather off.
    */
+  /** A chance as "1 in 10", or "about 1 in 3" when it isn't one in a whole number. */
+  const oddsText = (x) => { const n = 1 / x; return Math.abs(n - Math.round(n)) < 1e-9 ? t('MOD_VOY_JOURNAL_WX_ODDS', { n: `${Math.round(n)}` }) : t('MOD_VOY_JOURNAL_WX_ODDS_ABOUT', { n: `${Math.round(n)}` }); };
   const weatherNow = () => {
     const wx = state.weather;
     let s;
@@ -955,8 +1146,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const time = (ms) => state.clock?.duration?.(ms) ?? `${Math.round(ms / 3600000)}h`;
     rows.push([t('MOD_VOY_JOURNAL_WX_WIND'), w === undefined ? off : { text: t('MOD_VOY_JOURNAL_WX_WIND_NOW', { from: w.word, time: time(w.msLeft) }), plain: true }]);
     const p = wx.stormOdds?.();
-    const odds = (x) => { const n = 1 / x; return Math.abs(n - Math.round(n)) < 1e-9 ? t('MOD_VOY_JOURNAL_WX_ODDS', { n: `${Math.round(n)}` }) : t('MOD_VOY_JOURNAL_WX_ODDS_ABOUT', { n: `${Math.round(n)}` }); };
-    rows.push([t('MOD_VOY_JOURNAL_WX_STORMS'), Number.isFinite(p) && p > 0 ? { text: odds(p), plain: true } : off]);
+    rows.push([t('MOD_VOY_JOURNAL_WX_STORMS'), Number.isFinite(p) && p > 0 ? { text: oddsText(p), plain: true } : off]);
     rows.numeric = [false, false];
     return ledger([t('MOD_VOY_JOURNAL_WX_COL'), t('MOD_VOY_JOURNAL_COL_NOW')], rows);
   };
@@ -1050,7 +1240,8 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     ? `<div class="vj-foot vj-foot-split"><span class="vj-foot-start">${turn}${manifestButton()}</span><span class="vj-folio">${folio}</span>${one}</div>`
     : `<div class="vj-foot${turn ? ' vj-foot-split' : ''}">${one}<span class="vj-folio">${folio}</span>${turn}</div>`);
   /** A page turn: `dir` -1 or 1; `one` marks the extra turn only the phone's one-page book shows. */
-  const turnBtn = (dir, key, one = false) => `<button type="button" class="vj-turn${one ? ' vj-one-only' : ''}" data-vj-turn="${dir}">${dir < 0 ? '<span aria-hidden="true">‹</span> ' : ''}${esc(t(key))}${dir > 0 ? ' <span aria-hidden="true">›</span>' : ''}</button>`;
+  // The chevron is held to its word (a no-break space): German's "Zurückblättern" left the ‹ alone on a line at 375.
+  const turnBtn = (dir, key, one = false) => `<button type="button" class="vj-turn${one ? ' vj-one-only' : ''}" data-vj-turn="${dir}">${dir < 0 ? '<span aria-hidden="true">‹</span>&nbsp;' : ''}${esc(t(key))}${dir > 0 ? '&nbsp;<span aria-hidden="true">›</span>' : ''}</button>`;
   /**
    * The first spread (build .179): the Old Man's chart in pencil on the left (no folio), the
    * Manifest on the right: every How it works chapter shown to this character with its folio, each a link to its
@@ -1261,8 +1452,8 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const level = e.action?.level;
     const why = zoneOf(e.id)?.why === undefined ? undefined : t(`MOD_VOY_ZONE_WHY_${e.id.replace(':', '_')}`);
     const from = state.position();
-    const rows = jm.byDistance(e.found, from).map((h, i) => [{ text: at(h.q, h.r) }, land(h.q, h.r), i === 0 && from !== undefined && h.distance > 0 ? t('MOD_VOY_JOURNAL_NEAREST', { where: fromHere(h) }) : fromHere(h)]);
-    const misses = e.missed.map(jm.parseHex).filter((h) => h !== undefined).map((h) => at(h.q, h.r));
+    const rows = jm.byDistance(e.found, from).map((h, i) => [{ text: at(h.q, h.r, h.m) }, land(h.q, h.r, h.m), i === 0 && from !== undefined && h.distance > 0 && Number.isFinite(h.distance) ? t('MOD_VOY_JOURNAL_NEAREST', { where: fromHere(h) }) : fromHere(h)]);
+    const misses = e.missed.map(jm.parseHex).filter((h) => h !== undefined).map((h) => at(h.q, h.r, h.m));
     return runningHead(t('MOD_VOY_JOURNAL_TAB_RESOURCES'), level !== undefined ? t('MOD_VOY_JOURNAL_SKILL_LEVEL', { skill: skill?.name ?? '', level: `${level}` }) : skill?.name ?? '')
       + `<div class="vj-entry-head">${e.action?.media ? `<img src="${e.action.media}" alt="">` : ''}<h2 class="vj-h1">${esc(e.names[0])}</h2>${heatButton(e)}</div>`
       + (why ? `<p class="vj-p vj-italic">${esc(t('MOD_VOY_JOURNAL_WHY', { why }))}</p>` : '')
@@ -1285,13 +1476,20 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   const openHeat = (id, button) => {
     const e = entries().find((x) => x.id === id);
     if (e === undefined || state.heatmap === undefined) return;
+    // One map at a time: the one the entry's finds are on (an abyssal resource's are the Abyss's); with finds on both,
+    // the one you stand on.
+    const all = [...e.found, ...e.missed].map(jm.parseHex).filter((h) => h !== undefined);
+    const charted = e.charted ? chartedHexes(e.id) : [];
+    const ms = new Set([...all, ...charted].map((h) => (h.m === 'abyss' ? 'abyss' : undefined)));
+    const m = ms.size === 1 ? [...ms][0] : state.mapM?.();
+    const onIt = (h) => h !== undefined && (h.m === 'abyss' ? 'abyss' : undefined) === m;
     state.heatmap.open({
-      container: root, title: e.names[0], media: e.action?.media,
-      found: e.found.map(jm.parseHex).filter((h) => h !== undefined),
-      missed: e.missed.map(jm.parseHex).filter((h) => h !== undefined),
-      charted: e.charted ? chartedHexes(e.id) : [],
-      describe: (q, r) => `${at(q, r)} · ${land(q, r)}`,
-      surveyed: (q, r) => liveHex(q, r)?.isFullySurveyed === true,
+      container: root, title: e.names[0], media: e.action?.media, m,
+      found: e.found.map(jm.parseHex).filter(onIt),
+      missed: e.missed.map(jm.parseHex).filter(onIt),
+      charted: charted.filter(onIt),
+      describe: (q, r) => `${at(q, r, m)} · ${land(q, r, m)}`,
+      surveyed: (q, r) => liveHex(q, r, m)?.isFullySurveyed === true,
       onClose: () => { try { if (button?.isConnected) button.focus(); else root.querySelector('.vj-heat-btn')?.focus(); } catch {} },
     });
   };
@@ -1312,7 +1510,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   // ---------------------------------------------------------------------------------------------------- charting
   // Charting a country (build .116): a reveal item or a free chart marks the whole country of one action.
   /** The hexes of a charted country, as the zone draws them now. */
-  const chartedHexes = (id) => (state.zoneCandidates?.(id) ?? []).map((rec) => ({ q: rec.q, r: rec.r }));
+  const chartedHexes = (id) => (state.zoneCandidates?.(id) ?? []).map((rec) => terrainMod.at(rec));
   const freeLeft = () => { const j = journal(); return j === undefined ? 0 : jm.freeChartsLeft(voyageLevel(), j.freeUsed, model.FREE_CHART_LEVELS); };
   /** Reveal items in the bank: [{ skillId, item, qty }], for skills the game has. */
   const heldCharts = () => Object.keys(jm.CHART_ITEMS).map((skillId) => {
@@ -1358,9 +1556,12 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       + `<h2 class="vj-h1">${esc(t('MOD_VOY_JOURNAL_MAPS_HEAD'))}</h2><p class="vj-p">${esc(t('MOD_VOY_JOURNAL_MAPS_INTRO'))}</p>`;
     for (const m of list) {
       const tr = treasure();
-      const dug = m.dug.map(([q, r]) => at(q, r)).join(getLangString('MOD_VOY_GATE_LIST_SEP'));
+      // A map read on the Abyss tells of the Abyss: its hexes, its places and a line saying so.
+      const mm = tr.mapOf?.(m);
+      const dug = m.dug.map(([q, r]) => at(q, r, mm)).join(getLangString('MOD_VOY_GATE_LIST_SEP'));
       html += `<div class="vj-section"><h3 class="vj-h3"><img class="vj-h3-icon" src="${esc(tr.art(m.grade))}" alt="" width="20" height="20">${esc(tr.mapName(m))}</h3>`
-        + `<ul class="vj-points">${m.facts.map((x) => `<li>${esc(tr.factText(x))}</li>`).join('')}</ul>`
+        + (mm === 'abyss' ? `<p class="vj-p vj-faint">${esc(t('MOD_VOY_MAP_OF_ABYSS'))}</p>` : '')
+        + `<ul class="vj-points">${m.facts.map((x) => `<li>${esc(tr.factText(x, mm))}</li>`).join('')}</ul>`
         + (tr.isOld(m) ? `<p class="vj-p vj-faint">${esc(t('MOD_VOY_JOURNAL_MAPS_OLD'))}</p>` : '')
         + `<p class="vj-p">${esc(m.dug.length === 0 ? t('MOD_VOY_JOURNAL_MAPS_NONE_DUG', { n: `${tr.maxWrong}` }) : t('MOD_VOY_JOURNAL_MAPS_DUG', { hexes: dug, n: `${tr.maxWrong - m.dug.length}` }))}</p>`;
       if (view.maps?.confirm === m.id) {
@@ -1493,10 +1694,11 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const out = [];
     if (j === undefined) return out;
     // Your outposts (phase 6e), first: the tents pitched now, from the save.
-    for (const o of state.outposts?.list?.() ?? []) out.push({ key: `outpost|${o.key}`, group: 'outpost', name: o.name, media: state.outposts.media(), q: o.q, r: o.r });
-    for (const p of jm.placesOf(j, 'combat')) { const a = areaById(p.id); out.push({ key: `combat|${p.id}`, group: 'combat', name: a?.name ?? terrainMod.areaLabel(p.id), media: a?.media, q: p.q, r: p.r }); }
+    // Each place keeps its map (`m`, the Abyss's 'abyss'), so its hex is named and shown on the right one.
+    for (const o of state.outposts?.list?.() ?? []) out.push({ key: `outpost|${o.key}`, group: 'outpost', name: o.name, media: state.outposts.media(), q: o.q, r: o.r, m: state.mOf(o) });
+    for (const p of jm.placesOf(j, 'combat')) { const a = areaById(p.id); out.push({ key: `combat|${p.id}`, group: 'combat', name: a?.name ?? terrainMod.areaLabel(p.id), media: a?.media, q: p.q, r: p.r, m: p.m }); }
     // Ports used (phase 4 wrap-up): a port's board was used there; it is not listed again under Trading places.
-    for (const p of jm.placesOf(j, 'port')) { const poi = poiAt(p.q, p.r); out.push({ key: `port|${p.id}`, group: 'port', name: poi?.name ?? p.id.replace(/([a-z])([A-Z])/g, '$1 $2'), media: poi?.media, q: p.q, r: p.r }); }
+    for (const p of jm.placesOf(j, 'port')) { const poi = poiAt(p.q, p.r, p.m); out.push({ key: `port|${p.id}`, group: 'port', name: poi?.name ?? state.cargo?.portName?.(p.id) ?? p.id.replace(/([a-z])([A-Z])/g, '$1 $2'), media: poi?.media, q: p.q, r: p.r, m: p.m }); }
     // Islands reached: the named islands and the mainland, at the first hex stood on.
     for (const p of jm.placesOf(j, 'island')) out.push({ key: `island|${p.id}`, group: 'island', name: islandName(p.id), island: p.id, q: p.q, r: p.r });
     // The Markets ledger (phase 4): every price list you know, first under the trading places.
@@ -1508,15 +1710,19 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       out.push({ key: 'pilotage', group: 'pilot', name: t('MOD_VOY_JOURNAL_PILOT_TITLE'), ledger: areas.filter((a) => a.hexes > 0).length, of: areas.length });
     }
     // A trade noted before build .173 at a place still undiscovered waits until it is found (and is not left unread).
-    const usedPort = (h) => out.some((p) => p.group === 'port' && p.q === h.q && p.r === h.r);
-    for (const p of jm.placesOf(j, 'trade')) { if (usedPort(p)) continue; if (!tradeKnown(p)) { jm.markRead(j, `p:trade|${p.id}`); continue; } const poi = poiAt(p.q, p.r); out.push({ key: `trade|${p.id}`, group: 'trade', name: poi?.name ?? land(p.q, p.r), media: poi?.media, q: p.q, r: p.r }); }
-    try {
-      live()?.forEach((hex) => {
-        const poi = hex.pointOfInterest;
-        // A market or port already under "Traded at" is not listed again.
-        if (poi !== undefined && poi.isDiscovered && !out.some((p) => (p.group === 'trade' || p.group === 'port') && p.q === hex.q && p.r === hex.r)) out.push({ key: `poi|${poi.id}`, group: 'poi', name: poi.name, media: poi.media, q: hex.q, r: hex.r });
-      });
-    } catch (e) { log('journal POIs failed', e); }
+    const usedPort = (h) => out.some((p) => p.group === 'port' && terrainMod.sameHex(p, h));
+    for (const p of jm.placesOf(j, 'trade')) { if (usedPort(p)) continue; if (!tradeKnown(p)) { jm.markRead(j, `p:trade|${p.id}`); continue; } const poi = poiAt(p.q, p.r, p.m); out.push({ key: `trade|${p.id}`, group: 'trade', name: poi?.name ?? land(p.q, p.r, p.m), media: poi?.media, q: p.q, r: p.r, m: p.m }); }
+    // The points of interest found on both maps (the Abyss's only with Into the Abyss on).
+    for (const m of [undefined, 'abyss']) {
+      try {
+        mapFor(m)?.forEach((hex) => {
+          const poi = hex.pointOfInterest;
+          // A market or port already under "Traded at" is not listed again.
+          if (poi !== undefined && poi.isDiscovered && !out.some((p) => (p.group === 'trade' || p.group === 'port') && p.q === hex.q && p.r === hex.r && p.m === m)) out.push({ key: `poi|${poi.id}`, group: 'poi', name: poi.name, media: poi.media, q: hex.q, r: hex.r, m });
+        });
+      } catch (e) { log('journal POIs failed', e); }
+      if (state.abyss === undefined) break;
+    }
     return out;
   };
   /**
@@ -1525,7 +1731,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
    */
   const placeSearchEntry = (p) => {
     if (p.ledger !== undefined) return { id: p.key, names: [p.name], skill: t(p.group === 'pilot' ? 'MOD_VOY_JOURNAL_PLACES_PILOT' : 'MOD_VOY_JOURNAL_PLACES_TRADE') };
-    const names = p.group === 'island' ? [p.name] : [p.name, land(p.q, p.r)];
+    const names = p.group === 'island' ? [p.name] : [p.name, land(p.q, p.r, p.m)];
     if (p.group === 'combat') {
       for (const m of monstersOf(p)) {
         if (m?.name) names.push(m.name);
@@ -1561,7 +1767,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const tests = words.map(jm.wordTest);
     const hit = (name) => { const parts = wordsOf(name); return tests.every((has) => parts.some(has)); };
     const monsters = monstersOf(p);
-    if (hit(p.name) || hit(land(p.q, p.r)) || monsters.some((m) => hit(m?.name ?? ''))) return '';
+    if (hit(p.name) || hit(land(p.q, p.r, p.m)) || monsters.some((m) => hit(m?.name ?? ''))) return '';
     // A dungeon or stronghold lists a monster once per wave (the Stronghold of the Undead ten Mummies a tier), so each
     // name goes in once per drop (build .556): "Mummy drops Gold Topaz Ring", not ten Mummies.
     const byItem = new Map();
@@ -1661,7 +1867,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       for (const p of rows) {
         const drop = dropNote(p, query);
         list += `<button type="button" class="vj-row${p.key === view.place ? ' vj-on' : ''}" data-vj-place="${esc(p.key)}" aria-pressed="${p.key === view.place}">`
-          + rowOf(idx, p.key, () => `<span class="vj-row-name">${p.media ? `<img src="${p.media}" alt="">` : ''}<b>${esc(p.name)}</b>${unreadTag(`p:${p.key}`)}</span><span class="vj-row-count">${esc(p.ledger !== undefined ? t('MOD_VOY_JOURNAL_MARKETS_COUNT', { n: `${p.ledger}`, of: `${p.of ?? state.market.total()}` }) : at(p.q, p.r))}</span>`)
+          + rowOf(idx, p.key, () => `<span class="vj-row-name">${p.media ? `<img src="${p.media}" alt="">` : ''}<b>${esc(p.name)}</b>${unreadTag(`p:${p.key}`)}</span><span class="vj-row-count">${esc(p.ledger !== undefined ? t('MOD_VOY_JOURNAL_MARKETS_COUNT', { n: `${p.ledger}`, of: `${p.of ?? state.market.total()}` }) : at(p.q, p.r, p.m))}</span>`)
           + (drop === '' ? '' : `<span class="vj-row-drop">${esc(drop)}</span>`) + '</button>';
       }
       if (g === 'island' && view.placeQuery.trim() === '') {
@@ -1677,7 +1883,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
    * (build .173, the user).
    */
   const placeEffects = (p) => {
-    const poi = poiAt(p.q, p.r);
+    const poi = poiAt(p.q, p.r, p.m);
     if (poi?.activeStats?.hasStats !== true) return '';
     let buffs = [];
     try { buffs = poi.activeStats.describeAsSpans(1, game.cartography.hasCarthuluPet ? 2 : 1); } catch (e) { log('journal place effects failed', e); }
@@ -1697,11 +1903,12 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   };
   /** An island's page: the places you know on it, any kind (the journal's own list, so only what you know). */
   const islandKnows = (p, all) => {
-    const lm = (h) => state.terrain?.landmass(h.q, h.r);
+    // Islands are the world map's: a place on the Abyss is on none of them.
+    const lm = (h) => (h.m === undefined ? homeTerrain()?.landmass(h.q, h.r) : undefined);
     const here = lm(p);
-    const rows = all.filter((x) => x.group !== 'island' && x.ledger === undefined && x.q !== undefined && lm(x) === here)
+    const rows = all.filter((x) => x.group !== 'island' && x.ledger === undefined && x.q !== undefined && x.m === undefined && lm(x) === here)
       .map((x) => [x.name, t(`MOD_VOY_JOURNAL_PLACES_${x.group.toUpperCase()}`)]);
-    return `<p class="vj-p">${esc(t('MOD_VOY_JOURNAL_ISLAND_ASHORE', { hex: at(p.q, p.r) }))}</p>`
+    return `<p class="vj-p">${esc(t('MOD_VOY_JOURNAL_ISLAND_ASHORE', { hex: at(p.q, p.r, p.m) }))}</p>`
       + (rows.length === 0 ? `<p class="vj-p vj-faint">${esc(t('MOD_VOY_JOURNAL_ISLAND_NOTHING'))}</p>`
         : `<h3 class="vj-h3">${esc(t('MOD_VOY_JOURNAL_ISLAND_KNOWS'))}</h3>` + ledger([t('MOD_VOY_JOURNAL_COL_PLACE'), t('MOD_VOY_JOURNAL_COL_KIND')], rows));
   };
@@ -1709,7 +1916,8 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   const pctNow = (x) => (x.now === x.percent ? esc(pctOf(x.percent)) : `<s>${esc(pctOf(x.percent))}</s> ${esc(pctOf(x.now))}`);
   /** A market's prices on its place page (phase 4): what it pays well and little for. */
   const marketPrices = (p) => {
-    const m = state.market?.enabled?.() ? state.market.marketAt(p.q, p.r) : undefined;
+    // The price lists are the world map's: a place on the Abyss has none here.
+    const m = p.m === undefined && state.market?.enabled?.() ? state.market.marketAt(p.q, p.r) : undefined;
     if (m === undefined) return '';
     // Each price on a scale around the usual 100%: right of the middle it pays more, left of it less.
     const list = state.market.listOf(m);
@@ -1819,7 +2027,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   const placeSupply = (p) => {
     if (p.q === undefined || p.group === 'island') return '';
     let s;
-    try { s = state.stores?.placeSupply?.({ q: p.q, r: p.r }); } catch (e) { log('journal place supply failed', e); }
+    try { s = state.stores?.placeSupply?.(terrainMod.at(p, p.m)); } catch (e) { log('journal place supply failed', e); }
     if (s === undefined) return '';
     const st = state.stores;
     // The figures in bold, each amount after the stores' own ration or fuel icon (build .522, the user: "bold
@@ -1865,7 +2073,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       : p.ledger !== undefined ? marketsLedger()
       : runningHead(t('MOD_VOY_JOURNAL_TAB_PLACES'), t(`MOD_VOY_JOURNAL_PLACES_${p.group.toUpperCase()}`))
         + `<div class="vj-entry-head">${p.media ? `<img src="${p.media}" alt="">` : ''}<h2 class="vj-h1">${esc(p.name)}</h2></div>`
-        + ledger([t('MOD_VOY_JOURNAL_COL_HEX'), t('MOD_VOY_JOURNAL_COL_LAND'), t('MOD_VOY_JOURNAL_COL_FROM_HERE')], [[{ text: at(p.q, p.r) }, land(p.q, p.r), fromHere(p)]])
+        + ledger([t('MOD_VOY_JOURNAL_COL_HEX'), t('MOD_VOY_JOURNAL_COL_LAND'), t('MOD_VOY_JOURNAL_COL_FROM_HERE')], [[{ text: at(p.q, p.r, p.m) }, land(p.q, p.r, p.m), fromHere(p)]])
         + (p.group === 'port' ? portDeeds(p) : '')
         + (p.group === 'outpost' ? outpostStore(p) : '')
         + (p.group === 'island' ? islandKnows(p, all) : '')
@@ -1891,8 +2099,9 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const [lead, ...rest] = t(`MOD_VOY_JOURNAL_GUIDE_${key}_BODY`).split('\n');
     // A guide's crate count from the hold table (build .386; it was typed in the text).
     const points = jm.JOURNAL_GUIDE_SECTIONS[view.guide]?.points === false ? [] : t(relicKey(`MOD_VOY_JOURNAL_GUIDE_${key}_POINTS`), { slots: `${shipModel.HOLD_SLOTS?.[view.guide] ?? ''}` }).split('\n').filter((x) => x.trim() !== '');
-    // Its Worker Folks lines ({folks}) only while Worker Folks is on (the grace guide's Hiring line, build .423).
-    const shown = jm.folksLines(points, folksOn());
+    // Its Worker Folks lines ({folks}) only while Worker Folks is on (the grace guide's Hiring line, build .423), its
+    // Abyss lines ({ita}) only with Into the Abyss (the grace guide's Harvesting line, build .791).
+    const shown = jm.folksLines(jm.itaLines(points, itaOn()), folksOn());
     const right = runningHead(t('MOD_VOY_JOURNAL_TAB_GUIDE'), guideTitle(view.guide))
       + `<h2 class="vj-h1">${esc(guideTitle(view.guide))}</h2>` + dropCap(lead) + prose(rest)
       + prose(shown.map((p) => (/^\s*\|/.test(p) ? p : `- ${p}`))) + guideSections(view.guide)
@@ -2092,7 +2301,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       const tShow = el.closest('[data-vj-tmap-show]');
       if (tShow !== null) {
         const m = state.treasure?.mapById?.(tShow.dataset.vjTmapShow);
-        if (m !== undefined) showHexes(m.dug.map(([q, r]) => ({ q, r })), state.treasure.mapName(m));
+        if (m !== undefined) { const mm = state.treasure.mapOf?.(m); showHexes(m.dug.map(([q, r]) => (mm === 'abyss' ? { q, r, m: mm } : { q, r })), state.treasure.mapName(m)); }
         return;
       }
       const src = el.closest('[data-vj-pick-source]');
@@ -2296,7 +2505,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       const p = placeList().find((x) => x.key === id);
       if (p === undefined) return;
       const area = p.group === 'combat' ? areaById(p.key.slice(p.key.indexOf('|') + 1)) : undefined;
-      target = area !== undefined ? { ...pl.forArea(area), hexes: [{ q: p.q, r: p.r }] } : { name: p.name, media: p.media, hexes: [{ q: p.q, r: p.r }] };
+      target = area !== undefined ? { ...pl.forArea(area), hexes: [terrainMod.at(p, p.m)] } : { name: p.name, media: p.media, hexes: [terrainMod.at(p, p.m)] };
     }
     close();
     pl.planTo(target);
@@ -2320,16 +2529,24 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   /** Marks `hexes` gold on the map, centres it on the nearest and names it in a notice (an entry, a place, a rumour). */
   const showHexes = (hexes, name) => {
     if (hexes.length === 0) return;
+    // Only the shown map's hexes are marked: the map can't be switched from here (the portal is the only way across).
+    const shown = state.mapM();
+    const here = hexes.filter((h) => state.mOf(h) === shown);
+    if (here.length === 0) {
+      const other = mapFor(state.mOf(hexes[0]))?.name ?? '';
+      notify(t('MOD_VOY_JOURNAL_MARKS_OTHER_MAP', { name, map: other }));
+      return;
+    }
     const pos = state.position();
-    const nearest = jm.byDistance(hexes.map((h) => jm.hexStr(h.q, h.r)), pos)[0];
+    const nearest = jm.byDistance(here.map((h) => jm.hexStr(h.q, h.r, state.mOf(h))), pos)[0];
     close();
     state.mapMarks.clear();
-    for (const h of hexes) state.mapMarks.add(terrainMod.hexKey(h.q, h.r));
+    for (const h of here) state.mapMarks.add(terrainMod.hexKey(h.q, h.r, state.mOf(h)));
     try { state.openPage(game.pages.getObjectByID(CARTOGRAPHY_PAGE)); } catch (e) { log('journal map page failed', e); }
     whenMapReady(() => {
       state.overlay?.refresh();
       try {
-        const hex = liveHex(nearest.q, nearest.r);
+        const hex = liveHex(nearest.q, nearest.r, nearest.m);
         if (hex !== undefined) {
           const c = cartographyMap.viewport.center;
           // A camera with no position yet can't be animated from (the game would put NaN in it): jump instead.
@@ -2337,7 +2554,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
           else cartographyMap.moveToHex(hex, 1);
         }
       } catch (e) { log('journal map move failed', e); }
-      notify(t('MOD_VOY_JOURNAL_MARKED', { name, at: at(nearest.q, nearest.r), where: fromHere(nearest) }));
+      notify(t('MOD_VOY_JOURNAL_MARKED', { name, at: at(nearest.q, nearest.r, nearest.m), where: fromHere(nearest) }));
     });
   };
   /**

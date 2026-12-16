@@ -8,7 +8,7 @@ import {
   holdSlots, atShip, stow, takeOut, UPGRADES, upgradeFor, upgradeBlocker, HOLD_SLOTS, BIG_SHIPS, shipBill, dinghyBuild, OLD_HAT,
   CAREEN_STEP_MS, careenOf, careenLeft, careenDone, cleanCareen, WORN_COND, WORN_TIME, wornTime,
 } from '../src/ship-model.mjs';
-import { HULL_IDS, loadSave, serializeSave, defaultSave, xpForSteps } from '../src/voyage-model.mjs';
+import { HULL_IDS, loadSave, serializeSave, defaultSave, xpForSteps, SAVE_VERSION } from '../src/voyage-model.mjs';
 import { createTerrain, hexDistance, NEIGHBOURS } from '../src/terrain.mjs';
 
 const land = (q, r) => ({ q, r, t: 'grasslands' });
@@ -210,7 +210,7 @@ test('every water and shoal hex has a shore distance; land has none', async () =
 
 test('save v1 migrates up with no ship; a ship round-trips; a bad ship is dropped', () => {
   const { save, report } = loadSave(JSON.stringify({ v: 1, landHexes: 4, waterHexes: 0, backfilled: true }));
-  assert.deepEqual(report.applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
+  assert.deepEqual(report.applied, Array.from({ length: SAVE_VERSION - 1 }, (_, i) => i + 1));
   // An old character has long since started, and has opened its journal.
   assert.deepEqual(save, { ...defaultSave(), landHexes: 4, backfilled: true, start: 'game', journal: { ...defaultSave().journal, opened: true } });
   const withShip = { ...defaultSave(), boat: { ...dinghy(3, 7), cond: 64, hold: [], fit: ['stove'], aboard: false }, ship: { hull: 'brig', q: 9, r: 1, cond: 70, hold: [], fit: [null, 'copper'] }, shipChecked: true };
@@ -629,4 +629,147 @@ test('careen: the locker\'s patch at sea takes ×2 a step and is kept in the sav
   assert.equal(careenDone(c, 1000 + 2 * CAREEN_STEP_MS), 40);
   assert.deepEqual(cleanCareen(c), c);
   assert.deepEqual(careenOf(30, 50, 0), { at: 0, until: 2 * CAREEN_STEP_MS, from: 30, to: 50 }, 'a careen at a port is as it was');
+});
+
+test('the two maps: a hex of the Abyss is never the same hex, nor in reach, as its world-map twin', () => {
+  const abyss = (x) => ({ ...x, m: 'abyss' });
+  assert.equal(S.sameHex(sea(2, 0, 1), abyss(sea(2, 0, 1))), false);
+  assert.equal(S.sameHex(abyss(sea(2, 0, 1)), abyss(dinghy(2, 0))), true);
+  assert.equal(hexDist(land(0, 0), abyss(land(1, 0))), Infinity);
+  assert.equal(hexDist(abyss(land(0, 0)), abyss(land(1, 0))), 1);
+  assert.equal(atShip(abyss(land(5, 4)), dinghy(5, 5)), false, 'a world vessel is not reached from the Abyss');
+  assert.equal(atShip(abyss(land(5, 4)), abyss(dinghy(5, 5))), true);
+  assert.equal(isAboard(abyss(sea(2, 0, 1)), dinghy(2, 0)), false);
+  // A game hex tells its map by the map's id.
+  assert.equal(S.mapOfHex({ q: 1, r: 1, map: { id: 'voyage:Abyss' } }), 'abyss');
+  assert.equal(S.mapOfHex({ q: 1, r: 1, map: { id: 'melvorAoD:Melvor' } }), undefined);
+  // Spots built on the Abyss keep its map.
+  assert.deepEqual(dockSpot(abyss({ ...sea(0, 0, 1), f: ['port'] }), []), { q: 0, r: 0, m: 'abyss' });
+  assert.deepEqual(launchSpot(abyss(land(0, 0)), [abyss(sea(1, 0, 1))]).m, 'abyss');
+  // A vessel sailed on the Abyss stays on it.
+  const after = shipAfterPath([abyss(sea(0, 0, 1)), abyss(sea(1, 0, 1)), abyss(land(2, 0))], abyss(dinghy(0, 0)));
+  assert.deepEqual([after.q, after.r, after.m], [1, 0, 'abyss']);
+  // The route search works on the Abyss as at home: records and vessels there all carry the map.
+  const recs = [abyss(land(0, 0)), abyss(sea(1, 0, 1)), abyss(sea(2, 0, 1)), abyss(land(3, 0))];
+  const byKey = new Map(recs.map((r) => [`${r.q},${r.r}`, r]));
+  const found = S.routeSearch({
+    start: recs[0], goal: recs[3], key: (h) => `${h.q},${h.r}`, rec: (h) => h,
+    neighbours: (h) => [[byKey.get(`${h.q + 1},${h.r}`), 1, false], [byKey.get(`${h.q - 1},${h.r}`), 1, false]].filter(([n]) => n !== undefined),
+    heuristic: () => 0, boat: abyss({ ...dinghy(1, 0), aboard: false }), ship: null, geo: { islandTier: () => 1, home: (r) => (isSea(r) ? 1 : 0) }, dockOf: () => undefined,
+  });
+  assert.deepEqual(found?.path.map((h) => h.q), [0, 1, 2, 3]);
+  // The same boat on the world map is not under the Abyss's hex: no way across the water.
+  const blocked = S.routeSearch({
+    start: recs[0], goal: recs[3], key: (h) => `${h.q},${h.r}`, rec: (h) => h,
+    neighbours: (h) => [[byKey.get(`${h.q + 1},${h.r}`), 1, false], [byKey.get(`${h.q - 1},${h.r}`), 1, false]].filter(([n]) => n !== undefined),
+    heuristic: () => 0, boat: { ...dinghy(1, 0), aboard: false }, ship: null, geo: { islandTier: () => 1, home: (r) => (isSea(r) ? 1 : 0) }, dockOf: () => undefined,
+  });
+  assert.equal(blocked, undefined);
+});
+
+// ---- the portage at Crimson Village (the Abyss) ---------------------------------------------------------------------
+
+const abyssTerrain = async () => createTerrain(JSON.parse(await readFile(new URL('../data/abyss_terrain.json', import.meta.url), 'utf8')));
+const tableSearch = (terrain, geo, start, goal, boat, ship = null) => S.routeSearch({
+  start, goal, key: (h) => `${h.q},${h.r}`, rec: (h) => h,
+  neighbours: (h) => terrain.neighbours(h.q, h.r).map((n) => [n, 1, false]),
+  heuristic: () => 0, boat, ship, geo, dockOf: () => undefined,
+});
+const onAbyss = (v) => ({ ...v, m: 'abyss' });
+
+test('the portage: the Abyss\'s table holds it together, the world map has none', async () => {
+  const terrain = await abyssTerrain();
+  const P = S.portageOf(terrain);
+  assert.ok(P !== undefined);
+  assert.deepEqual(P.chain.map((h) => `${h.q},${h.r}`), ['24,-7', '24,-6', '24,-5', '24,-4']);
+  assert.ok(P.road.every((h) => !isSea(h) && h.m === 'abyss'));
+  assert.deepEqual(seaIndex(terrain).portage, P);
+  // Two seas that no water joins.
+  const g = seaIndex(terrain);
+  assert.notEqual(g.waterBody(P.chain[0]), g.waterBody(P.chain[3]));
+  assert.equal(S.portageOf(await loadTerrain()), undefined, 'the world map is untouched');
+  assert.equal(seaIndex(await loadTerrain()).portage, undefined);
+  // A table whose road is broken has none.
+  const broken = { meta: { portage: { road: [{ q: 24, r: -6 }], ends: [{ q: 24, r: -7 }, { q: 24, r: -4 }] } }, get: terrain.get.bind(terrain) };
+  assert.equal(S.portageOf(broken), undefined, 'a gap between the road and an end');
+  const wet = { meta: { portage: { road: [{ q: 24, r: -7 }], ends: [{ q: 24, r: -8 }, { q: 24, r: -6 }] } }, get: terrain.get.bind(terrain) };
+  assert.equal(S.portageOf(wet), undefined, 'a road hex on the water, an end on land');
+});
+
+test('the portage: helpers along the road', async () => {
+  const terrain = await abyssTerrain();
+  const P = S.portageOf(terrain);
+  const [n, r1, r2, s] = P.chain;
+  assert.equal(S.onRoad(r1, P), true);
+  assert.equal(S.onRoad(n, P), false, 'an end is water, not the road');
+  assert.equal(S.onRoad({ q: 24, r: -6 }, P), false, 'the world hex of the same numbers');
+  assert.equal(S.onRoad(r1, undefined), false);
+  assert.equal(S.portageLink(n, r1, P), true);
+  assert.equal(S.portageLink(r2, r1, P), true, 'either way');
+  assert.equal(S.portageLink(r2, s, P), true);
+  assert.equal(S.portageLink(n, r2, P), false, 'one step at a time');
+  assert.equal(S.portageLink(r1, terrain.get(23, -6), P), false, 'never off the road elsewhere');
+  assert.equal(S.portageMooring(r1, P), n, 'the nearer end');
+  assert.equal(S.portageMooring(r2, P), s);
+  assert.equal(S.portageMooring(n, P), undefined);
+  // The haul's terms: slow, and a fee in pieces in line with the blight ring (1,500 a hex), GP at the ring's rate.
+  assert.equal(S.portageTerms('boat'), S.PORTAGE.boat);
+  assert.equal(S.portageTerms(undefined), S.PORTAGE.boat);
+  assert.equal(S.portageTerms('ship'), S.PORTAGE.ship);
+  for (const k of ['boat', 'ship']) {
+    assert.ok(S.PORTAGE[k].ms >= 6 * 5 * 60000, 'several times a sea hex\'s time');
+    assert.equal(S.PORTAGE[k].gp / S.PORTAGE[k].ap, 2000000 / 1500);
+  }
+  assert.ok(S.PORTAGE.ship.ms > S.PORTAGE.boat.ms && S.PORTAGE.ship.ap > S.PORTAGE.boat.ap, 'the big ship is the heavier haul');
+});
+
+test('the portage: a vessel goes from the northern sea to the southern one over the road, and nowhere else', async () => {
+  const terrain = await abyssTerrain();
+  const geo = seaIndex(terrain);
+  const P = geo.portage;
+  const [north, , , south] = P.chain;
+  const goal = terrain.get(24, -3);
+  assert.ok(isSea(goal) && geo.waterBody(goal) === geo.waterBody(south));
+  for (const [boat, ship] of [[onAbyss({ ...dinghy(north.q, north.r), aboard: false }), null], [null, onAbyss({ hull: 'galleon', q: north.q, r: north.r })]]) {
+    const kind = ship !== null ? 'ship' : 'boat';
+    const found = tableSearch(terrain, geo, north, goal, boat, ship);
+    assert.ok(found !== undefined, `${kind}: a way to the southern sea`);
+    const keys = found.path.map((h) => `${h.q},${h.r}`);
+    assert.deepEqual(keys, ['24,-7', '24,-6', '24,-5', '24,-4', '24,-3']);
+    assert.ok(found.modes.slice(1).every((m) => m.m === kind), `${kind}: in the vessel all the way`);
+    // The only land the vessel crosses is the road.
+    found.path.forEach((h, i) => { if (i > 0 && !isSea(h) && found.modes[i].m !== 'land') assert.ok(S.onRoad(h, P), `${h.q},${h.r}`); });
+    // The vessels after it: on the southern sea.
+    const after = S.vesselsAfterRoute(found.path, found.modes, boat, ship, () => undefined);
+    const v = kind === 'ship' ? after.ship : after.boat;
+    assert.deepEqual([v.q, v.r, v.m], [24, -3, 'abyss']);
+    // Without the portage the two seas never meet.
+    assert.equal(tableSearch(terrain, { ...geo, portage: undefined }, north, goal, boat, ship), undefined, `${kind}: no way without the road`);
+  }
+});
+
+test('the portage: a vessel is never left on the road, nor lands off it', async () => {
+  const terrain = await abyssTerrain();
+  const geo = seaIndex(terrain);
+  const [north, r1, r2] = geo.portage.chain;
+  const boat = onAbyss({ ...dinghy(north.q, north.r), aboard: false });
+  // A goal on the road: you walk the last of it, the boat moored at the end.
+  const toRoad = tableSearch(terrain, geo, north, r2, boat);
+  assert.ok(toRoad !== undefined);
+  assert.equal(toRoad.modes[toRoad.modes.length - 1].m, 'land');
+  const after = S.vesselsAfterRoute(toRoad.path, toRoad.modes, boat, null, () => undefined);
+  assert.ok(isSea(terrain.get(after.boat.q, after.boat.r)), 'the boat stays on the water');
+  // Stopped mid-haul: from the road in the boat only along it; land beside the road is reached through an end.
+  const midway = onAbyss({ ...dinghy(r2.q, r2.r), aboard: false });
+  const beside = terrain.get(23, -5);
+  assert.ok(!isSea(beside) && !S.onRoad(beside, geo.portage));
+  const off = tableSearch(terrain, geo, r2, beside, midway);
+  assert.ok(off !== undefined);
+  assert.ok(S.portageLink(off.path[0], off.path[1], geo.portage), 'the first step goes along the road');
+  assert.equal(off.modes[1].m, 'boat');
+  const firstAshore = off.modes.findIndex((m) => m.m === 'land');
+  assert.ok(isSea(off.path[firstAshore - 1]), 'ashore only from the water');
+  // On foot the road is a road like any other: no vessel, no haul onto the water.
+  const walker = tableSearch(terrain, geo, r1, terrain.get(24, -3), null);
+  assert.equal(walker, undefined);
 });

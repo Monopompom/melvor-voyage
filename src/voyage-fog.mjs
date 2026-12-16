@@ -9,6 +9,9 @@
 //
 // Ways in: the hex overview's "Explore there" on a hex not fully surveyed (or one with no known route), and a hex
 // cleared by a sea chart or a rumour can be selected on the map like a seen one.
+//
+// It works on the map shown, the world map or the Abyss alike: every hex here is read on the active map, and a voyage
+// never crosses the portal.
 
 export function install(ctx, { state, F, C, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
@@ -18,7 +21,8 @@ export function install(ctx, { state, F, C, log }) {
   const on = () => state.timed?.() === true;
 
   // ---- what a survey needs -----------------------------------------------------------------------------------------
-  const isCartLevel = (req) => req != null && req.skill === cart() && Number.isFinite(req.level);
+  // A Cartography level only, as the game reads it: an abyssal level asks the same skill but is not reached by surveying.
+  const isCartLevel = (req) => req != null && req.skill === cart() && Number.isFinite(req.level) && (req.type === undefined || req.type === 'SkillLevel');
   /** The Cartography level a hex's survey needs (0 none). */
   const levelNeed = (hex) => Math.max(0, ...(hex?.requirements ?? []).filter(isCartLevel).map((r) => r.level));
   const reqsMet = (hex) => { try { return game.checkRequirements(hex.requirements ?? []); } catch { return false; } };
@@ -179,12 +183,13 @@ export function install(ctx, { state, F, C, log }) {
   };
 
   // ---- ways in -----------------------------------------------------------------------------------------------------
-  // A hex a chart or a rumour cleared can be picked like a seen one (the game picks only seen or begun hexes).
+  // A hex a chart or a rumour cleared can be picked like a seen one (the game picks only seen or begun hexes). The
+  // charts are asked with the hex's map, so an Abyss hex is never taken for its charted world twin.
   try {
     ctx.patch(Cartography, 'onHexTap').replace(function (original, hex) {
       try {
         if (on() && this.activeMap === hex?.map && !hex.isSelected && hex.surveyLevel === 0 && !hex.inSightRange
-          && this.currentlySurveyedHex !== hex && state.charts?.isCharted?.(hex.q, hex.r)) {
+          && this.currentlySurveyedHex !== hex && state.charts?.isCharted?.(hex.q, hex.r, state.mOf?.(hex))) {
           if (this.activeMap.selectedHex !== undefined) cartographyMap.unHighlightHex(this.activeMap.selectedHex);
           hex.map.selectHex(hex);
           cartographyMap.highlightHex(hex);

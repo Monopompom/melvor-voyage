@@ -204,6 +204,9 @@ export function cleanVoyage(v) {
   if (at < 0 || at >= walk.length - 1) return null;
   return {
     walk,
+    // The map it is sailed on: 'abyss' on the Abyss, none on the world map (every voyage saved before the Abyss). A
+    // walk entry's own `m` is the vessel of its step, not a map.
+    ...(v.m === 'abyss' ? { m: 'abyss' } : {}),
     at,
     left: isInt(v.left) && v.left > 0 ? v.left : 1,
     total: isInt(v.total) && v.total > 0 ? v.total : 1,
@@ -304,7 +307,7 @@ export function cleanEnding(e) {
  * language of the day it was written; the hex lets it be said again in the player's language now.
  */
 export function cleanNameAt(p) {
-  return p != null && typeof p === 'object' && isInt(p.q) && isInt(p.r) ? { q: p.q, r: p.r } : undefined;
+  return p != null && typeof p === 'object' && isInt(p.q) && isInt(p.r) ? { q: p.q, r: p.r, ...(p.m === 'abyss' ? { m: 'abyss' } : {}) } : undefined;
 }
 
 /** Ticks still to sail: the step in progress plus the steps after it (`stepTicks` per step, walking order). */
@@ -321,7 +324,7 @@ export function routeParts(v) {
   if (v == null || !Array.isArray(v.walk) || v.walk.length < 2) return null;
   const at = Math.min(Math.max(0, Math.trunc(v.at) || 0), v.walk.length - 1);
   const pt = ({ q, r }) => ({ q, r });
-  return { behind: v.walk.slice(0, at + 1).map(pt), ahead: v.walk.slice(at).map(pt) };
+  return { behind: v.walk.slice(0, at + 1).map(pt), ahead: v.walk.slice(at).map(pt), ...(v.m === 'abyss' ? { m: 'abyss' } : {}) };
 }
 
 /** Length of a polyline of { x, y } points. */

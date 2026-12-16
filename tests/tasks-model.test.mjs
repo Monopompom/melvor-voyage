@@ -122,3 +122,14 @@ test('a Bring task is due one and a half plain trips after it is taken; Reach ha
   const clean = cleanTasks({ cur: { ...t, due: 77.5 } });
   assert.equal(clean.cur.due, 77);
 });
+
+test('a notice across the maps keeps its map, its crossing and its pieces; a world notice saves as before', () => {
+  const reach = { id: 'a', k: 'reach', poi: 'Abyss_5_m2', q: 5, r: -2, m: 'abyss', x: true, ap: 40, hexes: 30, gp: 3000, xp: 90 };
+  const bring = { id: 'b', k: 'bring', item: 'melvorD:Oak_Logs', n: 10, to: 'CrimsonVillage', x: true, hexes: 30, gp: 900, xp: 40 };
+  const world = { id: 'c', k: 'reach', poi: 'Isle', q: 1, r: 2, hexes: 5, gp: 500, xp: 20 };
+  const out = cleanTasks({ boards: { P: { s: 1, list: [reach, bring, world, { ...world, id: 'd', m: 'moon', x: 'yes', ap: -3 }] } } }).boards.P.list;
+  assert.deepEqual(out[0], reach);
+  assert.deepEqual(out[1], bring);
+  assert.deepEqual(out[2], world);
+  assert.deepEqual(Object.keys(out[3]).sort(), Object.keys(world).sort());
+});

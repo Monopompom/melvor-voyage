@@ -86,7 +86,9 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   const biome = (cls) => { const info = terrainMod.CLASS_INFO[cls]; return coloured(info === undefined ? cls : getLangString(terrainMod.classKey(cls)), info?.css); };
   const feature = (f) => { const info = terrainMod.FEATURE_INFO[f]; return coloured(info === undefined ? f : getLangString(terrainMod.featureKey(f)), info?.css); };
   const placeName = (name) => coloured(terrainMod.areaLabel(name));
-  const ruleNoun = (skillId) => getLangString(rules.ruleNounKey(skillId));
+  // The rule of the map you stand on (Harvesting has its own on the Abyss).
+  const hereM = () => state.mOf?.(state.position());
+  const ruleNoun = (skillId, m = hereM()) => getLangString(rules.ruleNounKey(skillId, m));
   /** The skill's name as the rules show it (Magic is "Alt. Magic"), else the game's own name. */
   const skillLabel = (skillId, fallback) => { const k = rules.ruleLabelKey(skillId); return k === undefined ? fallback : getLangString(k); };
   /** `more`: a count follows with its own "or", so these are listed with commas only ("City, Capital, Market or 3 more"). */
@@ -110,12 +112,12 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   };
 
   /** What the rule asks for, e.g. "Forest or Trees", each term coloured. */
-  const need = (skillId) => {
-    const terms = rules.ruleTerms(skillId);
-    if (terms.land) return coloured(ruleNoun(skillId));
+  const need = (skillId, m = hereM()) => {
+    const terms = rules.ruleTerms(skillId, m);
+    if (terms.land) return coloured(ruleNoun(skillId, m));
     const parts = [...terms.classes.map(biome), ...terms.features.map(feature), ...terms.pois.map(placeName), ...terms.areas.map(placeName)];
     // No more than three in a sentence (.308, scan C-14/C2-08): the rest is a count, the journal's Guide has the list.
-    if (parts.length === 0) return coloured(ruleNoun(skillId));
+    if (parts.length === 0) return coloured(ruleNoun(skillId, m));
     if (parts.length <= 3) return join(parts);
     // Still a { text, html } pair: a plain string here printed a raw "${need}" in the lock popup (Folks scan A-39, .311).
     const first = join(parts.slice(0, 3), true);
@@ -188,9 +190,36 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   // ---------------------------------------------------------------------------------------------------- skills
   const on = () => state.active();
 
+  /**
+   * The Abyss (abyss.mjs): a skill set to the other realm's work is done on the other map. 'abyss' or 'world' when the
+   * skill's realm belongs to the map `where` is not ('world' or 'abyss'; the map you are on by default), else undefined.
+   */
+  const awayFor = (skillId, where) => {
+    const a = state.abyss;
+    if (a === undefined) return undefined;
+    let m;
+    try {
+      const skill = game.skills.getObjectByID(skillId);
+      // Only skills with work in both realms: Voyage, Cartography and the like are done anywhere.
+      const opts = typeof skill?.getRealmOptions === 'function' ? skill.getRealmOptions() : [];
+      m = opts.some((r) => a.abyssRealm(r)) ? a.mapOfSkill(skill) : undefined;
+    } catch { m = undefined; }
+    return m !== undefined && m !== (where ?? a.here()) ? m : undefined;
+  };
+  /**
+   * The map a Folk works on: yours while it is with you, else its place's ('abyss' for a place on the Abyss; a place
+   * with no map, as every older Worker Folks keeps it, is a world hex).
+   */
+  const folkMap = (folk) => (folk?.travel === 'with' ? undefined : state.mOf?.(folk?.place) === 'abyss' ? 'abyss' : 'world');
+  /** Worker Folks keeps a place's map (its API v17): Folks may be hired, put down and work on the Abyss. */
+  const folksMapOk = () => state.folksMapOk?.() === true;
   /** undefined when the skill may start here (or the gate is off); otherwise the position and its record. */
-  const lockedAt = (skillId, pos) => {
-    if (!on() || !rules.isGated(skillId) || pos === undefined || pos === null) return undefined;
+  const lockedAt = (skillId, pos, where) => {
+    if (!on() || pos === undefined || pos === null) return undefined;
+    const away = awayFor(skillId, where);
+    if (away !== undefined) return { pos, rec: state.recordAt(pos) ?? { q: pos.q, r: pos.r, t: 'grasslands' }, away };
+    if (!rules.isGated(skillId)) return undefined;
+    // A saved place with no map is a world hex, a game hex reads its own map: recordAt keeps them apart.
     const rec = state.recordAt(pos);
     if (rules.allowedAt(skillId, rec, state.ruleOpts())) return undefined;
     return { pos, rec };
@@ -217,7 +246,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     // A Folk picked for this skill while busy on another moves to your hex when it starts, unless it goes back to its
     // kept job; a Folk with you is put down on your hex too.
     const moves = folk.travel === 'with' || (folk.skillId !== skillId && !keptJob(folk, skillId));
-    const locked = lockedAt(skillId, moves ? state.position() : folk.place);
+    const locked = moves ? lockedAt(skillId, state.position()) : lockedAt(skillId, folk.place, folkMap(folk));
     return locked === undefined ? undefined : { ...locked, folk };
   };
   // A Folk's kept job (crew-model.mjs): the job it lost to you taking the skill back, which you may give it again from
@@ -249,8 +278,12 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   };
   /** The skills a Folk may be offered here: Worker Folks' list without those that are yours alone. */
   state.folkSkillAllowed = (skillId) => yoursAlone({ name: '' }, skillId) === undefined;
-  const folkWorkText = (skillId, { rec, folk }) => line('MOD_VOY_FOLK_WORK_NEEDS', {
-    name: esc(folk.name), here: here(rec).html, skill: esc(skillLabel(skillId, game.skills.getObjectByID(skillId)?.name ?? skillId)), need: need(skillId).html,
+  const folkWorkText = (skillId, { rec, folk, away }) => (away !== undefined ? folkAwayText(skillId, away, folk) : line('MOD_VOY_FOLK_WORK_NEEDS', {
+    name: esc(folk.name), here: here(rec).html, skill: esc(skillLabel(skillId, game.skills.getObjectByID(skillId)?.name ?? skillId)), need: need(skillId, rec?.m).html,
+  }).text);
+  /** A Folk's work that belongs to the other map (`away`, 'abyss' or 'world'): where it is done. */
+  const folkAwayText = (skillId, away, folk) => line(away === 'abyss' ? 'MOD_VOY_FOLK_AWAY_ABYSS' : 'MOD_VOY_FOLK_AWAY_WORLD', {
+    folk: esc(folk.name), skill: esc(skillLabel(skillId, game.skills.getObjectByID(skillId)?.name ?? skillId)), home: esc(state.abyss?.names?.().home ?? ''),
   }).text;
   /** True when the gate refuses a gated skill on the player's hex (the ship's clock leaves it to the gate). */
   state.skillLockedHere = (skillId) => lockedHere(skillId) !== undefined;
@@ -260,15 +293,33 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     try { return state.folksApi?.()?.startGoesToFolk?.(action) === true; } catch (e) { log('folk start check failed', e); return false; }
   };
 
-  const describe = (skill, skillId, { pos, rec }) => {
-    const n = need(skillId);
+  /**
+   * The lines for work or a place on the other map (abyss.mjs): where it is done, and the portal of the map you are on,
+   * with its distance and way. `away` is the map it belongs to.
+   */
+  const describeAway = (name, away, pos) => {
+    const a = state.abyss;
+    const n = a.names();
+    const lines = [line(away === 'abyss' ? 'MOD_VOY_ABYSS_AWAY_ABYSS' : 'MOD_VOY_ABYSS_AWAY_WORLD', { name: esc(name), portal: esc(n.portal), gate: esc(n.gate), home: esc(n.home) })];
+    const portal = a.onAbyss() ? a.GATE : a.PORTAL;
+    const d = pos === undefined ? undefined : terrainMod.hexDistance(pos, portal);
+    if (d !== undefined && d > 1) {
+      const rec = state.terrain.get(portal.q, portal.r) ?? portal;
+      lines.push(line('MOD_VOY_ABYSS_PORTAL_WHERE', { where: whereIs(pos, rec, d) }));
+    } else lines.push(line('MOD_VOY_ABYSS_PORTAL_HERE'));
+    return { name, lines, need: lines[0].text, where: undefined };
+  };
+  const describe = (skill, skillId, { pos, rec, away }) => {
+    if (away !== undefined) return describeAway(skillLabel(skillId, skill?.name ?? skillId), away, pos);
+    // The hex judged decides the rule's map (a Folk's world place while you are on the Abyss).
+    const n = need(skillId, rec?.m);
     const h = here(rec);
     const name = skillLabel(skillId, skill?.name ?? skillId);
     const lines = [line('MOD_VOY_GATE_NEEDS', { name: esc(name), need: n.html, here: h.html })];
     const near = state.nearestFor(skillId, pos);
     let where;
     if (near !== undefined) {
-      const terms = rules.ruleTerms(skillId);
+      const terms = rules.ruleTerms(skillId, rec?.m);
       const matchOf = (hex) => (terms.classes.includes(hex.t) ? biome(hex.t)
         : terms.features.some((f) => terrainMod.hasFeature(hex, f)) ? feature(terms.features.find((f) => terrainMod.hasFeature(hex, f)))
           : hex.poi && terms.pois.includes(hex.poi) ? placeName(hex.poi)
@@ -301,12 +352,22 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
         case 'melvorD:Woodcutting': case 'melvorD:Mining': return args[0];
         case 'melvorD:Fishing': return self.selectedAreaFish?.get(args[0]);
         case 'melvorD:Thieving': return args[1];
+        case 'melvorD:Astrology': return args[0];
         default: return undefined;
       }
     } catch { return undefined; }
   };
   const showLocked = (skill, skillId, locked, args = []) => {
     const d = describe(skill, skillId, locked);
+    if (locked.away !== undefined) {
+      log(`refused ${skillId}: its realm's work is on the other map (${locked.away})`);
+      // Plan a voyage goes through the portal to where the clicked action is done (planner.mjs); a skill without one has
+      // nowhere to head for.
+      const awayAction = actionOfCall(skillId, skill, args);
+      const plan = awayAction === undefined ? undefined : () => state.planner?.forAction(skillId, awayAction, []);
+      modal(templateLangString('MOD_VOY_GATE_LOCKED_TITLE', { name: d.name }), undefined, d.lines, { guide: 'terrain', plan });
+      return;
+    }
     log(`refused ${skillId} at (${locked.pos.q},${locked.pos.r}) ${locked.rec.t}`);
     const action = actionOfCall(skillId, skill, args);
     // A clicked ore, tree or fish with its own zone (Mithril in the snow): the nearest place and the compass aim at
@@ -381,7 +442,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       // A Folk's skill runs at the rate of the Folk's hex (6b); one with no place yet at full rate.
       const folk = folkPlace(skillId);
       if (folk !== undefined && folk.place === null) return 1;
-      return rules.rateAt(skillId, state.recordAt(folk === undefined ? state.position() : folk.place), state.ruleOpts());
+      return rules.rateAt(skillId, state.recordAt(folk === undefined || folk.travel === 'with' ? state.position() : folk.place), state.ruleOpts());
     } catch { return 1; }
   };
   const intervalRate = (skillId) => { const r = rawRate(skillId); return r > 0 && r < 1 ? r : 1; };
@@ -406,19 +467,21 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   const keptRate = (skillId) => {
     if (!gateOn() || !rules.isGated(skillId)) return 1;
     const folk = folkPlace(skillId);
-    const hex = folk === undefined ? state.position() : folk.place;
+    const hex = folk === undefined || folk.travel === 'with' ? state.position() : folk.place;
     const now = ticksNow();
     const k = rateKept.get(skillId);
+    const m = hex != null ? state.mOf(hex) : undefined;
     if (k !== undefined && hex != null && now !== undefined && k.epoch === rateEpoch && now - k.at < RATE_TTL && now >= k.at
-      && k.q === hex.q && k.r === hex.r) return k.rate;
+      && k.q === hex.q && k.r === hex.r && k.m === m) return k.rate;
     const rate = intervalRate(skillId);
-    if (hex != null && now !== undefined) rateKept.set(skillId, { rate, q: hex.q, r: hex.r, at: now, epoch: rateEpoch });
+    if (hex != null && now !== undefined) rateKept.set(skillId, { rate, q: hex.q, r: hex.r, m, at: now, epoch: rateEpoch });
     return rate;
   };
   /** Forgets the kept rates: settings, knowledge, a load. */
   const forgetRates = () => { rateEpoch += 1; rateKept.clear(); };
   state.listeners.push(forgetRates);
   ctx.onCharacterLoaded(forgetRates);
+  state.mapSwitchHooks?.push(forgetRates);
   ctx.patch(Skill, 'modifyInterval').after(function (interval) {
     const rate = keptRate(this.id);
     if (lastRate.get(this.id) !== rate) { lastRate.set(this.id, rate); log(`${this.id} interval rate ${rate} (${interval} ms -> ${Math.round(interval / rate)} ms)`); }
@@ -532,7 +595,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     for (const [id, zone] of Object.entries(s.actions ?? {})) zoneIndex.set(id, { skillId, zone });
   }
   const zonesOn = () => zones !== undefined && on() && state.settings.zones();
-  const nbOf = (rec) => state.terrain.neighbours(rec.q, rec.r); // zone terms read the land around (geography), not grace
+  const nbOf = (rec) => (state.terrain.for?.(rec.m) ?? state.terrain).neighbours(rec.q, rec.r); // zone terms read the land around (geography), not grace
   /** The zone takes the hex, or (a grace hex) one of the full-rate neighbours that lift it (src/zones.mjs). */
   const allowsHere = (z, rec) => zones.zoneAllowsWithGrace(z.zone, rec, nbOf, rules.graceFrom(z.skillId, rec, state.ruleOpts()));
   /** undefined when the action may run here (or zones are off); otherwise { pos, rec, skillId, zone }. */
@@ -540,6 +603,10 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     if (!zonesOn() || action === undefined || action === null || pos === undefined || pos === null) return undefined;
     const z = zoneIndex.get(action.id);
     if (z === undefined) return undefined;
+    // The other map's action: the realm rule speaks (lockedAt), its zone is read only on its own map. The map is the
+    // place's own (a Folk on the other map from you is judged where it stands).
+    const mapOf = state.abyss?.mapOfAction(action);
+    if (mapOf !== undefined && mapOf !== (state.mOf(pos) === 'abyss' ? 'abyss' : 'world')) return undefined;
     const rec = state.recordAt(pos);
     if (rec === undefined) return undefined;
     return allowsHere(z, rec) ? undefined : { pos, rec, ...z };
@@ -571,7 +638,9 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     let list = zoneHexes.get(actionId);
     if (list === undefined) {
       list = [];
-      for (const rec of state.terrain.all()) {
+      // An action's hexes are on its own map's table, whichever map is shown (an abyssal tree is planned from home).
+      const m = state.abyssActionIds?.has(actionId) ? 'abyss' : undefined;
+      for (const rec of (state.terrain.for?.(m) ?? state.terrain).all()) {
         if (rec.cloud === true || !rules.allowedAt(z.skillId, rec, opts) || !allowsHere(z, rec)) continue;
         list.push(rec);
       }
@@ -600,9 +669,12 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     const seen = new Set();
     let out = [];
     for (const action of skill.actions?.allObjects ?? []) {
-      if ((action.level ?? 1) > skill.level || (action.abyssalLevel ?? 0) > 0) continue;
-      // Another realm's actions (the Abyss, Into the Abyss's Eternal realm at level 0) are not done on this map.
-      if (action.realm !== undefined && game.defaultRealm !== undefined && action.realm !== game.defaultRealm) continue;
+      if ((action.level ?? 1) > skill.level || (action.abyssalLevel ?? 0) > (state.abyss === undefined ? 0 : skill.abyssalLevel ?? 0)) continue;
+      // Only the actions of the map you are on: with the Abyss map its own actions are its targets; without it, another
+      // realm's actions (Into the Abyss's Eternal realm at level 0) are not done on this map.
+      if (state.abyss !== undefined) {
+        if ((state.abyssActionIds?.has(action.id) ? 'abyss' : 'world') !== state.abyss.here()) continue;
+      } else if (action.realm !== undefined && game.defaultRealm !== undefined && action.realm !== game.defaultRealm) continue;
       if (table[action.id] === undefined) { out = undefined; break; }
       for (const rec of zoneCandidates(action.id)) if (!seen.has(rec)) { seen.add(rec); out.push(rec); }
     }
@@ -643,6 +715,8 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     const parts = [...t.classes.map(biome), ...t.features.map(feature), ...t.places.map(placeName)];
     if (zone.terms.some((x) => x.coast === true)) parts.push(coloured(getLangString('MOD_VOY_ZONE_COAST')));
     if (zone.terms.some((x) => x.shore !== undefined)) parts.push(coloured(getLangString('MOD_VOY_ZONE_SEA')));
+    // A zone of named hexes only (Abyssal Essence: two crags) has no class or feature to name: it read "Look around ."
+    if (parts.length === 0 && t.hexes.length > 0) parts.push(coloured(templateLangString(t.hexes.length === 1 ? 'MOD_VOY_ZONE_AT_ONE' : 'MOD_VOY_ZONE_AT_MANY', { count: numberWithCommas(t.hexes.length) })));
     return join(parts);
   };
   /** A row range in words: "in the north, row 12 or further north", "between rows 12 and 22". */
@@ -661,6 +735,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     if (term.coast === true) bits.push(coloured(getLangString('MOD_VOY_ZONE_COAST')).html);
     if (term.shore !== undefined) bits.push(coloured(getLangString('MOD_VOY_ZONE_SEA')).html);
     if (term.lat !== undefined) bits.push(esc(latText(term.lat)));
+    if (term.at !== undefined) bits.push(esc(templateLangString(term.at.length === 1 ? 'MOD_VOY_ZONE_AT_ONE' : 'MOD_VOY_ZONE_AT_MANY', { count: numberWithCommas(term.at.length) })));
     return bits.length > 0 ? bits.join(getLangString('MOD_VOY_GATE_LIST_SEP')) : esc(getLangString('MOD_VOY_ZONE_ANYWHERE'));
   };
   /** The modal's first lines. A sky zone (Astrology: rows and a dark sky) is told term by term. */
@@ -710,7 +785,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     // for a seed it cannot afford), the others are planted.
     { name: 'Farming.plantPlot', cls: () => Farming, method: 'plantPlot', quiet: true, refused: -1, action(plot, recipe) { return recipe; } },
     // Astrology has no skill rule; its constellations are zoned by the sky.
-    { name: 'Astrology.studyConstellationOnClick', cls: () => Astrology, method: 'studyConstellationOnClick',
+    { name: 'Astrology.studyConstellationOnClick', cls: () => Astrology, method: 'studyConstellationOnClick', realm: 'melvorD:Astrology',
       action(constellation) { return this.isActive && this.studiedConstellation === constellation ? undefined : constellation; } },
   ];
   for (const ze of ZONE_ENTRIES) {
@@ -719,6 +794,24 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     if (typeof cls !== 'function' || typeof cls.prototype?.[ze.method] !== 'function') { console.warn(`[Voyage] zone entry ${ze.name} not found; not zoned`); continue; }
     ctx.patch(cls, ze.method).replace(function (original, ...args) {
       let left = [];
+      // A skill with no rule of its own (Astrology) has no entry gate to read its realm: the work of the other map is
+      // refused here, zones or not, as a gated skill's is at its entry point.
+      try {
+        if (ze.realm !== undefined && on() && state.abyss !== undefined) {
+          const action = ze.action.apply(this, args);
+          const m = action === undefined ? undefined : state.abyss.mapOfAction(action);
+          const folk = folkActor(ze.realm);
+          const moves = folk === undefined || folk.travel === 'with' || (folk.skillId !== ze.realm && !keptJob(folk, ze.realm));
+          const where = moves ? state.abyss.here() : folkMap(folk);
+          if (m !== undefined && m !== where) {
+            const pos = moves ? state.position() : folk.place;
+            if (folk !== undefined) toastFolk(folkAwayText(ze.realm, m, folk));
+            else if (playerInput()) showLocked(this, ze.realm, { pos, rec: state.recordAt(pos), away: m }, args);
+            else log(`refused ${action.id} without a click behind it, quietly: it is done on the other map (${m})`);
+            return ze.refused;
+          }
+        }
+      } catch (e) { console.error('[Voyage] realm gate failed open', e); }
       try {
         if (zonesOn()) {
           const action = ze.action.apply(this, args);
@@ -770,6 +863,25 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     } catch { return []; }
   };
   /**
+   * The other map what a running skill is doing belongs to ('abyss' or 'world'), judged on `where` (the map you are on
+   * by default), else undefined. The realm of the action itself first (a tree, a constellation, a recipe or a spell),
+   * then the realm the skill is set to. Stepping through the portal stopped nothing until build .794: a Melvor
+   * constellation went on being studied on the Abyss.
+   */
+  const runningAway = (skill, where) => {
+    const a = state.abyss;
+    if (a === undefined || skill === undefined) return undefined;
+    const w = where ?? a.here();
+    const acts = [...runningActions(skill)];
+    try { if (skill.activeRecipe !== undefined) acts.push(skill.activeRecipe); } catch {}
+    try { if (skill.selectedSpell !== undefined) acts.push(skill.selectedSpell); } catch {}
+    for (const x of acts) {
+      const m = x === undefined || x === null ? undefined : a.mapOfAction(x);
+      if (m !== undefined) return m !== w ? m : undefined;
+    }
+    return awayFor(skill.id, w);
+  };
+  /**
    * The zoned actions of a skill that work on the player's hex, at or below the skill's level, for the panel tooltip.
    * Empty when zones are off or the skill is not zoned.
    */
@@ -800,12 +912,26 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   // ---------------------------------------------------------------------------------------------------- combat
   const warnedUnplaced = new Set();
   /** An area's hex next to you counts only once you know it (grace from a known hex, setup.mjs ruleOpts). */
-  const knownPlace = (h) => state.knowledge?.isKnown(state.terrain.get(h.q, h.r) ?? h) ?? true;
+  const knownPlace = (h) => state.knowledge?.isKnown(state.recordAt(h) ?? h) ?? true;
   /** undefined when the area may be fought from here; otherwise the position and the nearest tagged hex. */
+  /**
+   * The map a combat place is on when it is not yours ('abyss' or 'world'), else undefined. On the world map the Abyss's
+   * places are behind the portal; on the Abyss every place not on it is at home, but an abyssal place the Abyss map
+   * leaves out is fought anywhere there.
+   */
+  const areaAway = (area) => {
+    const a = state.abyss;
+    if (a === undefined) return undefined;
+    if (!a.onAbyss()) return a.isAbyssArea(area.id) ? 'abyss' : undefined;
+    if (a.isAbyssArea(area.id)) return undefined;
+    return a.abyssRealm(area.realm) ? undefined : 'world';
+  };
   const combatLocked = (area) => {
     if (!on() || !state.settings.combat() || area === undefined || typeof area.id !== 'string') return undefined;
     try { if (!game.tutorial.complete) return undefined; } catch {}
     const pos = state.position();
+    const away = areaAway(area);
+    if (away !== undefined) return { pos, away };
     const res = rules.combatAllowedAt(state.terrain.placesFor(area.id), pos, knownPlace);
     if (res.unplaced) {
       if (!warnedUnplaced.has(area.id)) { warnedUnplaced.add(area.id); log(`area ${area.id} is not placed on the map: allowed anywhere`); }
@@ -832,8 +958,16 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     });
     return out;
   };
-  const showLockedArea = (area, { pos, nearest }) => {
+  const showLockedArea = (area, { pos, nearest, away }) => {
     const name = area.name ?? area.id;
+    if (away !== undefined) {
+      const d = describeAway(name, away, pos);
+      log(`refused combat in ${area.id}: it is on the other map (${away})`);
+      // Plan a voyage goes through the portal to the area's known places (planner.mjs).
+      const monster = clickedMonster?.area === area ? clickedMonster.monster : undefined;
+      modal(helpLayout.marked(templateLangString, 'MOD_VOY_GATE_AREA_TITLE', {}, { name: helpLayout.titleName(name) }), area.media, d.lines, { guide: 'combat', plan: () => state.planner?.forArea(area, monster) });
+      return;
+    }
     const lines = [line('MOD_VOY_GATE_AREA_STAND', { name: esc(name) })];
     const here = combatHere();
     if (here.length > 0) lines.push(line('MOD_VOY_GATE_AREA_HERE', { names: esc(here.map((a) => a.name).join(getLangString('MOD_VOY_GATE_LIST_SEP'))) }));
@@ -1199,6 +1333,17 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       } catch (e) { console.error(`[Voyage] ${what} guard failed open`, e); return undefined; }
     };
     const yoursOnAssign = ({ action, folk, skillId }) => (action === 'assign' ? yoursAlone(folk, skillId) : undefined);
+    // An older Worker Folks keeps a Folk's place as a world-map hex, so no Folk is put down in the Abyss: hiring there,
+    // or picking a Folk for a skill there (which puts it on your hex), waits for the world map. Folks with you sail
+    // along, and a Folk on the world map keeps its job there while you are away. Rules on or off: a wrong place would be
+    // saved. One that keeps the map (folksMapOk) hires and puts Folks down on the Abyss as at home.
+    const abyssFolkRefusal = ({ action, folk, skillId }) => {
+      if (state.onAbyss?.() !== true || folksMapOk()) return undefined;
+      const no = { reason: line('MOD_VOY_ABYSS_FOLKS_WORLD', { home: esc(state.abyss?.names?.().home ?? '') }).text };
+      if (action === 'hire') return no;
+      if (action === 'assign' && skillId !== null && skillId !== undefined && !keptJob(folk, skillId) && !arriving(folk)) return no;
+      return undefined;
+    };
     // The Quartermaster (Worker Folks' job, API v11) fills your combat slots from your bank: it has to come along with
     // you to do it (the user, 10 Nov 2026). Other jobs follow the 1-hex rule of promote, gear and fire.
     const isDuty = (jobId) => typeof jobId === 'string' && jobId.startsWith('voyage:Duty_');
@@ -1215,14 +1360,14 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       if (action === 'job' && jobId === COURIER && state.couriers?.hasRoute?.(folk?.id)) return walkingRefusal(folk);
       // A Folk arriving from a walk (6d) is given the work it was sent for: only the hex it reached has to allow it.
       if (action === 'assign' && arriving(folk)) {
-        const locked = lockedAt(skillId, folk.place);
+        const locked = lockedAt(skillId, folk.place, folkMap(folk));
         return locked === undefined ? undefined : { reason: folkWorkText(skillId, { ...locked, folk }) };
       }
       const walking = walkingRefusal(folk);
       if (walking !== undefined) return walking;
       // Its kept job, given from anywhere: only its own hex has to allow it.
       if (action === 'assign' && keptJob(folk, skillId)) {
-        const locked = lockedAt(skillId, folk.place);
+        const locked = lockedAt(skillId, folk.place, folkMap(folk));
         return locked === undefined ? undefined : { reason: folkWorkText(skillId, { ...locked, folk }) };
       }
       const far = farRefusal(folk);
@@ -1230,7 +1375,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       // Picking a Folk for a skill puts it on your hex (6b), so the skill must work here.
       const locked = lockedHere(skillId);
       return locked === undefined ? undefined : { reason: describe(game.skills.getObjectByID(skillId), skillId, locked).lines[0].text };
-    }, yoursOnAssign));
+    }, (r) => abyssFolkRefusal(r) ?? yoursOnAssign(r)));
     api.registerGuard('gear', guard('gear', ({ folk }) => packetRefusal(folk) ?? walkingRefusal(folk) ?? farRefusal(folk)));
     // A crew duty is never held off: it is paid in port and ashore too, and says itself why it waits (duties.mjs).
     api.registerGuard('work', guard('work', ({ folk, skillId, skill, jobId }) => (jobId === QUARTERMASTER ? notAlong(folk)
@@ -1238,10 +1383,13 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       ({ folk, skillId }) => yoursAlone(folk, skillId)));
     // A new Folk stands where it was hired; a Folk picked for a skill moves to your hex.
     const placeHere = (folk, why) => {
-      const pos = state.position();
+      // Your hex with its map. An older Worker Folks keeps world-map places only: never the Abyss hex you stand on then
+      // (hiring there is refused, this is the floor).
+      const pos = state.onAbyss?.() && !folksMapOk() ? game.cartography?.worldMaps.getObjectByID('melvorAoD:Melvor')?.playerPosition : state.position();
       if (pos === undefined || folk === undefined) return;
-      api.setPlace(folk.id, { q: pos.q, r: pos.r });
-      log(`${folk.name} placed at (${pos.q},${pos.r}): ${why}`);
+      const place = terrainMod.at(pos, folksMapOk() ? state.mOf?.(pos) : undefined);
+      api.setPlace(folk.id, place);
+      log(`${folk.name} placed at (${pos.q},${pos.r}${place.m === undefined ? '' : `, ${place.m}`}): ${why}`);
     };
     api.on('folkHired', ({ folk }) => placeHere(folk, 'hired'));
     // A Folk with you picked for a skill steps ashore first (6c): it works where you stand.
@@ -1289,7 +1437,9 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   ctx.onInterfaceReady(() => setTimeout(() => {
     try {
       const api = state.folksGuarded ? state.folksApi?.() : undefined;
-      const pos = state.position();
+      // An older Worker Folks keeps world-map places: the world map's own position, wherever you are now. One that keeps
+      // the map takes your hex on the map you are on.
+      const pos = state.onAbyss?.() && !folksMapOk() ? game.cartography?.worldMaps.getObjectByID('melvorAoD:Melvor')?.playerPosition : state.position();
       if (api === undefined || pos === undefined || state.terrain === undefined) return;
       // Walking, as Worker Folks keeps it, with no walk in Voyage's save (Voyage was reset or restored while Worker
       // Folks kept its own): it would take no orders for good. It stops where it stands.
@@ -1302,10 +1452,14 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
           console.warn(`[Voyage] ${f.name} was walking with no walk in the save: stopped where it stands`);
         }
       }
+      // A place on the Abyss with no Abyss map loaded (Into the Abyss turned off) is lost the same way: the one case where
+      // a Folk crosses the portal without you, as your vessels do.
+      const lost = (place) => state.recordAt(place) === undefined || (state.mOf?.(place) === 'abyss' && state.abyss === undefined);
+      const yours = terrainMod.at(pos, folksMapOk() ? state.mOf?.(pos) : undefined);
       for (const f of api.folks()) {
-        if (f.place === null || state.recordAt(f.place) !== undefined) continue;
-        api.setPlace(f.id, { q: pos.q, r: pos.r });
-        console.warn(`[Voyage] ${f.name}'s place (${f.place.q},${f.place.r}) is not on the map: moved to your hex`);
+        if (f.place === null || f.travel === 'with' || !lost(f.place)) continue;
+        api.setPlace(f.id, yours);
+        console.warn(`[Voyage] ${f.name}'s place (${f.place.q},${f.place.r}${f.place.m === undefined ? '' : `, ${f.place.m}`}) is not on the map: moved to your hex`);
       }
     } catch (e) { log('folk place check failed', e); }
   }, 0));
@@ -1337,7 +1491,8 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     if (folk === undefined || folk.travel === 'with' || folk.place === null || folk.place === undefined) return undefined;
     const pos = state.position();
     if (pos === undefined) return undefined;
-    if (hexDistance(pos, folk.place) <= 1) return undefined;
+    // By map: a Folk on the other map is never within a hex, whatever the numbers.
+    if (terrainMod.mapDist(pos, folk.place) <= 1) return undefined;
     // No way or distance: the card says where the Folk is already (the user, 29 Oct 2026).
     // One text for every refusal: the card's footer drops exact repeats and runs what's left together.
     return { reason: line(folk.job === COURIER ? 'MOD_VOY_COURIER_TOO_FAR' : 'MOD_VOY_FOLK_TOO_FAR', {}).text };
@@ -1350,7 +1505,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     // A Folk with you (6c) is put down on your hex to work: your hex is the one that counts.
     const place = folk?.travel === 'with' ? state.position() : folk?.place;
     if (folk === undefined || place === null || place === undefined) return undefined;
-    const locked = lockedAt(skillId, place);
+    const locked = lockedAt(skillId, place, folkMap(folk));
     if (locked !== undefined) return { ...locked, folk };
     // Archaeology: the dig site it is on (or about to start) must be in reach of its hex.
     if (skillId === ARCHAEOLOGY && skill?.currentDigSite !== undefined) {
@@ -1371,7 +1526,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   const folkStoppedText = (skillId, lock) => (lock.offDig !== undefined
     ? line('MOD_VOY_FOLK_STOPPED_DIG', { name: esc(lock.folk.name), site: esc(lock.offDig.name ?? lock.offDig.id) }).text
     : lock.offAction === undefined
-    ? line('MOD_VOY_FOLK_STOPPED_WORK', { name: esc(lock.folk.name), here: here(lock.rec).html, skill: esc(skillLabel(skillId, game.skills.getObjectByID(skillId)?.name ?? skillId)), need: need(skillId).html }).text
+    ? line('MOD_VOY_FOLK_STOPPED_WORK', { name: esc(lock.folk.name), here: here(lock.rec).html, skill: esc(skillLabel(skillId, game.skills.getObjectByID(skillId)?.name ?? skillId)), need: need(skillId, lock.rec?.m).html }).text
     : line('MOD_VOY_FOLK_STOPPED_ZONE', { name: esc(lock.folk.name), here: here(lock.rec).html, action: esc(lock.offAction.name ?? lock.offAction.id) }).text);
   /** A Folk walking alone (6d) takes no orders but Stop here until it arrives. */
   const walkingRefusal = (folk) => {
@@ -1387,7 +1542,8 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   state.folkWorkAt = (folk, skillId, action, hex) => {
     const yours = yoursAlone(folk, skillId);
     if (yours !== undefined) return yours.reason;
-    const locked = lockedAt(skillId, hex);
+    // Judged on the hex's own map: a walk may end on the map you are not on.
+    const locked = lockedAt(skillId, hex, state.mOf?.(hex) === 'abyss' ? 'abyss' : 'world');
     if (locked !== undefined) return folkWorkText(skillId, { ...locked, folk });
     if (skillId === ARCHAEOLOGY && action !== undefined && digLockedAt(action, hex) !== undefined) return folkDigText(action, { folk });
     const z = zoneLockedAt(action, hex);
@@ -1410,10 +1566,15 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     const rec = state.recordAt(folk.place);
     const pos = state.position();
     if (rec === undefined || pos === undefined) return '';
-    const d = hexDistance(pos, folk.place);
+    // On the other map: the land it stands on and the map, no distance or way (the portal lies between).
+    const other = state.abyss !== undefined && state.mOf?.(folk.place) !== state.mOf?.(pos);
+    const d = other ? Infinity : hexDistance(pos, folk.place);
     // A Folk on a standing outpost (6f-4): the card names the tent.
-    const camp = state.outposts?.list?.().find((o) => o.q === folk.place.q && o.r === folk.place.r);
-    const at = camp !== undefined ? (d === 0 ? line('MOD_VOY_FOLK_AT_OUTPOST_HERE', { name: `<b>${esc(camp.name)}</b>` }).text : line('MOD_VOY_FOLK_AT_OUTPOST', { name: `<b>${esc(camp.name)}</b>`, where: whereIs(pos, rec, d) }).text)
+    const camp = state.outposts?.list?.().find((o) => terrainMod.sameHex(o, folk.place));
+    const words = camp !== undefined ? `<b>${esc(camp.name)}</b>` : here(rec).html;
+    const at = other ? (state.mOf?.(folk.place) === 'abyss' ? line('MOD_VOY_FOLK_AT_ABYSS', { here: words }).text
+      : line('MOD_VOY_FOLK_AT_HOME', { here: words, home: esc(state.abyss?.names?.().home ?? '') }).text)
+      : camp !== undefined ? (d === 0 ? line('MOD_VOY_FOLK_AT_OUTPOST_HERE', { name: `<b>${esc(camp.name)}</b>` }).text : line('MOD_VOY_FOLK_AT_OUTPOST', { name: `<b>${esc(camp.name)}</b>`, where: whereIs(pos, rec, d) }).text)
       : d === 0 ? line('MOD_VOY_FOLK_AT_HERE', { here: here(rec).html }).text : line('MOD_VOY_FOLK_AT', { here: here(rec).html, where: whereIs(pos, rec, d) }).text;
     const job = folk.skillId === null ? jobsRecord()?.jobs[folk.id] : undefined;
     if (job === undefined) return at;
@@ -1438,10 +1599,19 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       stopFolksThatDoNotFit(cause);
       const rec = state.recordAt(state.position());
       // Gated skills, plus Astrology (no rule of its own; ungated skills pass allowedAt, so only its zones stop it).
-      const ids = new Set([...rules.gatedSkillIds(), ...(zonesOn() ? Object.keys(state.zoneTable?.skills ?? {}) : [])]);
+      const ids = new Set([...rules.gatedSkillIds(), ...(zonesOn() ? Object.keys(state.zoneTable?.skills ?? {}) : []), ...(state.abyss !== undefined ? [ASTROLOGY] : [])]);
       for (const id of ids) {
         const skill = game.skills.getObjectByID(id);
         if (skill === undefined || !skill.isActive || game.activeAction !== skill) continue;
+        // Work of the other map's realm stops when you step through, whatever the hex.
+        const away = runningAway(skill);
+        if (away !== undefined) {
+          if (skill.stop()) {
+            log(`stopped ${id} (${cause}): its work is on the other map (${away})`);
+            try { game.notifications.createErrorNotification('voyage:stopped', templateLangString(away === 'abyss' ? 'MOD_VOY_ABYSS_STOPPED_ABYSS' : 'MOD_VOY_ABYSS_STOPPED_WORLD', { name: skillLabel(id, skill.name), home: state.abyss.names().home })); } catch {}
+          }
+          continue;
+        }
         if (rules.allowedAt(id, rec, state.ruleOpts())) {
           // The skill works here, but what it is doing may be outside its zone (an iron rock on a copper hex).
           const off = runningActions(skill).find((a) => zoneLocked(a) !== undefined);
@@ -1490,6 +1660,11 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
         const skill = game.skills.getObjectByID(f.skillId);
         // The Folk's run beside your action; your own run of the skill is judged on your hex, above.
         if (skill === undefined || !skill.isActive || game.activeAction === skill) continue;
+        const away = runningAway(skill, folkMap(f));
+        if (away !== undefined) {
+          if (skill.stop()) { log(`stopped ${f.name}'s ${f.skillId} (${cause}): its work is on the other map (${away})`); toastFolk(folkAwayText(f.skillId, away, f)); }
+          continue;
+        }
         const lock = folkWorkLock(f, f.skillId, skill);
         if (lock === undefined || !skill.stop()) continue;
         log(`stopped ${f.name}'s ${f.skillId} (${cause}) at (${lock.pos.q},${lock.pos.r}): ${lock.offDig !== undefined ? `${lock.offDig.id} out of reach` : lock.offAction === undefined ? 'the skill rule' : `${lock.offAction.id} outside its zone`}`);

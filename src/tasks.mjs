@@ -4,6 +4,12 @@
 // (tasks-model.mjs); this module reads the game and draws.
 //
 // The save: `record.tasks` (v14), `{ boards: { [poi]: { s: season, list } }, cur, wait }`.
+//
+// Two maps (Into the Abyss; the user, 16 Dec 2026): the Abyss's harbour boards post too (cargo.mjs's harbours), once
+// the Abyssal realm is open. Their Reach notices lead to Abyss places and, a third of the time, to world places through
+// the portal; a world board posts some into the Abyss from then on too, so tasks run both ways. A Reach place keeps its map (`m: 'abyss'`); a
+// notice across the maps (`x`) pays more for the way; the Abyss's hexes of a trip pay Abyssal Pieces (`ap`). Every
+// hex is read on its own map, whichever is shown.
 
 /** The skills whose gathered goods a Bring task may ask for: their actions each have one product. */
 const BRING_SKILLS = ['melvorD:Mining', 'melvorD:Woodcutting', 'melvorD:Fishing'];
@@ -21,12 +27,20 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
   const skill = () => state.voyageSkill?.();
   const usable = () => { const s = skill(); return s !== undefined && s.futureRaw === undefined; };
   const notify = (text, kind = 'success') => { try { notifyPlayer(skill(), text, kind); } catch {} };
-  const liveHex = (q, r) => { try { return game.cartography.activeMap?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
+  const worldMap = () => { try { return game.cartography.worldMaps.getObjectByID('melvorAoD:Melvor'); } catch { return undefined; } };
+  /** The game map of `m` ('abyss' or undefined for the world map). */
+  const mapOn = (m) => (m === 'abyss' ? state.abyss?.map : worldMap());
+  const liveHex = (q, r, m) => { try { return mapOn(m)?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
+  /** The world map's table (the ports, places and islands here are all on it). */
+  const world = () => (state.terrain?.for === undefined ? state.terrain : state.terrain.for(undefined));
   const portName = (poi) => state.cargo?.portName?.(poi) ?? poi.replace(/([a-z])([A-Z])/g, '$1 $2');
-  const byKey = new Map(hexes.map((h) => [`${h.q},${h.r}`, h]));
-  const ports = hexes.filter((h) => h.cloud !== true && (h.f ?? []).includes('port') && !NO_TASKS.includes(h.poi)).map((h) => ({ poi: h.poi, q: h.q, r: h.r }));
+  const worldPorts = hexes.filter((h) => h.cloud !== true && (h.f ?? []).includes('port') && !NO_TASKS.includes(h.poi)).map((h) => ({ poi: h.poi, q: h.q, r: h.r }));
+  // The Crimson Village's quay joins the world's ports (cargo.mjs knows it; installed before this module).
+  const ports = [...worldPorts, ...(state.cargo?.allPorts?.() ?? []).filter((p) => p.m === 'abyss')];
   const portRec = new Map(ports.map((p) => [p.poi, p]));
-  const knownPort = (p) => liveHex(p.q, p.r)?.pointOfInterest?.isDiscovered === true;
+  const knownPort = (p) => (p.m === 'abyss' ? state.cargo?.knownPort?.(p.poi) === true : liveHex(p.q, p.r)?.pointOfInterest?.isDiscovered === true);
+  /** Hexes between two places on either map, the portal's step counted (the plain distance without Into the Abyss). */
+  const dist = (a, b) => (state.abyss?.crossDist === undefined ? TM.hexDist(a, b) : state.abyss.crossDist(a, b));
 
   // ---- the save ------------------------------------------------------------------------------------------------
   let cleanedFor;
@@ -43,26 +57,40 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
   const islandTier = (() => {
     const byLandmass = new Map();
     return (rec) => {
-      if (state.terrain === undefined || rec === undefined) return 1;
+      const w = world();
+      if (w === undefined || rec === undefined) return 1;
       if (byLandmass.size === 0) {
         for (const island of shipModel.ISLANDS) {
-          const a = state.terrain.poi(island.anchor);
-          if (a !== undefined) byLandmass.set(state.terrain.landmass(a.q, a.r), island.tier);
+          const a = w.poi(island.anchor);
+          if (a !== undefined) byLandmass.set(w.landmass(a.q, a.r), island.tier);
         }
       }
-      return shipModel.isSea(rec) ? 1 : byLandmass.get(state.terrain.landmass(rec.q, rec.r)) ?? 1;
+      // The island tiers are the world's: the Abyss's places wait for no hull.
+      return rec.m === 'abyss' || shipModel.isSea(rec) ? 1 : byLandmass.get(w.landmass(rec.q, rec.r)) ?? 1;
     };
   })();
   const myTier = () => Math.max(1, shipModel.tierOf(state.ship?.vessel?.('boat')), shipModel.tierOf(state.ship?.vessel?.('ship')));
-  /** Places not found yet that your hulls can land on: [{ poi, q, r }] (the table's POI key). */
-  const places = () => {
+  /**
+   * Places not found yet that your hulls can land on, for the board of `post`: [{ poi, q, r, m? }] (the table's POI
+   * key). Those of the post's map, and across the portal: from the Crimson Village always, from a world port once you
+   * have been to the Abyss.
+   */
+  const places = (post) => {
     const out = [];
     const tier = myTier();
-    for (const h of hexes) {
-      if (h.poi === undefined || h.cloud === true || islandTier(h) > tier) continue;
-      const poi = liveHex(h.q, h.r)?.pointOfInterest;
-      if (poi === undefined || poi.isDiscovered || poi.hidden !== undefined) continue;
-      out.push({ poi: h.poi, q: h.q, r: h.r });
+    const onAbyssBoard = post?.m === 'abyss';
+    const tables = [[hexes, undefined]];
+    const abyssHexes = state.abyss?.table?.hexes;
+    // Abyss places on a world board once the Abyss is open to you (its realm), not before; an Abyss board's notices
+    // lead to both maps.
+    if (Array.isArray(abyssHexes) && (onAbyssBoard || state.abyss?.open?.() === true)) tables.push([abyssHexes, 'abyss']);
+    for (const [list, m] of tables) {
+      for (const h of list) {
+        if (h.poi === undefined || h.cloud === true || islandTier(h) > tier) continue;
+        const poi = liveHex(h.q, h.r, m)?.pointOfInterest;
+        if (poi === undefined || poi.isDiscovered || poi.hidden !== undefined) continue;
+        out.push(m === 'abyss' ? { poi: h.poi, q: h.q, r: h.r, m } : { poi: h.poi, q: h.q, r: h.r });
+      }
     }
     return out;
   };
@@ -76,7 +104,7 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
         const item = a.product;
         if (item === undefined || (a.level ?? 1) > sk.level || (a.abyssalLevel ?? 0) > 0 || (a.realm !== undefined && a.realm.id !== 'melvorD:Melvor')) return;
         if (item.sellsFor?.currency !== game.gp) return;
-        const zone = (state.zoneCandidates?.(a.id) ?? []).map((rec) => ({ q: rec.q, r: rec.r }));
+        const zone = (state.zoneCandidates?.(a.id) ?? []).map((rec) => terrainMod.at(rec));
         const interval = a.baseInterval ?? (a.baseMinInterval !== undefined ? (a.baseMinInterval + a.baseMaxInterval) / 2 : sk.baseInterval ?? 3000);
         out.push({ id: item.id, price: item.sellsFor.quantity, interval, zone });
       });
@@ -85,29 +113,45 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
   };
   const seedOf = () => { try { return game.characterName ?? 'captain'; } catch { return 'captain'; } };
   /**
-   * What sailing or walking from the port `from` to `to` ({ q, r }) costs in GP by the game's own travel prices: the
-   * cheapest road by the trader's search (src/stranded.mjs), the ship rules as travel has them, fog ignored. Null when
-   * there is no way for your hulls (the place is not posted); undefined when it can't tell (the task pays its floor).
+   * What sailing or walking from the port `from` to `to` ({ q, r, m? }) costs by the game's own travel prices:
+   * { gp, ap }, the Abyss's hexes priced in Abyssal Pieces only. The cheapest road by the trader's search
+   * (src/stranded.mjs), the ship rules as travel has them, fog ignored; across the maps, each side's road to its portal
+   * (the step through is free). Null when there is no way for your hulls (the place is not posted); undefined when it
+   * can't tell (the task pays its floor).
    */
-  const tripGp = (from, to) => {
+  const legCost = (m, from, to) => {
+    const cart = game.cartography;
+    const map = mapOn(m);
+    const a = map?.getHex(new HexCoords(from.q, from.r));
+    const b = map?.getHex(new HexCoords(to.q, to.r));
+    if (a === undefined || b === undefined || stranded === undefined) return undefined;
+    if (a === b) return { gp: 0, ap: 0 };
+    const neighbours = (hex) => {
+      const out = [];
+      HexCoords.axialDirVectors.forEach((_, i) => {
+        const n = map.getHex(HexCoords.axialNeighbor(hex, i));
+        if (n !== undefined && (state.ship?.allows?.(hex, n) ?? true)) out.push(n);
+      });
+      return out;
+    };
+    const mult = cart.travelCostMultiplier;
+    const found = stranded.cheapestRoute(a, { neighbours, stepCost: (h) => h.getCombinedCost(mult), isGoal: (h) => h === b, key: (h) => `${h.q},${h.r}` });
+    if (found === undefined) return null;
+    const price = state.travelPrice?.(found.path, { ap: Infinity });
+    if (price !== undefined) return { gp: price.gp, ap: price.ap };
+    return { gp: cart.getTravelCosts(found.path).getCurrencyQuantityArray().reduce((sum, { currency, quantity }) => sum + (currency === game.gp ? quantity : 0), 0), ap: 0 };
+  };
+  const tripCost = (from, to) => {
     try {
-      const cart = game.cartography;
-      const map = cart.activeMap;
-      const a = map.getHex(new HexCoords(from.q, from.r));
-      const b = map.getHex(new HexCoords(to.q, to.r));
-      if (a === undefined || b === undefined || stranded === undefined) return undefined;
-      const neighbours = (hex) => {
-        const out = [];
-        HexCoords.axialDirVectors.forEach((_, i) => {
-          const n = map.getHex(HexCoords.axialNeighbor(hex, i));
-          if (n !== undefined && (state.ship?.allows?.(hex, n) ?? true)) out.push(n);
-        });
-        return out;
-      };
-      const mult = cart.travelCostMultiplier;
-      const found = stranded.cheapestRoute(a, { neighbours, stepCost: (h) => h.getCombinedCost(mult), isGoal: (h) => h === b, key: (h) => `${h.q},${h.r}` });
-      if (found === undefined) return null;
-      return cart.getTravelCosts(found.path).getCurrencyQuantityArray().reduce((sum, { currency, quantity }) => sum + (currency === game.gp ? quantity : 0), 0);
+      const ma = from.m === 'abyss' ? 'abyss' : undefined;
+      const mb = to.m === 'abyss' ? 'abyss' : undefined;
+      if (ma === mb) return legCost(ma, from, to);
+      if (state.abyss === undefined) return null;
+      const one = legCost(ma, from, state.abyss.portalOf(ma));
+      const two = legCost(mb, state.abyss.portalOf(mb), to);
+      if (one === null || two === null) return null;
+      if (one === undefined || two === undefined) return undefined;
+      return { gp: one.gp + two.gp, ap: one.ap + two.ap };
     } catch (e) { log('task trip cost failed', e); return undefined; }
   };
   /** A port's notices this season, posted on the first look. */
@@ -118,7 +162,7 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     const s = M.seasonOf(Date.now());
     const b = d.boards[poi];
     if (b !== undefined && b.s === s) return b.list;
-    const list = TM.makeNotices(p, s, { places: places(), goods: goods(), ports: ports.filter(knownPort), costOf: (place) => tripGp(p, place) }, M.rng(M.hash(`${seedOf()}|${poi}|${s}|tasks`)));
+    const list = TM.makeNotices(p, s, { places: places(p), goods: goods(), ports: ports.filter(knownPort), costOf: (place) => tripCost(p, place), dist }, M.rng(M.hash(`${seedOf()}|${poi}|${s}|tasks`)));
     d.boards[poi] = { s, list };
     changed();
     return list;
@@ -133,6 +177,8 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     let gp = task.gp;
     try { gp = state.gear?.payOf?.(gp) ?? gp; } catch {}
     game.gp.add(gp);
+    // The Abyss's part of a trip pays its own coin.
+    if (task.ap > 0) try { state.apCurrency?.()?.add(task.ap); } catch (e) { log('task pieces failed', e); }
     if (task.xp > 0) try { skill().addXP(task.xp); } catch (e) { log('task XP failed', e); }
     let extra = '';
     if (rumour && Math.random() < CM.TASK_RUMOUR) {
@@ -192,7 +238,8 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     const cur = d?.cur;
     if (cur == null || cur.k !== 'reach') return;
     const pos = state.position?.();
-    if (pos === undefined || pos.q !== cur.q || pos.r !== cur.r) return;
+    // Its map too: an Abyss hex with the place's numbers is not the place.
+    if (pos === undefined || !terrainMod.sameHex(pos, cur)) return;
     d.cur = null;
     changed();
     pay(cur, 'MOD_VOY_TASK_REACHED');
@@ -232,8 +279,13 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
   const way = (to, line = false) => {
     const pos = state.position?.();
     if (pos === undefined) return '';
-    const d = TM.hexDist(pos, to);
-    return d === 0 ? t('MOD_VOY_TASK_HERE') : t(line ? 'MOD_VOY_TASK_WAY_LINE' : 'MOD_VOY_TASK_WAY', { n: `${d}`, dir: dirWord(terrainMod.directionLabel(pos, to)) });
+    const d = terrainMod.mapDist(pos, to);
+    // On the other map: the hexes there, the portal's step counted.
+    if (!Number.isFinite(d)) {
+      const x = dist(pos, to);
+      return Number.isFinite(x) ? t(line ? 'MOD_VOY_TASK_WAY_CROSS_LINE' : 'MOD_VOY_TASK_WAY_CROSS', { n: `${x}` }) : '';
+    }
+    return d === 0 ? t('MOD_VOY_TASK_HERE') : t(line ? (d === 1 ? 'MOD_VOY_TASK_WAY_LINE_ONE' : 'MOD_VOY_TASK_WAY_LINE') : d === 1 ? 'MOD_VOY_TASK_WAY_ONE' : 'MOD_VOY_TASK_WAY', { n: `${d}`, dir: dirWord(terrainMod.directionLabel(pos, to)) });
   };
   const art = (n) => {
     if (n.k === 'reach') return `<span class="voyage-cargo-art voyage-task-pin">${PIN}</span>`;
@@ -245,7 +297,15 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     const item = game.items.getObjectByID(n.item);
     return t('MOD_VOY_TASK_BRING', { n: qty(n.n), item: `<b>${esc(item?.name ?? n.item)}</b>`, port: `<b>${esc(tieCjk(portName(n.to)))}</b>` });
   };
+  /** The Abyss's coin as a pay line (its icon, then the amount in green), or '' for none. */
+  const apLine = (ap) => {
+    if (!(ap > 0)) return '';
+    let media = '';
+    try { media = state.apCurrency?.()?.media ?? ''; } catch {}
+    return `<div>${icon(media)}<b class="text-success">${shortNumber(ap)}</b></div>`;
+  };
   const payBlock = (n) => `<div class="voyage-cargo-pay"><div>${icon(game.gp.media)}${t('MOD_VOY_ENC_GP', { gp: `<b class="text-success">${shortNumber(n.gp)}</b>` })}</div>` +
+    apLine(n.ap) +
     `<div>${icon(skill()?.media)}<b class="text-success">${shortNumber(n.xp)}</b> <span data-no-skill-names>${esc(t('MOD_VOY_CARGO_XP'))}</span></div></div>`;
   const row = (n, lines, act, cls = '') => `<div class="voyage-cargo-row ${cls}">${art(n)}<div class="voyage-cargo-mid">${lines.join('')}</div>${payBlock(n)}<div class="voyage-cargo-act">${act}</div></div>`;
 
@@ -262,6 +322,8 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     const acts = [];
     if (cur.k === 'reach') {
       lines.push(`<div>${esc(way(cur, true))}</div>`, `<div class="text-muted">${esc(t('MOD_VOY_TASK_REACH_NOTE'))}</div>`);
+      // The way there planned, on either map (through the portal for one on the other: planner.mjs).
+      if (state.planner?.open?.()) acts.push(button('btn-outline-info', t('MOD_VOY_CARGO_PLAN'), 'data-task="plan"'));
     } else {
       const got = TM.progressOf(cur, found(cur.item));
       const pct = cur.n > 0 ? Math.max(0, Math.min(100, Math.round((100 * got) / cur.n))) : 0;
@@ -335,6 +397,11 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     else if (w === 'drop') dropAsk = true;
     else if (w === 'drop-no') dropAsk = false;
     else if (w === 'drop-yes') { dropAsk = false; drop(); }
+    else if (w === 'plan') {
+      const cur = data()?.cur;
+      // The place is still unfound: the plan is named for the task, not the place.
+      if (cur?.k === 'reach') state.planner?.planTo?.({ name: t('MOD_VOY_TASK_REACH'), hexes: [terrainMod.at(cur)] });
+    }
   };
   /** The task on the Voyage page's Hold block, beside the cargo runs: one line, or ''. */
   const errandHtml = () => {

@@ -41,8 +41,26 @@ export const SKILL_RULES = {
   'worker_folks:Hiring': { tier: 'place', features: { city: 1, capital: 1, port: 1 }, grace: 1, noun: 'a town or port' },
   // The Abyss is one hex at sea under cloud (Swirling Abyss): Harvesting works on it and next to it, as combat does,
   // so the brig opens it from 5 out (user decision, 16 Oct 2026: it was locked everywhere).
-  'melvorItA:Harvesting': { tier: 'terrain', areas: { IntoTheAbyss: 1 }, grace: 1, underCloud: true, noun: 'the Abyss' },
+  // On the Abyss map (records with m 'abyss') the veins are its own ground: a mine, or rocks at half speed, and one
+  // hex out as for Mining. The zone table then says which vein is at which hex.
+  'melvorItA:Harvesting': {
+    tier: 'terrain', areas: { IntoTheAbyss: 1 }, grace: 1, underCloud: true, noun: 'the Abyss',
+    maps: { abyss: { tier: 'terrain', features: { mine: 1, rock: 0.5 }, grace: 1, noun: 'a mine or rocks', nounKey: 'MOD_VOY_RULE_NOUN_Harvesting_ABYSS' } },
+  },
 };
+
+/**
+ * The rule that holds on a map: a rule may carry its own for another map (`maps.abyss`), which replaces it there.
+ * `m` is the map (undefined the world map, 'abyss' the Abyss); a record says its map by its own `m`.
+ */
+function ruleOn(rule, m) {
+  return m !== undefined && rule?.maps?.[m] !== undefined ? rule.maps[m] : rule;
+}
+/** The rule of a skill on map `m`, or undefined when the skill has none. */
+export function ruleFor(skillId, m) {
+  return ruleOn(SKILL_RULES[skillId], m);
+}
+const mOfRec = (rec) => (rec?.m === 'abyss' ? 'abyss' : undefined);
 
 /**
  * Skills a Folk is never given while Voyage is loaded, its rules on or off (the user, 22 and 23 Oct 2026). Cartography: a voyage into the fog does
@@ -92,7 +110,7 @@ function ownRate(rule, rec) {
  * returns the six neighbouring records so `grace` can look around (without it, no grace).
  */
 export function rateAt(skillId, record, opts = {}) {
-  const rule = SKILL_RULES[skillId];
+  const rule = ruleOn(SKILL_RULES[skillId], mOfRec(record));
   if (rule === undefined || record === undefined) return 1;
   if (opts.strictness === 'relaxed' && rule.tier === 'place') return 1;
   const own = ownRate(rule, record);
@@ -108,7 +126,7 @@ export function rateAt(skillId, record, opts = {}) {
  * use them: a grace hex works for an action whose zone takes one of these (src/zones.mjs zoneAllowsWithGrace).
  */
 export function graceFrom(skillId, record, opts = {}) {
-  const rule = SKILL_RULES[skillId];
+  const rule = ruleOn(SKILL_RULES[skillId], mOfRec(record));
   if (rule?.grace === undefined || record === undefined || (rule.underCloud !== true && (record.cloud === true || isSea(record)))) return [];
   if (opts.strictness === 'relaxed' && rule.tier === 'place') return [];
   if (ownRate(rule, record) >= 1 || typeof opts.neighbours !== 'function') return [];
@@ -126,8 +144,9 @@ export function appliesUnder(skillId, strictness) {
   return rule !== undefined && !(strictness === 'relaxed' && rule.tier === 'place');
 }
 
-export function ruleNoun(skillId) {
-  return SKILL_RULES[skillId]?.noun ?? 'the right terrain';
+/** `m`: the map the noun is read on (a rule of its own there brings its own noun). */
+export function ruleNoun(skillId, m) {
+  return ruleFor(skillId, m)?.noun ?? 'the right terrain';
 }
 
 export function ruleLabel(skillId, fallback) {
@@ -136,17 +155,21 @@ export function ruleLabel(skillId, fallback) {
 
 /** Language keys for ruleNoun and ruleLabel (the English stays above for tests; tests/lang-keys.test.mjs). */
 const localId = (skillId) => String(skillId).split(':').pop();
-export function ruleNounKey(skillId) {
-  return SKILL_RULES[skillId]?.noun === undefined ? 'MOD_VOY_RULE_NOUN_DEFAULT' : `MOD_VOY_RULE_NOUN_${localId(skillId)}`;
+export function ruleNounKey(skillId, m) {
+  if (SKILL_RULES[skillId]?.noun === undefined) return 'MOD_VOY_RULE_NOUN_DEFAULT';
+  // A map's own rule names its own key (Harvesting's on the Abyss).
+  const own = m === undefined ? undefined : SKILL_RULES[skillId]?.maps?.[m]?.nounKey;
+  if (own !== undefined) return own;
+  return `MOD_VOY_RULE_NOUN_${localId(skillId)}`;
 }
 /** Undefined when the rule keeps the skill's own (game-translated) name. */
 export function ruleLabelKey(skillId) {
   return SKILL_RULES[skillId]?.label === undefined ? undefined : `MOD_VOY_RULE_LABEL_${localId(skillId)}`;
 }
 
-/** The classes, features, pois and areas a rule names, for display and for candidate lookup. */
-export function ruleTerms(skillId) {
-  const rule = SKILL_RULES[skillId];
+/** The classes, features, pois and areas a rule names on map `m`, for display and for candidate lookup. */
+export function ruleTerms(skillId, m) {
+  const rule = ruleFor(skillId, m);
   if (rule === undefined) return { classes: [], features: [], pois: [], areas: [], land: false };
   const classes = Object.keys(rule.classes ?? {});
   const features = Object.keys(rule.features ?? {});

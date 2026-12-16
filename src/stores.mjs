@@ -65,6 +65,17 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
   /** What the stores hold at most (build .66): grows with the Voyage level. */
   const capacity = () => S.capacity(usable() ? skill().level : 1);
   const recOf = (hex) => state.ship?.recOf?.(hex) ?? state.recordAt(hex);
+  /**
+   * The known neighbours of a record on its own map. Walks and couriers ask about world-map places while the Abyss is
+   * shown, so the shown map's table would read the wrong hexes (the two maps share coordinates).
+   */
+  const knownNeighbours = (rec) => {
+    if (rec === undefined || state.terrain === undefined) return [];
+    const terrain = typeof state.terrain.for === 'function' ? state.terrain.for(state.mOf?.(rec)) : state.terrain;
+    const all = terrain.neighbours(rec.q, rec.r);
+    const k = state.knowledge;
+    return k === undefined ? all : all.filter((n) => k.isKnown(n));
+  };
   /** The Folks with you (phase 6c): they eat from the stores and burn fuel like you. */
   // The crew's load (phase 6c): { count, food }, food by each Folk's rank.
   const crew = () => { try { return state.crew?.load?.() ?? { count: 0, food: 0 }; } catch { return { count: 0, food: 0 }; } };
@@ -209,7 +220,7 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     const rec = recOf(hex);
     if (rec === undefined || rec.cloud === true) return false;
     if (S.isEasy(rec.t)) return true;
-    const rates = harvested(S.loadingAt(rec, state.knownNeighbours(rec)));
+    const rates = harvested(S.loadingAt(rec, knownNeighbours(rec)));
     if (rates === undefined || !(rates.food > 0) || !(food > 0)) return false;
     // Local supply (4.4a): a place sold out of food is no way out either; one ration's worth in reach will do.
     return !supplyOn() || SM.totalStock(sourcesAt(hex), 'food') >= S.RATION_HP;
@@ -234,7 +245,7 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     const have = stores();
     const food = bankFood();
     const c = crew();
-    const key = `${pos.q},${pos.r}|${have.food}|${have.fuel}|${fmLevel()}|${state.ship?.boat()?.q},${state.ship?.boat()?.r}|${state.ship?.big()?.q},${state.ship?.big()?.r}|${food}|${c.count}:${c.food}|${modsKey()}|${supplyVersion}|${supplyOn() ? Math.floor(gameNow() / RESCUE_CLOCK_MS) : 0}`;
+    const key = `${terrainMod.hexKey(pos.q, pos.r, state.mOf?.(pos))}|${have.food}|${have.fuel}|${fmLevel()}|${state.ship?.boat()?.q},${state.ship?.boat()?.r},${state.ship?.boat()?.m}|${state.ship?.big()?.q},${state.ship?.big()?.r},${state.ship?.big()?.m}|${food}|${c.count}:${c.food}|${modsKey()}|${supplyVersion}|${supplyOn() ? Math.floor(gameNow() / RESCUE_CLOCK_MS) : 0}`;
     if (rescueMemo?.key === key) return rescueMemo.value;
     let value;
     try { value = rescueFrom(pos, have, food); } catch (e) { log('provisions rescue failed', e); }
@@ -392,13 +403,27 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
       try {
         const costs = game.cartography.getTravelCosts(path);
         const cur = costs.getCurrencyQuantityArray();
-        gpOnly = costs._items.size === 0 && cur.every((c) => c.currency === game.gp);
+        // GP and the Abyss's pieces (land.mjs: pieces first, GP for the hexes they don't cover) are our rows.
+        const apc = state.apCurrency?.();
+        const isAp = (c) => apc !== undefined && c.currency === apc;
+        gpOnly = costs._items.size === 0 && cur.every((c) => c.currency === game.gp || isAp(c));
         const gp = cur.find((c) => c.currency === game.gp)?.quantity ?? 0;
+        const ap = cur.find(isAp)?.quantity ?? 0;
         if (gpOnly && gp > 0) {
           const enough = game.gp.amount >= gp;
           lines.push(row(`<img class="voyage-stores-lead-img" src="${game.gp.media}" alt="">`,
             t('MOD_VOY_STORES_PATH_GP_TIP', { have: shortNumber(game.gp.amount) }),
             `<span class="${enough ? 'text-success' : 'text-danger'}">${esc(shortNumber(gp))}</span>`));
+        }
+        if (gpOnly && ap > 0) {
+          lines.push(row(`<img class="voyage-stores-lead-img" src="${esc(apc.media)}" alt="">`,
+            t('MOD_VOY_TRAVEL_AP_TIP', { have: shortNumber(apc.amount) }),
+            `<span class="${apc.amount >= ap ? 'text-success' : 'text-danger'}">${esc(shortNumber(ap))}</span>`));
+        }
+        // Some Abyss hexes paid in GP for want of pieces: the line says so, under the prices.
+        if (gpOnly && apc !== undefined && (state.travelPrice?.(path)?.topUp ?? 0) > 0) {
+          lines.push(row(`<img class="voyage-stores-lead-img" src="${esc(apc.media)}" alt="">`, t('MOD_VOY_TRAVEL_AP_TIP', { have: shortNumber(apc.amount) }),
+            `<span class="text-warning">${esc(t('MOD_VOY_TRAVEL_TOPUP'))}</span>`));
         }
       } catch (e) { log('travel GP row failed', e); }
       own(gpOnly);
@@ -429,7 +454,7 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
       // The weather on the way (phase 5c-1): the coldest or hottest hex where a band bites, and what it does.
       const wx = state.weather?.wayWords?.(planned.steps);
       if (wx !== undefined) {
-        lines.push(row(`<i class="fa fa-thermometer-half ${wx.tone || 'voyage-lead-gold'}" aria-hidden="true"></i>`, t('MOD_VOY_STORES_PATH_WX_TIP', { season: wx.season }),
+        lines.push(row(`<i class="fa fa-thermometer-half ${wx.tone || 'voyage-lead-gold'}" aria-hidden="true"></i>`, wx.tip ?? t('MOD_VOY_STORES_PATH_WX_TIP', { season: wx.season }),
           // The degrees, a separator, the effects as icons (the user, build .290: "temperature then some fancy separator
           // then fuel icon x1.5, clock icon x1.25"); the band's name is the degrees' tooltip.
           `<b class="${wx.tone}"${wx.head === '' ? '' : ` title="${esc(wx.head)}"`}>${esc(wx.deg)}</b><span class="voyage-wx-sep" aria-hidden="true">◆</span>${wx.fx}`));
@@ -470,7 +495,7 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
   const loadingAtHex = (hex) => {
     const rec = hex === undefined ? undefined : recOf(hex);
     if (rec === undefined || state.terrain === undefined) return undefined;
-    return harvested(S.loadingAt(rec, state.knownNeighbours(rec)));
+    return harvested(S.loadingAt(rec, knownNeighbours(rec)));
   };
   /** Loading rates where the player stands: { place, food, fuel } or undefined (wild, sea, or provisions off). */
   const loadingHere = () => loadingAtHex(state.position());
@@ -489,6 +514,11 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
   // Moves on with every draw, for the memos that read stocks (the trader's road, the planner).
   let supplyVersion = 0;
   /**
+   * A loading place's key on a land mass with no easy ground, where it never runs out: each map has its own list
+   * (setup's supplyIslands, supplyIslandsAbyss), keyed "q,r"; a place on the Abyss is keyed "a:q,r" (stores-model).
+   */
+  const onIsland = (key) => (typeof key === 'string' && key.startsWith('a:') ? state.supplyIslandsAbyss?.has(key.slice(2)) === true : state.supplyIslands?.has(key) === true);
+  /**
    * The loading places in reach of a game hex, each { key, place, food, fuel, stock: { food, fuel } } with the Fall
    * harvest on its rates; `at` the game-clock time the stock is read for (the planner's arrival), now by default.
    * With local supply off, every stock is Infinity.
@@ -501,9 +531,8 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     const sup = on ? supplyOf() : undefined;
     const now = at ?? gameNow();
     // On land with no easy ground a place never runs out (state.supplyIslands, set when the table loads).
-    const islands = state.supplyIslands;
-    return S.loadingList(rec, state.knownNeighbours(rec)).map((p) => ({ ...harvested(p),
-      stock: on && islands?.has(p.key) !== true ? SM.stockOf(sup[p.key], p.place, cap, now) : { food: Infinity, fuel: Infinity } }));
+    return S.loadingList(rec, knownNeighbours(rec)).map((p) => ({ ...harvested(p),
+      stock: on && !onIsland(p.key) ? SM.stockOf(sup[p.key], p.place, cap, now) : { food: Infinity, fuel: Infinity } }));
   };
   /**
    * What the places in reach of `hex` hold now (4.4a), or undefined with local supply off or nowhere to load:
@@ -545,7 +574,7 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     if (own === undefined) return undefined;
     const cap = capacity();
     const day = SM.dayOf(own.place, cap);
-    if (state.supplyIslands?.has(own.key) === true) return { place: own.place, day, left: day, full: 0, never: true };
+    if (onIsland(own.key)) return { place: own.place, day, left: day, full: 0, never: true };
     const e = supplyOf()[own.key];
     const now = gameNow();
     return { place: own.place, day, left: SM.stockOf(e, own.place, cap, now), full: SM.msUntilFull(e, now), never: false };
@@ -555,7 +584,7 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     if (!supplyOn() || parts.length === 0) return;
     const cap = capacity();
     const sup = supplyOf();
-    for (const p of parts) if (state.supplyIslands?.has(p.key) !== true) sup[p.key] = SM.drawn(sup[p.key], p.place, cap, now, { [kind]: p.added });
+    for (const p of parts) if (!onIsland(p.key)) sup[p.key] = SM.drawn(sup[p.key], p.place, cap, now, { [kind]: p.added });
     skill().record.supply = SM.pruned(sup, now);
     supplyFor = skill().record;
     supplyVersion++;
@@ -693,8 +722,9 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
   let legMemo;
   const legAhead = () => {
     const v = state.clock?.running?.() === true ? skill().record.voyage : null;
-    if (v == null || !Array.isArray(v.walk)) return [];
-    const key = `${v.walk.length}|${v.at}|${v.walk[v.walk.length - 1]?.q},${v.walk[v.walk.length - 1]?.r}`;
+    // A voyage is sailed on its own map (`m`); one that is not the map shown is ended by the clock, never priced here.
+    if (v == null || !Array.isArray(v.walk) || (v.m === 'abyss' ? 'abyss' : undefined) !== state.mapM?.()) return [];
+    const key = `${v.m ?? ''}|${v.walk.length}|${v.at}|${v.walk[v.walk.length - 1]?.q},${v.walk[v.walk.length - 1]?.r}`;
     if (legMemo?.key === key) return legMemo.value;
     let value = [];
     try {

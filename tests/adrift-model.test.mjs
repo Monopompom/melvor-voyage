@@ -175,3 +175,9 @@ test('cleanAdrift / cleanAdriftEnd: bad data out, defaults in', () => {
   assert.deepEqual(cleanAdriftEnd({ how: 'x', by: 'noodle', drifted: 3, where: 'Open sea' }), { how: 'ashore', by: 'noodle', at: 0, drifted: 3, where: 'Open sea', closed: false });
   assert.equal(cleanAdriftEnd({ how: 'clear', by: 'bogus' }).by, '');
 });
+
+test('cleanAdrift keeps the Abyss as the spell\'s map, and nothing else', () => {
+  assert.equal(cleanAdrift({ q: 1, r: 2, m: 'abyss' }).m, 'abyss');
+  assert.equal('m' in cleanAdrift({ q: 1, r: 2 }), false);
+  assert.equal('m' in cleanAdrift({ q: 1, r: 2, m: 'moon' }), false);
+});

@@ -2,7 +2,8 @@
 //
 // Land upgrades are shop purchases bought in order (each needs the one before and a Voyage level). Until phase 5 they
 // cut the GP of land hexes; phase 5 swaps the cut for `speed`. The sign is one shop purchase: it stands on one POI with
-// standing buffs (`SIGN_POIS`) and carries those buffs to the character wherever they are.
+// standing buffs (`SIGN_POIS`) and carries those buffs to the character wherever they are. A path's price on either map
+// (`pricePath`): the Abyss's hexes in Abyssal Pieces first, GP for what they don't cover.
 
 /** The four land upgrades, in order. `id` is the shop purchase's local id (namespace `voyage`). */
 export const MOUNTS = [
@@ -41,6 +42,60 @@ export const hexGp = (quantity, mult, tier, land) => Math.floor(quantity * mult 
 
 /** A path's GP: `steps` are `{ gp, land }`, the hexes the game charges for (fast-travel hops left out). */
 export const pathGp = (steps, mult, tier) => steps.reduce((sum, s) => sum + hexGp(s.gp, mult, tier, s.land), 0);
+
+/** The game's id of the Abyss's coin: an Abyss hex's travel cost on the game map. */
+export const AP_ID = 'melvorItA:AbyssalPieces';
+
+/**
+ * A path's price as it is charged (the user, 16 Dec 2026: "AP but make it smart so that player that travelled for the
+ * first time through the portal is not stuck from the start"). `steps` in the order travelled: `{ free: true }` for a
+ * fast-travel hop, `{ gp, land }` for a world hex (its GP, the mount's cut on land), `{ ap, gp, land }` for an Abyss hex
+ * (its Abyssal Pieces, and `gp` its GP price for when they run short). `apHave`: the pieces on hand.
+ *
+ * Each Abyss hex is paid in pieces while the pieces left cover it; a hex they don't cover is paid in GP, the cut on
+ * that GP as on the world map, and what is left goes on to the next hex. So pricing a path whole and paying it a step at
+ * a time (timed travel) come to the same. An Abyss hex with no GP price asks its pieces anyway (the purse refuses it).
+ * `markup` multiplies each hex's price, rounded up (a tow's half again).
+ *
+ * Returns `{ gp, ap, topUp, steps }`: the totals, `topUp` the hexes paid in GP for want of pieces, and each step's
+ * `{ gp, ap }` in the order travelled.
+ */
+export function pricePath(steps, { mult = 1, tier = 0, apHave = 0, markup = 1 } = {}) {
+  const mk = (x) => (markup === 1 ? x : Math.ceil(x * markup));
+  let left = Number.isFinite(apHave) ? Math.max(0, apHave) : apHave === Infinity ? Infinity : 0;
+  let gp = 0;
+  let ap = 0;
+  let topUp = 0;
+  const out = [];
+  for (const s of Array.isArray(steps) ? steps : []) {
+    let step = { gp: 0, ap: 0 };
+    if (s == null || s.free === true) {
+      // a hop costs nothing
+    } else if (s.ap !== undefined) {
+      const need = mk(Math.floor((Number.isFinite(s.ap) ? s.ap : 0) * mult));
+      if (need <= left) { left -= need; step = { gp: 0, ap: need }; }
+      else if (Number.isFinite(s.gp) && s.gp >= 0) { step = { gp: mk(hexGp(s.gp, mult, tier, s.land === true)), ap: 0 }; topUp++; }
+      else step = { gp: 0, ap: need };
+    } else {
+      step = { gp: mk(hexGp(Number.isFinite(s.gp) ? s.gp : 0, mult, tier, s.land === true)), ap: 0 };
+    }
+    gp += step.gp;
+    ap += step.ap;
+    out.push(step);
+  }
+  return { gp, ap, topUp, steps: out };
+}
+
+/**
+ * An Abyss step of pricePath with the portage's haulers' fee added (`fee` = { ap, gp }, ship-model portageTerms): the
+ * pieces and the GP price both grow by it, so the fee is paid in pieces with the hex while they last and in GP with it
+ * when they don't. A hauled hex is no walk: the mount's cut leaves it alone.
+ */
+export function withPortageFee(step, fee) {
+  const ap = Number.isFinite(fee?.ap) && fee.ap > 0 ? fee.ap : 0;
+  const gp = Number.isFinite(fee?.gp) && fee.gp > 0 ? fee.gp : 0;
+  return { ...step, ap: (Number.isFinite(step?.ap) ? step.ap : 0) + ap, gp: Number.isFinite(step?.gp) ? step.gp + gp : step?.gp, land: false };
+}
 
 /** The Crossroads Sign's shop purchase (local id) and its Voyage level. */
 export const SIGN = { id: 'Crossroads_Sign', level: 35 };

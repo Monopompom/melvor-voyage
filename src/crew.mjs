@@ -12,7 +12,9 @@ export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, log
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const api = () => (state.folksGuarded ? state.folksApi?.() : undefined);
   const on = () => state.active?.() === true && api() !== undefined;
-  const hexDistance = (a, b) => terrainMod.hexDistance(a, b);
+  // By map: a Folk ashore on the other map is out of reach, whatever the numbers say. A place saved with no map (an
+  // older Worker Folks keeps none) is a world hex.
+  const hexDistance = (a, b) => terrainMod.mapDist(a, b);
 
   /** The Folks with you, as Worker Folks views. */
   const list = () => (on() ? api().folks().filter((f) => f.travel === 'with') : []);
@@ -62,8 +64,13 @@ export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, log
     log(`${f.name} comes along`);
     return true;
   };
-  /** Why you can't put a Folk ashore here, or undefined: on land only (a coast hex, a port), and not under way. */
-  const ashoreRefusal = () => busy() ?? (atSea() ? t('MOD_VOY_CREW_ASHORE_SEA') : undefined);
+  /**
+   * Why you can't put a Folk ashore here, or undefined: on land only (a coast hex, a port), not under way, and on the
+   * Abyss only with a Worker Folks that keeps a place's map (state.folksMapOk): an older one saves a world-map hex, so
+   * the Folk would land on the world map's twin hex. Without it the crew stays aboard there and works its duties.
+   */
+  const ashoreRefusal = () => busy() ?? (state.onAbyss?.() === true && state.folksMapOk?.() !== true ? t('MOD_VOY_ABYSS_FOLKS_WORLD', { home: state.abyss?.names?.().home ?? '' })
+    : atSea() ? t('MOD_VOY_CREW_ASHORE_SEA') : undefined);
   /** Puts a Folk down on your hex, then on `skillId` (null: nothing yet). False when refused. */
   const putAshore = (id, skillId) => {
     const pos = state.position();
@@ -73,7 +80,8 @@ export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, log
     const f = api().folkById(id);
     if (f === undefined || f.travel !== 'with') return false;
     api().setTravel(id, 'idle');
-    api().setPlace(id, { q: pos.q, r: pos.r });
+    // Your hex on the map you are on: the Abyss's keeps its `m` (refused above without a Worker Folks that keeps it).
+    api().setPlace(id, terrainMod.at(pos, state.mOf?.(pos)));
     log(`${f.name} put ashore at (${pos.q},${pos.r})`);
     if (skillId !== null && skillId !== undefined && !api().assign(id, skillId)) log(`${f.name}: ${skillId} refused here`);
     return true;

@@ -94,8 +94,9 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     if (step.sea === true) {
       if (step.vessel !== 'ship' || step.deep !== true) return undefined;
       let edge = false;
-      try { edge = (state.terrain?.neighbours?.(rec.q, rec.r) ?? []).some((x) => x?.cloud === true); } catch {}
-      const sea = state.charts?.seaAt?.(hex);
+      try { edge = ((state.terrain?.for?.(rec.m) ?? state.terrain)?.neighbours?.(rec.q, rec.r) ?? []).some((x) => x?.cloud === true); } catch {}
+      // The Abyss has no chart seas (charts' seaAt is undefined there): its waters hold no pirates, only the cloud's edge would.
+      const sea = rec.m === 'abyss' ? undefined : state.charts?.seaAt?.(hex);
       // A blockade (round 6, src/happenings.mjs): its band holds the sea, one tier worse, at twice the odds.
       let held;
       try { held = state.happenings?.blockadeOn?.(sea); } catch {}
@@ -103,7 +104,9 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
       if (held !== undefined && tier > 0) return { where: 'sea', tier: Math.min(R.MAX_TIER, tier + 1), ground: sea ?? '', blockade: held.band };
       return { where: 'sea', tier, ground: sea ?? '' };
     }
-    return { where: 'land', tier: R.landTier(rec.t, hexDist(rec, R.HIDEOUT_HEX)), ground: rec.t ?? '' };
+    // On the Abyss land bands come by its ground as at home (its classes are the world map's); Bandit Hideout is a world
+    // place, so its nearness never counts there.
+    return { where: 'land', tier: R.landTier(rec.t, rec.m === 'abyss' ? Infinity : hexDist(rec, R.HIDEOUT_HEX)), ground: rec.t ?? '' };
   };
   /**
    * The bands that come for you on `p` at twice the odds: those you owe there, and a blockade's band on its sea

@@ -7,7 +7,8 @@
 // Nightfall, Eclipse and Eternal Darkness are night all season, Lemon makes sea rations go further. In Winter the sea
 // within two hexes of the Snowlands is ice: a layer over the terrain table (terrain.mjs setLayer), ground on foot, no
 // ship enters, a ship caught in it waits for the thaw. The Voyage skill's passiveTick notices a season change, online
-// and offline. The setting "Weather" off: none of it.
+// and offline. The Abyss (Into the Abyss) has no seasons and no ice: a sky each wind turn instead, with its own wind
+// and void squalls. The setting "Weather" off: none of it.
 
 const SWAL_CLASS = { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1' };
 
@@ -18,38 +19,67 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
   const cart = () => game.cartography;
   const map = () => cart()?.activeMap;
   const hexAt = (q, r) => { try { return map()?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
-  const recOf = (hex) => (hex == null ? undefined : state.terrain?.get?.(hex.q, hex.r));
-  const neighbours = (rec) => state.terrain?.neighbours?.(rec.q, rec.r) ?? [];
+  // Two maps, two kinds of weather. The world map has Township's seasons, the ice round the Snowlands, its wind and its
+  // storms. The Abyss has no seasons and no ice: a sky each wind turn (weather-model SKIES: gloom, ash fall, void
+  // squalls, still air), with a wind and squalls of its own on the same machinery. A record or a saved coordinate is
+  // read on its own map (its `m`); what carries no map (a step, a storm asked for by its hex) is on the map shown, where
+  // the player and every vessel are. The ice is the world map's alone: laid on its table, wherever the player stands.
+  const world = () => state.terrain?.for?.(undefined) ?? state.terrain;
+  const worldMap = () => { try { return cart()?.worldMaps?.getObjectByID(world()?.meta?.mapId) ?? map(); } catch { return map(); } };
+  const worldHexAt = (q, r) => { try { return worldMap()?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
+  const recOf = (hex) => (hex == null ? undefined : world()?.get?.(hex.q, hex.r));
+  const neighbours = (rec) => world()?.neighbours?.(rec.q, rec.r) ?? [];
   const keyOf = (h) => terrainMod.hexKey(h.q, h.r);
+  /** True while the Abyss map is shown: its skies rule there, not the seasons. */
+  const abyss = () => state.onAbyss?.() === true;
+  /** A record or a saved coordinate of the Abyss (its `m`). */
+  const ofAbyss = (x) => x?.m === 'abyss';
+  /** The map shown: undefined for the world map, 'abyss' for the Abyss. */
+  const mNow = () => (abyss() ? 'abyss' : undefined);
+  /** One map's terrain table (the Abyss's only with Into the Abyss on). */
+  const tableOf = (m) => (m === 'abyss' ? (state.abyss !== undefined ? state.terrain?.for?.('abyss') : undefined) : world());
 
-  /** The setting "Weather" on and a character loaded. */
-  const on = () => state.settings.weather?.() !== false && state.terrain !== undefined;
+  /** The setting "Weather" (the world map's seasons, storms, ice and wind) on and a character loaded. */
+  const worldOn = () => state.settings.weather?.() !== false && state.terrain !== undefined;
+  /**
+   * The setting "Abyss weather" (its skies and wind; offered only with Into the Abyss, the user, 16 Dec 2026) on and a
+   * character loaded. Each map follows its own switch.
+   */
+  const abyssOn = () => state.settings.abyssWeather?.() !== false && state.terrain !== undefined;
+  /** The weather of map `m` (the map shown by default) applies. */
+  const on = (m = mNow()) => (m === 'abyss' ? abyssOn() : worldOn());
   const townData = () => { try { return game.township?.townData; } catch { return undefined; } };
   const seasonObj = () => townData()?.season;
   /** Township's season order, whatever the setting (Spring without a town). */
   const rawOrder = () => { const o = seasonObj()?.order; return Number.isInteger(o) ? o : W.SPRING; };
   /** The season the rules use: Township's, or undefined with the setting off. */
-  const order = () => (on() ? rawOrder() : undefined);
+  const order = () => (worldOn() && !abyss() ? rawOrder() : undefined);
   const seasonByOrder = (o) => { try { return game.township.seasons.allObjects.find((s) => s.order === o); } catch { return undefined; } };
   const seasonName = (o) => { const s = seasonByOrder(o); return s?.name ?? t(`MOD_VOY_WX_SEASON_${W.seasonKey(o).toUpperCase()}`); };
   const seasonMedia = (o) => seasonByOrder(o)?.media ?? '';
 
   // ---- what a step carries -------------------------------------------------------------------------------------------
+  /**
+   * The effects on a record for the panel and the hex box (plain ones too), or undefined with the setting off. A world
+   * record follows the season; an Abyss record the sky now (its `sky` says which).
+   */
+  const effectsAt = (rec) => {
+    if (rec === undefined || !on(ofAbyss(rec) ? 'abyss' : undefined)) return undefined;
+    if (ofAbyss(rec)) { const sky = skyNow(); return sky === undefined ? undefined : W.skyEffects(sky, rec.t); }
+    return W.effectsOf(rec.t, rawOrder());
+  };
   /** The weather on a terrain record entered (ship.mjs stepsOf): the effects, or undefined when nothing changes. */
   const stepWeather = (rec) => {
-    const o = order();
-    if (o === undefined || rec === undefined) return undefined;
-    const wx = W.effectsOf(rec.t, o);
-    return W.isPlain(wx) ? undefined : wx;
+    const wx = effectsAt(rec);
+    return wx === undefined || W.isPlain(wx) ? undefined : wx;
   };
-  /** The effects on a record for the panel and the hex box (plain ones too), or undefined with the setting off. */
-  const effectsAt = (rec) => { const o = order(); return o === undefined || rec === undefined ? undefined : W.effectsOf(rec.t, o); };
 
   // ---- the wind (phase 5c-2) ---------------------------------------------------------------------------------------
   // One wind over the sea from one of six sides, turning every 6 hours of game time by at most one side; it changes the
   // time of a sailed step only, so it needs Timed travel. The roll is seeded per character (the save's `wind`, rolled
   // here the first time) and follows game time (state.gameNow: the ticks run, offline and online alike; build .421).
-  let windObj;
+  // The Abyss has a wind of its own (the same roll with its own seed, weather-model abyssSeed), and still air some turns.
+  const winds = new Map();
   let spareSeed;
   /** A forced side for checks (dev.mjs voyageDev.wind(side)); undefined: the seeded wind. */
   let forced;
@@ -61,36 +91,63 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
     if (!(Number.isInteger(sk.record.wind) && sk.record.wind > 0)) sk.record.wind = W.newWindSeed();
     return sk.record.wind;
   };
-  const windNow = () => {
-    const seed = windSeed();
-    if (seed === undefined) return undefined;
-    if (windObj?.seed !== seed) windObj = W.createWind(seed);
-    return windObj;
+  /** The wind of map `m` (the map shown by default), or undefined with no character. */
+  const windNow = (m = mNow()) => {
+    const base = windSeed();
+    if (base === undefined) return undefined;
+    const seed = m === 'abyss' ? W.abyssSeed(base) : base;
+    const key = m ?? 'world';
+    let w = winds.get(key);
+    if (w?.seed !== seed) { w = W.createWind(seed); winds.set(key, w); }
+    return w;
   };
+  /** The Abyss's sky at `ms` (now by default), or undefined with no character. */
+  const skyNow = (ms = state.gameNow?.() ?? state.clockNow?.() ?? Date.now()) => {
+    if (forcedSky !== undefined) return forcedSky;
+    const base = windSeed();
+    return base === undefined ? undefined : W.skyAt(base, ms);
+  };
+  /** Checks only (dev tools): a sky forced on the Abyss (one of weather-model SKIES), or undefined for the rolled ones. */
+  let forcedSky;
+  /** True when no wind blows at `ms` on the map shown (the Abyss's still air). */
+  const stillAt = (ms) => abyss() && forced === undefined && !W.skyWindy(skyNow(ms));
   /** The wind applies: the setting on, Timed travel on, a character loaded. */
   const windOn = () => on() && state.timed?.() === true && windNow() !== undefined;
-  /** The side the wind blows from at `ms` of game time. */
-  const windAt = (ms) => (forced !== undefined ? forced : windNow()?.at(ms));
+  /** The side the wind blows from at `ms` of game time on the map shown (undefined in still air). */
+  const windAt = (ms) => (forced !== undefined ? forced : stillAt(ms) ? undefined : windNow()?.at(ms));
   /** The time factor of a sailed step (ship.mjs stepsOf: `dq`, `dr`, `vessel`) begun at `ms`; small boats feel half. */
   const windFactor = (step, ms) => {
     if (step == null) return 1;
-    const from = windAt(ms);
-    if (from === undefined) return 1;
     const heading = W.headingOf(step.dq ?? 0, step.dr ?? 0);
-    const f = W.windFactor(from, heading, (step.vessel ?? 'boat') === 'boat');
+    const small = (step.vessel ?? 'boat') === 'boat';
+    let f;
+    let gap;
+    if (stillAt(ms)) {
+      // Still air (the Abyss): no wind fills the sails, every heading slow going.
+      if (heading === undefined) return 1;
+      f = W.stillFactor(small);
+      gap = W.stillGap(heading);
+    } else {
+      const from = windAt(ms);
+      if (from === undefined) return 1;
+      f = W.windFactor(from, heading, small);
+      gap = heading === undefined ? undefined : W.windGap(from, heading);
+    }
     // The vessel's terms (round 7): sweeps and a Navigator take some of a foul wind's time off.
-    if (step.fx === undefined || heading === undefined) return f;
-    try { return state.fittings?.windWith?.(f, W.windGap(from, heading), step.fx) ?? f; } catch { return f; }
+    if (step.fx === undefined || gap === undefined) return f;
+    try { return state.fittings?.windWith?.(f, gap, step.fx) ?? f; } catch { return f; }
   };
   /** How a sailed step's heading meets the wind at `ms` (0 with it to 3 against), or undefined with no wind. */
   const windGap = (step, ms) => {
-    const from = windOn() ? windAt(ms) : undefined;
+    if (!windOn()) return undefined;
     const heading = W.headingOf(step?.dq ?? 0, step?.dr ?? 0);
+    if (stillAt(ms)) return W.stillGap(heading);
+    const from = windAt(ms);
     return from === undefined || heading === undefined ? undefined : W.windGap(from, heading);
   };
   /**
    * The wind for the panel, strip and page: { from (a side index), side ("NW"), word ("north-west"), toward (the side it
-   * blows to), msLeft (to the next turn) }, or undefined when it does not apply.
+   * blows to), msLeft (to the next turn) }, or undefined when it does not apply (in still air too).
    */
   const wind = () => {
     if (!windOn()) return undefined;
@@ -106,62 +163,79 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
   // Fall and Winter (weather-model stormsAt). Seeded with the wind's seed, so online, offline and the Set off popup
   // agree. A sea hex beside a port is shelter, and ice is no sea. They need the setting, not Timed travel: with it off
   // they still wear a hull (no time to lose, no push).
-  let stormGeo;
-  /** Checks only (dev.mjs voyageDev.storm): a storm put down by hand, { k: -1, born, steps, q, r }. */
+  // The Abyss's void squalls are its storms: born on its open sea, the odds set by each turn's sky (weather-model SKY).
+  const stormGeos = new Map();
+  /** Checks only (dev.mjs voyageDev.storm): a storm put down by hand, { k: -1, born, steps, q, r, m }. */
   let forcedStorm;
-  /** The open sea storms are born on and the sheltered hexes, per terrain and ice (built once each). */
-  const geo = () => {
-    const tr = state.terrain;
+  /** The open sea storms are born on and the sheltered hexes, per map, terrain and ice (built once each). */
+  const geo = (m = mNow()) => {
+    const tr = tableOf(m);
     if (tr === undefined) return undefined;
-    if (stormGeo?.tr === tr && stormGeo.ice === layered) return stormGeo;
+    const ice = m === 'abyss' ? false : layered;
+    const key = m ?? 'world';
+    const had = stormGeos.get(key);
+    if (had?.tr === tr && had.ice === ice) return had;
     const all = [...tr.all()];
     const openSea = all.filter((rec) => shipModel.isSea(rec) && rec.cloud !== true && (Number.isInteger(rec.shore) ? rec.shore : 1) >= W.STORM_OPEN_SEA).map((rec) => ({ q: rec.q, r: rec.r }));
     const sheltered = new Set();
     for (const rec of all) {
       if (!terrainMod.hasFeature(rec, 'port')) continue;
       sheltered.add(keyOf(rec));
-      for (const n of neighbours(rec)) sheltered.add(keyOf(n));
+      for (const n of tr.neighbours?.(rec.q, rec.r) ?? []) sheltered.add(keyOf(n));
     }
-    stormGeo = { tr, ice: layered, openSea, sheltered };
-    return stormGeo;
+    const g = { tr, ice, openSea, sheltered };
+    stormGeos.set(key, g);
+    return g;
   };
   const stormsOn = () => on() && windNow() !== undefined;
   const stormMemo = new Map();
-  /** The storms at `ms`: [{ k, q, r, toward, ends, cells: [{ q, r }] }] (cells: its sea hexes, none sheltered). */
-  const stormsAt = (ms) => {
+  /**
+   * The storms of map `m` (the map shown by default) at `ms`: [{ k, q, r, toward, ends, cells: [{ q, r }] }] (cells:
+   * its sea hexes, none sheltered).
+   */
+  const stormsAt = (ms, m = mNow()) => {
     if (!stormsOn()) return [];
-    const g = geo();
+    const g = geo(m);
     if (g === undefined) return [];
+    const base = windSeed();
+    const w = windNow(m);
+    if (base === undefined || w === undefined) return [];
+    // The wind a storm drifts with: the map's own (a squall born just before still air keeps drifting as it was).
+    const drift = (t) => (forced !== undefined ? forced : w.at(t));
     const epoch = Math.floor(ms / W.STORM_STEP_MS);
-    const memoKey = `${epoch}|${rawOrder()}|${g.ice}|${forced ?? ''}|${forcedStorm?.born ?? ''}`;
+    const memoKey = `${m ?? ''}|${epoch}|${m === 'abyss' ? forcedSky ?? '' : rawOrder()}|${g.ice}|${forced ?? ''}|${forcedStorm?.born ?? ''}`;
     const hit = stormMemo.get(memoKey);
     if (hit !== undefined) return hit;
-    const found = W.stormsAt(windNow().seed, ms, rawOrder(), g.openSea, windAt);
-    const mine = W.stormPlace(forcedStorm, ms, windAt);
+    const chanceOf = m === 'abyss' ? (k) => W.skyStormChance(forcedSky ?? W.skyOfTurn(base, k)) : undefined;
+    const found = W.stormsAt(w.seed, ms, rawOrder(), g.openSea, drift, chanceOf);
+    const mine = forcedStorm?.m === m ? W.stormPlace(forcedStorm, ms, drift) : undefined;
     if (mine !== undefined) found.push(mine);
     const out = found.map((st) => ({
       ...st,
-      cells: W.stormHexes(st).filter((h) => { const rec = state.terrain.get(h.q, h.r); return rec !== undefined && shipModel.isSea(rec) && !g.sheltered.has(keyOf(h)); }),
+      ...(m === 'abyss' ? { m } : {}),
+      cells: W.stormHexes(st).filter((h) => { const rec = g.tr.get(h.q, h.r); return rec !== undefined && shipModel.isSea(rec) && !g.sheltered.has(keyOf(h)); }),
     })).filter((st) => st.cells.length > 0);
     if (stormMemo.size > 64) stormMemo.clear();
     stormMemo.set(memoKey, out);
     return out;
   };
-  /** The storm on hex (q, r) at `ms`, or undefined. */
-  const stormAt = (q, r, ms = state.gameNow?.() ?? state.clockNow?.() ?? Date.now()) => stormsAt(ms).find((st) => st.cells.some((h) => h.q === q && h.r === r));
-  /** A sea step's storm wear factor for ship.mjs stepsOf (the hex entered now), or undefined. */
-  const stepStorm = (rec) => (rec !== undefined && shipModel.isSea(rec) && stormAt(rec.q, rec.r) !== undefined ? W.STORM_WEAR : undefined);
+  /** The storm on hex (q, r) of map `m` (the map shown by default) at `ms`, or undefined. */
+  const stormAt = (q, r, ms = state.gameNow?.() ?? state.clockNow?.() ?? Date.now(), m = mNow()) => stormsAt(ms, m).find((st) => st.cells.some((h) => h.q === q && h.r === r));
+  /** A sea step's storm wear factor for ship.mjs stepsOf (the hex entered now, on its own map), or undefined. */
+  const stepStorm = (rec) => (rec !== undefined && shipModel.isSea(rec) && stormAt(rec.q, rec.r, undefined, ofAbyss(rec) ? 'abyss' : undefined) !== undefined ? W.STORM_WEAR : undefined);
   /**
    * The schedule's storm (clock-model routeTicks `stormOf`): a sea step (`q`, `r`: the hex entered) entered at `ms` in
-   * a storm takes ×1.5 the time, and some storms push you a hex downwind (one calm hex more).
+   * a storm takes ×1.5 the time, and some storms push you a hex downwind (one calm hex more). A step carries no map: it
+   * is on the map shown (a voyage never crosses the portal).
    */
   const stormStep = (step, ms) => {
     if (step == null || step.fastTravel === true || step.sea !== true || !Number.isInteger(step.q)) return undefined;
-    const st = stormAt(step.q, step.r, ms);
+    const m = ofAbyss(step) || ofAbyss(step.rec) ? 'abyss' : step.rec !== undefined ? undefined : mNow();
+    const st = stormAt(step.q, step.r, ms, m);
     if (st === undefined) return undefined;
-    return { x: W.STORM_TIME, push: W.stormPush(windNow().seed, st.k, step.q, step.r), storm: st };
+    return { x: W.STORM_TIME, push: W.stormPush(windNow(m).seed, st.k, step.q, step.r), storm: st };
   };
-  /** The storms near (q, r) now, nearest first: [{ storm, dist }] within `reach` hexes. */
+  /** The storms near (q, r) of the map shown now, nearest first: [{ storm, dist }] within `reach` hexes. */
   const stormsNear = (q, r, reach = 3) => {
     const now = state.gameNow?.() ?? state.clockNow?.() ?? Date.now();
     const out = [];
@@ -189,11 +263,12 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
   let layered = false;
   /** The iced records of this terrain, built once from the table (the layer lifted while they are found). */
   const iceOf = () => {
-    if (iceFor !== state.terrain) {
-      iceFor = state.terrain;
+    const tr = world();
+    if (iceFor !== tr) {
+      iceFor = tr;
       layered = false;
-      state.terrain.setLayer(undefined);
-      const found = W.iceHexes(state.terrain.all(), neighbours);
+      tr.setLayer(undefined);
+      const found = W.iceHexes(tr.all(), neighbours);
       iceRecs = found.map(W.icedRecord);
       iceKeys = new Set(found.map(keyOf));
     }
@@ -203,9 +278,9 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
   const syncIce = () => {
     if (state.terrain === undefined) return false;
     const recs = iceOf();
-    const want = on() && W.iceOn(rawOrder());
+    const want = worldOn() && W.iceOn(rawOrder());
     if (want === layered) return false;
-    state.terrain.setLayer(want ? recs : undefined);
+    world().setLayer(want ? recs : undefined);
     layered = want;
     log(`ice ${want ? `laid: ${recs.length} hexes` : 'lifted'}`);
     // The path and an open hex box redraw: a hop's "frozen in" reason comes and goes with the ice (build .289).
@@ -217,13 +292,13 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
     const out = [];
     for (const kind of ['ship', 'boat']) {
       const v = state.ship?.vessel?.(kind);
-      if (v == null || (kind === 'boat' && v.aboard === true)) continue;
-      const rec = state.terrain?.get?.(v.q, v.r);
+      if (v == null || (kind === 'boat' && v.aboard === true) || ofAbyss(v)) continue;
+      const rec = world()?.get?.(v.q, v.r);
       if (rec?.ice === true) out.push({ kind, v });
     }
     return out;
   };
-  const frozen = (v) => v != null && state.terrain?.get?.(v.q, v.r)?.ice === true;
+  const frozen = (v) => v != null && !ofAbyss(v) && world()?.get?.(v.q, v.r)?.ice === true;
 
   // ---- telling ---------------------------------------------------------------------------------------------------------
   let away = [];
@@ -235,7 +310,7 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
   const notify = (text, media) => { try { game.notifications.createSuccessNotification(`voyage:weather:${noteN++}`, text, media || ctx.getResourceUrl('assets/icon.webp')); } catch {} };
   const placeWords = (rec) => {
     try {
-      const hex = hexAt(rec.q, rec.r);
+      const hex = worldHexAt(rec.q, rec.r);
       const poi = hex?.pointOfInterest;
       if (poi !== undefined && poi.isDiscovered) return poi.name;
       const o = hex.to_oddq();
@@ -289,7 +364,8 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
    * shortest way. Returns the record you landed on, or undefined.
    */
   const bringAshore = () => {
-    if (state.ship?.enabled?.() !== true || state.ship.inVessel?.() !== undefined) return undefined;
+    // On the Abyss you stand on no world-map sea: the thaw has no one to bring ashore.
+    if (abyss() || state.ship?.enabled?.() !== true || state.ship.inVessel?.() !== undefined) return undefined;
     const here = map()?.playerPosition;
     const rec = recOf(here);
     if (rec === undefined || !shipModel.isSea(rec)) return undefined;
@@ -305,7 +381,8 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
 
   /** The ice was laid or lifted: a voyage over it stops, and anyone left on the open sea on foot comes ashore. */
   const afterIce = (o, laid) => {
-    try { state.clock?.iceChanged?.(iceKeys, t('MOD_VOY_WX_WHY_ICE')); } catch (e) { log('weather: voyage check failed', e); }
+    // A voyage on the Abyss never meets the world map's ice (its hexes share their numbers, so it is not asked).
+    try { if (!abyss()) state.clock?.iceChanged?.(iceKeys, t('MOD_VOY_WX_WHY_ICE')); } catch (e) { log('weather: voyage check failed', e); }
     if (laid) {
       for (const { kind, v } of frozenVessels()) {
         tell(o, t('MOD_VOY_WX_FROZEN_IN', { hull: esc(state.ship?.hullName?.(v) ?? ''), where: info(placeWords(v)) }));
@@ -323,7 +400,7 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
   const learnStorms = () => { try { state.journal?.learn?.('weather'); } catch {} };
   const onSeason = (prev, next) => {
     log(`season: ${W.seasonKey(prev)} -> ${W.seasonKey(next)}`);
-    if (!on()) return;
+    if (!worldOn()) return;
     learn();
     const wasIce = layered;
     const changedIce = syncIce();
@@ -368,7 +445,9 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
       a.hexes += 1; a.wear += wear; if (push !== undefined) a.pushes += 1;
       return;
     }
-    const text = push !== undefined ? t('MOD_VOY_STORM_PUSHED', { wear: `${wear}`, side: sideWord(push) }) : t('MOD_VOY_STORM_SAILED', { wear: `${wear}` });
+    // On the Abyss the storm is a void squall: its own words.
+    const sq = abyss();
+    const text = push !== undefined ? t(sq ? 'MOD_VOY_SQUALL_PUSHED' : 'MOD_VOY_STORM_PUSHED', { wear: `${wear}`, side: sideWord(push) }) : t(sq ? 'MOD_VOY_SQUALL_SAILED' : 'MOD_VOY_STORM_SAILED', { wear: `${wear}` });
     notify(text, ctx.getResourceUrl('assets/hull_condition.webp'));
   };
   let lastEpoch;
@@ -391,14 +470,16 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
       for (const kind of ['boat', 'ship']) {
         const v = state.ship.vessel?.(kind);
         if (v == null || kind === underWay || (kind === 'boat' && v.aboard === true && state.ship.big?.() != null)) continue;
-        const rec = state.terrain?.get?.(v.q, v.r);
-        if (rec === undefined || !shipModel.isSea(rec) || stormAt(v.q, v.r, e * W.STORM_STEP_MS) === undefined) continue;
+        // A vessel lies on its own map (its `m`): the Abyss's squalls batter it there as the world's storms do at home.
+        const vm = ofAbyss(v) ? 'abyss' : undefined;
+        const rec = tableOf(vm)?.get?.(v.q, v.r);
+        if (rec === undefined || !shipModel.isSea(rec) || stormAt(v.q, v.r, e * W.STORM_STEP_MS, vm) === undefined) continue;
         const cond = state.ship.cond?.(kind);
         if (!(cond > 0)) continue;
         state.ship.setCond(cond - W.STORM_LYING_WEAR, kind);
         learnStorms();
         if (offlineNow()) { const a = awayStorm(); a.lying[kind] = (a.lying[kind] ?? 0) + W.STORM_LYING_WEAR; }
-        else notify(t('MOD_VOY_STORM_LYING', { hull: hullWords(kind), wear: `${W.STORM_LYING_WEAR}`, cond: `${Math.max(0, cond - W.STORM_LYING_WEAR)}` }), ctx.getResourceUrl('assets/hull_condition.webp'));
+        else notify(t(vm === 'abyss' ? 'MOD_VOY_SQUALL_LYING' : 'MOD_VOY_STORM_LYING', { hull: hullWords(kind), wear: `${W.STORM_LYING_WEAR}`, cond: `${Math.max(0, cond - W.STORM_LYING_WEAR)}` }), ctx.getResourceUrl('assets/hull_condition.webp'));
       }
     }
   };
@@ -415,7 +496,7 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
   // The setting switched: the ice follows at once (laid in Winter, lifted with the setting off).
   state.listeners.push(() => {
     try {
-      if (state.terrain === undefined || iceFor !== state.terrain) return;
+      if (state.terrain === undefined || iceFor !== world()) return;
       const was = layered;
       if (syncIce()) { state.overlay?.refresh?.(); afterIce(rawOrder(), layered && !was); }
     } catch (e) { log('weather setting change failed', e); }
@@ -463,6 +544,8 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
     if (wx === undefined) return undefined;
     const sea = shipModel.isSea(rec);
     const fx = fxWords(wx);
+    // The Abyss reads no degrees: its sky's name stands where they would, and what it does on land follows.
+    if (wx.sky !== undefined) return { t: undefined, deg: skyName(wx.sky), band: wx.band, tone: '', sea, head: '', effect: fx, fx: fxHtml(wx), sky: wx.sky };
     // At sea the band asks nothing, and the panel already says you are on the water (the user, build .289: "no need to
     // say at sea"): only what Lemon season does, else no effect at all.
     if (sea) return { t: wx.t, deg: degrees(wx.t), band: wx.band, tone: '', sea, head: '', effect: fx, fx: fxHtml(wx) };
@@ -491,11 +574,20 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
    * ship.stepsOf steps (their `wx`).
    */
   const wayWords = (steps) => {
+    if (!(worldOn() || abyssOn()) || !Array.isArray(steps)) return undefined;
+    // On the Abyss (a land step under its sky): the sky's name where the degrees would be, `tip` saying so.
+    const skyStep = steps.find((s) => s.wx?.sky !== undefined && !s.sea && !(s.hop > 0));
+    if (skyStep !== undefined) {
+      const fx = fxHtml(skyStep.wx);
+      if (fx === '') return undefined;
+      const name = skyName(skyStep.wx.sky);
+      return { deg: name, tone: '', season: name, head: '', fx, tip: t('MOD_VOY_WX_SKY_WAY_TIP', { sky: name }) };
+    }
     const o = order();
-    if (o === undefined || !Array.isArray(steps)) return undefined;
+    if (o === undefined) return undefined;
     let pick;
     for (const s of steps) {
-      if (s.wx === undefined || s.sea || s.hop > 0 || s.wx.band === 'mild') continue;
+      if (s.wx === undefined || s.wx.sky !== undefined || s.sea || s.hop > 0 || s.wx.band === 'mild') continue;
       if (pick === undefined || Math.abs(s.wx.t - 10) > Math.abs(pick.t - 10)) pick = s.wx;
     }
     const sea = steps.find((s) => s.wx !== undefined && s.wx.seaFood !== 1);
@@ -503,8 +595,39 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
     const wx = pick ?? sea.wx;
     const fx = fxHtml(wx);
     if (fx === '') return undefined;
-    return { deg: degrees(wx.t), tone: pick === undefined ? '' : tone(wx.band), season: seasonName(o), head: pick === undefined ? '' : t(`MOD_VOY_WX_BAND_${wx.band.toUpperCase()}`), fx };
+    return { deg: degrees(wx.t), tone: pick === undefined ? '' : tone(wx.band), season: seasonName(o), head: pick === undefined ? '' : t(`MOD_VOY_WX_BAND_${wx.band.toUpperCase()}`), fx, tip: t('MOD_VOY_STORES_PATH_WX_TIP', { season: seasonName(o) }) };
   };
+
+  // ---- the Abyss's sky in words ----------------------------------------------------------------------------------------
+  const SKY_ICON = { gloom: 'fa-cloud', ash: 'fa-smog', squalls: 'fa-cloud-showers-heavy', still: 'fa-feather-alt' };
+  const SKY_NAME = { gloom: 'MOD_VOY_WX_SKY_GLOOM', ash: 'MOD_VOY_WX_SKY_ASH', squalls: 'MOD_VOY_WX_SKY_SQUALLS', still: 'MOD_VOY_WX_SKY_STILL' };
+  const SKY_HINT = { gloom: 'MOD_VOY_WX_SKY_HINT_GLOOM', ash: 'MOD_VOY_WX_SKY_HINT_ASH', squalls: 'MOD_VOY_WX_SKY_HINT_SQUALLS', still: 'MOD_VOY_WX_SKY_HINT_STILL' };
+  const skyName = (sky) => t(SKY_NAME[sky] ?? SKY_NAME.gloom);
+  /** What a sky does, in a sentence (the panel's tooltip and the chip's); still air's slowness is the model's number. */
+  const skyHint = (sky) => t(SKY_HINT[sky] ?? SKY_HINT.gloom, { x: times(W.stillFactor(false)) });
+  /**
+   * The Abyss's sky for the panel, the strip and the page while the Abyss is shown: { sky, name, icon (a Font Awesome
+   * class), hint, msLeft (to the next different sky), next: { sky, name, icon } }, or undefined elsewhere or with the
+   * setting off.
+   */
+  const sky = () => {
+    if (!abyssOn() || !abyss()) return undefined;
+    const now = state.gameNow?.() ?? state.clockNow?.() ?? Date.now();
+    const id = skyNow(now);
+    if (id === undefined) return undefined;
+    const base = windSeed();
+    const n = forcedSky !== undefined || base === undefined ? undefined : W.nextSky(base, now);
+    return {
+      sky: id, name: skyName(id), icon: SKY_ICON[id] ?? 'fa-cloud', hint: skyHint(id),
+      msLeft: n === undefined ? undefined : Math.max(0, n.at - now),
+      next: n === undefined ? undefined : { sky: n.sky, name: skyName(n.sky), icon: SKY_ICON[n.sky] ?? 'fa-cloud' },
+    };
+  };
+  /** When the sky changes, in words ("Void squalls in 3h 12m"), as the season's line; '' when it is not known. */
+  const skyNextParts = (s) => (s?.next === undefined || s.msLeft === undefined ? undefined
+    : { key: 'MOD_VOY_WX_NEXT', vars: { season: s.next.name, time: state.clock?.duration?.(s.msLeft) ?? `${Math.round(s.msLeft / 3600000)}h` } });
+  const skyNextWords = (s) => { const p = skyNextParts(s); return p === undefined ? '' : t(p.key, p.vars); };
+  const skyNextHtml = (s) => { const p = skyNextParts(s); return p === undefined ? '' : helpLayout.withTime(p.key, p.vars); };
 
   const api = {
     on,
@@ -520,12 +643,26 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
     order,
     /** The memo key of anything priced or timed by the weather: '' with the setting off. */
     // The storms (5c-3) move each half-hour: the half-hour is in the key, so a planned step's storm wear stays current.
-    key: () => (on() ? `${rawOrder()}|${Math.floor((state.gameNow?.() ?? state.clockNow?.() ?? Date.now()) / W.STORM_STEP_MS)}|${forcedStorm?.born ?? ''}` : ''),
+    // The map is in it too: the Abyss's skies turn with the wind's turns, inside the half-hour.
+    key: () => (on() ? `${mNow() ?? ''}|${rawOrder()}|${Math.floor((state.gameNow?.() ?? state.clockNow?.() ?? Date.now()) / W.STORM_STEP_MS)}|${forcedStorm?.born ?? ''}|${forcedSky ?? ''}` : ''),
     stepWeather,
     effectsAt,
     stormsOn,
-    /** This season's chance of a storm each wind turn (the journal's weather page), or undefined with no storms. */
-    stormOdds: () => (stormsOn() ? W.stormChance(rawOrder()) : undefined),
+    /**
+     * This season's chance of a storm each wind turn (the journal's weather page), or undefined with no storms; on the
+     * Abyss, the chance of a void squall under the sky now.
+     */
+    stormOdds: () => (!stormsOn() ? undefined : abyss() ? W.skyStormChance(skyNow()) : W.stormChance(rawOrder())),
+    /** The Abyss's sky now (sky() above), its next change in words and as HTML. */
+    sky,
+    skyNextWords,
+    skyNextHtml,
+    /** Every sky of the Abyss for the Journal: { sky, name, icon, hint, share (its weight of the turns), squall (chance) }. */
+    skies: () => W.SKIES.map((id) => ({ sky: id, name: skyName(id), icon: SKY_ICON[id] ?? 'fa-cloud', hint: skyHint(id), share: W.SKY[id].weight, squall: W.skyStormChance(id) })),
+    /** A void squall's look on the map (overlay.mjs, the legend): { colour, edge, css }. */
+    squallInfo: W.SQUALL_INFO,
+    /** Checks only (dev tools): force the Abyss's sky (one of weather-model SKIES), or undefined for the rolled ones. */
+    forceSky: (id) => { forcedSky = W.SKIES.includes(id) ? id : undefined; stormMemo.clear(); return forcedSky; },
     stormsAt,
     /** A storm moves one step every this many ms (the map's Pilotage tracks). */
     stepMs: () => W.STORM_STEP_MS,
@@ -535,12 +672,15 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
     stormsNear,
     stormKey,
     sailedStorm,
-    /** Checks only (dev.mjs voyageDev.storm): a storm on (q, r) from now for `hours` (3 to 6), or none with undefined. */
+    /**
+     * Checks only (dev.mjs voyageDev.storm): a storm on (q, r) of the map shown from now for `hours` (3 to 6), or none
+     * with undefined.
+     */
     forceStorm: (q, r, hours = 3) => {
       if (!Number.isInteger(q) || !Number.isInteger(r)) { forcedStorm = undefined; stormMemo.clear(); return undefined; }
       const now = state.gameNow?.() ?? state.clockNow?.() ?? Date.now();
       const born = Math.floor(now / W.STORM_STEP_MS) * W.STORM_STEP_MS;
-      forcedStorm = { k: -1, born, steps: Math.max(1, Math.round(hours * 2)), q, r };
+      forcedStorm = { k: -1, born, steps: Math.max(1, Math.round(hours * 2)), q, r, m: mNow() };
       stormMemo.clear();
       return forcedStorm;
     },
@@ -549,22 +689,24 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
     windGap,
     wind,
     /** The memo key of anything timed by the wind: '' when it does not apply. */
-    windKey: () => (windOn() ? `${forced ?? ''}:${windNow()?.seed ?? ''}` : ''),
+    windKey: () => (windOn() ? `${mNow() ?? ''}:${forced ?? ''}:${forcedSky ?? ''}:${windNow()?.seed ?? ''}` : ''),
     /** Checks only (dev.mjs): force the wind's side (an index of WIND_SIDES), or undefined for the seeded wind. */
     forceWind: (side) => { forced = Number.isInteger(side) && side >= 0 && side < 6 ? side : undefined; },
     /** Night all season (Nightfall, Solar Eclipse, Eternal Darkness) with the setting on. */
-    allNight: () => on() && W.allNight(rawOrder()),
+    allNight: () => worldOn() && !abyss() && W.allNight(rawOrder()),
     /** Loading rates with the Fall harvest (stores.mjs loadingAt). */
-    harvest: (rates) => (on() ? W.harvestRates(rates, rawOrder()) : rates),
+    harvest: (rates) => (worldOn() && !abyss() ? W.harvestRates(rates, rawOrder()) : rates),
     frozen,
     frozenVessels,
     isIce: (rec) => rec?.ice === true,
+    /** True while the Abyss is shown: no season and no ice there, its skies instead (the Here panel reads sky()). */
+    absent: abyss,
     /**
      * The season for the panel, strip and page: { order, key, name, media, noTown, msLeft, next: { key, name, media },
      * ice }, or undefined with the setting off. msLeft is Township's hourly ticks still to run (undefined without a town).
      */
     season() {
-      if (!on()) return undefined;
+      if (!worldOn()) return undefined;
       const td = townData();
       const o = rawOrder();
       const created = td?.townCreated === true;

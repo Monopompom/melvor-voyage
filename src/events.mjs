@@ -68,7 +68,9 @@ export function install(ctx, { state, EM, shipModel, helpLayout, rankName, short
   const stowRoll = (walk) => {
     if (!canHire() || ev()?.stow != null || !Array.isArray(walk)) return -1;
     const sea = [];
-    for (let i = 1; i < walk.length - 1; i++) if (seaAt(walk[i])) sea.push(i);
+    // The walk is set off on the map shown; its entries' own `m` is each step's vessel, not a map.
+    const m = state.mapM?.() === 'abyss' ? { m: 'abyss' } : {};
+    for (let i = 1; i < walk.length - 1; i++) if (seaAt({ q: walk[i].q, r: walk[i].r, ...m })) sea.push(i);
     const at = EM.stowawayAt(sea, [forced.stowaway ? 0 : Math.random(), Math.random()]);
     if (at > 0) forced.stowaway = false;
     return at;
@@ -79,6 +81,8 @@ export function install(ctx, { state, EM, shipModel, helpLayout, rankName, short
   const hireRefusal = () => {
     const s = stowaway();
     if (s === undefined) return '';
+    // Worker Folks keeps a Folk's place on the world map only: no hiring on the Abyss (it waits aboard till you are back).
+    if (state.onAbyss?.() === true && state.folksMapOk?.() !== true) return abyssLine();
     const p = price();
     let can;
     try { can = folks()?.canHire?.(EM.STOWAWAY_TIER, { share: EM.STOWAWAY_PRICE_SHARE }); } catch (e) { log('hire check failed', e); }
@@ -90,10 +94,12 @@ export function install(ctx, { state, EM, shipModel, helpLayout, rankName, short
   /** Its rank's portrait, from a Folk of yours of that rank (Worker Folks gives one per Folk), or undefined. */
   const portrait = () => { try { return folks()?.folks?.().find((f) => f.tier === EM.STOWAWAY_TIER && f.portrait)?.portrait; } catch { return undefined; } };
   /** Hires the stowaway: a Trainee with you, paid at its share of the Shop's price. True when it joined. */
+  const abyssLine = () => t('MOD_VOY_ABYSS_FOLKS_WORLD', { home: state.abyss?.names?.().home ?? '' });
   const hire = () => {
     const s = stowaway();
     const api = folks();
     if (s === undefined || api === undefined) return false;
+    if (state.onAbyss?.() === true && state.folksMapOk?.() !== true) { notify(abyssLine(), 'danger'); return false; }
     const p = price();
     const r = api.hire(EM.STOWAWAY_TIER, { name: s.name, travel: 'with', source: 'voyage', share: EM.STOWAWAY_PRICE_SHARE });
     if (r?.folk === undefined) { notify(refusedText(r?.refused, s, p), 'danger'); return false; }
@@ -160,6 +166,8 @@ export function install(ctx, { state, EM, shipModel, helpLayout, rankName, short
     if (!canHire() || offlineNow()) return;
     if (e.stow.ask === true) { delete e.stow.ask; askStow(); return; }
     if (state.clock?.running?.() === true || state.adrift?.isAdrift?.() === true) return;
+    // On the Abyss it stays aboard: it can be hired once you are back on the world map.
+    if (state.onAbyss?.() === true) return;
     const pos = state.position?.();
     // A port counts as land: some ports' quays are on the water, where the big ship lies.
     if (pos === undefined || (seaAt(pos) && !shipModel.isPort(state.recordAt?.(pos)))) return;

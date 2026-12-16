@@ -10,6 +10,14 @@ export const walkFactor = (cls) => (HARD.includes(cls) ? 2 : ROUGH.includes(cls)
 /** Milliseconds to walk into a hex of class `cls`. */
 export const hexMs = (cls) => Math.round(WALK_MS * walkFactor(cls));
 
+/**
+ * The map a walk is on: 'abyss', or undefined for the world map (every walk saved before the Abyss). A road never
+ * crosses between the maps, so the whole walk has one; its hexes are kept as bare { q, r } on it.
+ */
+export const walkMap = (walk) => (walk?.m === 'abyss' ? 'abyss' : undefined);
+/** A hex of the walk as a place to keep: { q, r }, plus `m` on the Abyss. */
+export const placeOn = (h, m) => (m === 'abyss' ? { q: h.q, r: h.r, m } : { q: h.q, r: h.r });
+
 /** The six neighbours of an axial hex. */
 export const NEIGHBOURS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]];
 const key = (q, r) => `${q},${r}`;
@@ -110,7 +118,7 @@ export function walkAt(walk, now) {
   }
   const total = roadMs(road);
   const at = reached === 0 ? walk?.from : road[reached - 1];
-  return { reached, at: at === undefined ? undefined : { q: at.q, r: at.r }, left: Math.max(0, total - elapsed), done: reached >= road.length };
+  return { reached, at: at === undefined ? undefined : placeOn(at, walk?.m), left: Math.max(0, total - elapsed), done: reached >= road.length };
 }
 
 /** The moment the walk enters its next hex (ms since the epoch), or undefined once it has arrived. */
@@ -207,7 +215,8 @@ const cleanStep = (s) => {
  * one, and only that one). `held` the moment a band stopped it (6c), `hungry` how many hexes at the road's end it
  * walks unfed, `seen` the hexes it has entered and been through (hunger paid, the dice rolled), so a reload neither
  * skips nor repeats one, `lent` the card of yours it carries for the road's bands, `found` the food it foraged on the
- * way and has not eaten yet (it feeds a hungry hex). Undefined when it can't be read.
+ * way and has not eaten yet (it feeds a hungry hex), `m` 'abyss' for a walk on the Abyss (none on the world map: every
+ * walk saved before the Abyss). Undefined when it can't be read.
  */
 export function cleanWalk(w) {
   if (w === null || typeof w !== 'object') return undefined;
@@ -228,6 +237,7 @@ export function cleanWalk(w) {
   if (Number.isInteger(w.seen) && w.seen >= 0) out.seen = Math.min(w.seen, road.length);
   if (typeof w.lent === 'string' && /^\w{1,40}$/.test(w.lent)) out.lent = w.lent;
   if (Number.isFinite(w.found) && w.found >= 1) out.found = Math.min(FOUND_MAX, Math.floor(w.found));
+  if (w.m === 'abyss') out.m = 'abyss';
   return out;
 }
 

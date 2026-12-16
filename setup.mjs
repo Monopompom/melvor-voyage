@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-15.783';
+export const BUILD = '2026-12-16.796';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -117,11 +117,24 @@ export async function setup(ctx) {
   // Items and shop entries (the compass). Registered before any character loads, and after the skill (build .361):
   // the shop's Voyage-level requirements are resolved when this package registers, so the skill must be there first.
   try { await ctx.gameData.addPackage('data/package.json'); } catch (e) { console.error('[Voyage] data package failed; the compass is unavailable', e); }
+  // The Abyss map (the user, 16 Dec 2026): a second world map behind the Swirling Abyss, with Into the Abyss on. A
+  // failure leaves Into the Abyss where it was before: its places on the Swirling Abyss hex.
+  const abyssMod = await ctx.loadModule('src/abyss.mjs');
+  let abyssMap;
+  let abyssTable;
+  let abyssZones;
+  try {
+    abyssMap = await abyssMod.register(ctx, { log });
+    if (abyssMap !== undefined) { abyssTable = await ctx.loadData('data/abyss_terrain.json'); abyssZones = await ctx.loadData('data/abyss_zones.json'); }
+  } catch (e) { console.error('[Voyage] the Abyss map failed to register; Into the Abyss stays at the Swirling Abyss', e); abyssMap = undefined; }
   // Gear, relics and the Albatross: its data after the package it draws on (the Sack and the Crate).
   // A failure leaves the rest: no outfit in the shop, no relic set, no tablet.
   const gearModel = await ctx.loadModule('src/gear-model.mjs');
   const gearMod = await ctx.loadModule('src/gear.mjs');
   try { await gearMod.register(ctx, { G: gearModel, log }); } catch (e) { console.error('[Voyage] gear data failed; no outfit, relics or Albatross', e); }
+  // The Abyss's own shop entries: after data/package.json, whose purchases they need. Without Into the Abyss they
+  // register unbuyable and hidden, so a save keeps one bought.
+  try { await (await ctx.loadModule('src/abyss-shop.mjs')).register(ctx, { A: await ctx.loadModule('src/abyss-shop-model.mjs'), log }); } catch (e) { console.error('[Voyage] the Abyssal shop entries failed to register', e); }
   // Names that live in the data files come from the language file too (the English there is the fallback). The shop
   // purchase takes its name and description from the item.
   try {
@@ -134,7 +147,8 @@ export async function setup(ctx) {
     const pitch = game.items.getObjectByID('voyage:Pitch');
     if (pitch !== undefined) {
       pitch._name = getLangString('MOD_VOY_ITEM_PITCH_NAME');
-      pitch._customDescription = getLangString('MOD_VOY_ITEM_PITCH_DESC');
+      // Without Into the Abyss the description names no realm and no Abyssal logs.
+      pitch._customDescription = getLangString(abyssMap === undefined ? 'MOD_VOY_ITEM_PITCH_DESC_NOITA' : 'MOD_VOY_ITEM_PITCH_DESC');
       pitch._modifiedDescription = undefined;
     }
     // The six charts (build .116): MOD_VOY_ITEM_<ID>_NAME / _DESC.
@@ -179,7 +193,7 @@ export async function setup(ctx) {
   // Keys. The game stores a value under its section's name, so the split set the test saves back to the defaults
   // once (Voyage had no release). The names stay English: they key the save.
   const SECTION_OF = { rules: 'Rules', strictness: 'Rules', zones: 'Rules', combat: 'Rules', trade: 'Rules', provisions: 'Rules', supply: 'Rules', spoilage: 'Rules', haul: 'Rules',
-    timedTravel: 'Travel', weather: 'Travel', night: 'Travel', nightShift: 'Travel',
+    timedTravel: 'Travel', weather: 'Travel', abyssWeather: 'Travel', night: 'Travel', nightShift: 'Travel',
     mapMotion: 'Display', bookOpening: 'Display', journalKey: 'Keys', centreKey: 'Keys', mapKey: 'Keys', quayKey: 'Keys', placesKey: 'Keys' };
   const sections = Object.fromEntries(['Rules', 'Travel', 'Display', 'Keys'].map((n) => [n, ctx.settings.section(n)]));
   const sectionOf = (name) => sections[SECTION_OF[name]] ?? sections.Rules;
@@ -268,21 +282,34 @@ export async function setup(ctx) {
   const strictnessHint = document.createElement('span');
   strictnessHint.className = 'voyage-setting-hint';
   strictnessHint.append(settingText('MOD_VOY_SETTING_STRICTNESS_HINT_STRICT'), document.createElement('br'), settingText('MOD_VOY_SETTING_STRICTNESS_HINT_RELAXED'));
+  // With Into the Abyss (the user, 16 Dec 2026: "if there are any that affect Abyss Realm - we need to say so"): a
+  // setting that works on the Abyss map too says so on a line of its own; Weather says it is the Melvor map's only, and
+  // "Abyss weather" is offered. Without the expansion none of it shows.
+  const ITA = abyssMap !== undefined;
+  const abyssLine = (key) => { const a = document.createElement('span'); a.className = 'text-info'; a.textContent = settingText(key); return a; };
+  const hintOf = (key, abyssKey = 'MOD_VOY_SETTING_ABYSS_TOO') => {
+    if (!ITA) return settingText(key);
+    const h = document.createElement('span');
+    h.append(settingText(key), document.createElement('br'), abyssLine(abyssKey));
+    return h;
+  };
+  if (ITA) strictnessHint.append(document.createElement('br'), abyssLine('MOD_VOY_SETTING_ABYSS_TOO'));
   const entries = [
-    { type: 'switch', name: 'rules', label: settingText('MOD_VOY_SETTING_RULES'), hint: settingText('MOD_VOY_SETTING_RULES_HINT'), default: true, onChange: onChange('rules') },
+    { type: 'switch', name: 'rules', label: settingText('MOD_VOY_SETTING_RULES'), hint: hintOf('MOD_VOY_SETTING_RULES_HINT'), default: true, onChange: onChange('rules') },
     { type: 'dropdown', name: 'strictness', label: settingText('MOD_VOY_SETTING_STRICTNESS'), hint: strictnessHint,
       options: [{ value: 'strict', display: settingText('MOD_VOY_SETTING_STRICTNESS_STRICT') }, { value: 'relaxed', display: settingText('MOD_VOY_SETTING_STRICTNESS_RELAXED') }], default: 'strict', onChange: onChange('strictness') },
-    { type: 'switch', name: 'zones', label: settingText('MOD_VOY_SETTING_ZONES'), hint: settingText('MOD_VOY_SETTING_ZONES_HINT'), default: true, onChange: onChange('zones') },
-    { type: 'switch', name: 'combat', label: settingText('MOD_VOY_SETTING_COMBAT'), hint: settingText('MOD_VOY_SETTING_COMBAT_HINT'), default: true, onChange: onChange('combat') },
-    { type: 'switch', name: 'trade', label: settingText('MOD_VOY_SETTING_TRADE'), hint: settingText('MOD_VOY_SETTING_TRADE_HINT'), default: true, onChange: onChange('trade') },
-    { type: 'switch', name: 'provisions', label: settingText('MOD_VOY_SETTING_PROVISIONS'), hint: settingText('MOD_VOY_SETTING_PROVISIONS_HINT'), default: true, onChange: onChange('provisions') },
-    { type: 'switch', name: 'supply', label: settingText('MOD_VOY_SETTING_SUPPLY'), hint: settingText('MOD_VOY_SETTING_SUPPLY_HINT'), default: true, onChange: onChange('supply') },
-    { type: 'switch', name: 'spoilage', label: settingText('MOD_VOY_SETTING_SPOILAGE'), hint: settingText('MOD_VOY_SETTING_SPOILAGE_HINT'), default: true, onChange: onChange('spoilage') },
+    { type: 'switch', name: 'zones', label: settingText('MOD_VOY_SETTING_ZONES'), hint: hintOf('MOD_VOY_SETTING_ZONES_HINT'), default: true, onChange: onChange('zones') },
+    { type: 'switch', name: 'combat', label: settingText('MOD_VOY_SETTING_COMBAT'), hint: hintOf('MOD_VOY_SETTING_COMBAT_HINT'), default: true, onChange: onChange('combat') },
+    { type: 'switch', name: 'trade', label: settingText('MOD_VOY_SETTING_TRADE'), hint: hintOf('MOD_VOY_SETTING_TRADE_HINT'), default: true, onChange: onChange('trade') },
+    { type: 'switch', name: 'provisions', label: settingText('MOD_VOY_SETTING_PROVISIONS'), hint: hintOf('MOD_VOY_SETTING_PROVISIONS_HINT'), default: true, onChange: onChange('provisions') },
+    { type: 'switch', name: 'supply', label: settingText('MOD_VOY_SETTING_SUPPLY'), hint: hintOf('MOD_VOY_SETTING_SUPPLY_HINT'), default: true, onChange: onChange('supply') },
+    { type: 'switch', name: 'spoilage', label: settingText('MOD_VOY_SETTING_SPOILAGE'), hint: hintOf('MOD_VOY_SETTING_SPOILAGE_HINT'), default: true, onChange: onChange('spoilage') },
     { type: 'switch', name: 'haul', label: settingText('MOD_VOY_SETTING_HAUL'), hint: settingText('MOD_VOY_SETTING_HAUL_HINT'), default: true, onChange: onChange('haul') },
-    { type: 'switch', name: 'timedTravel', label: settingText('MOD_VOY_SETTING_TIMED'), hint: settingText('MOD_VOY_SETTING_TIMED_HINT'), default: true, onChange: onChange('timedTravel') },
-    { type: 'switch', name: 'weather', label: settingText('MOD_VOY_SETTING_WEATHER'), hint: settingText('MOD_VOY_SETTING_WEATHER_HINT'), default: true, onChange: onChange('weather') },
-    { type: 'switch', name: 'night', label: settingText('MOD_VOY_SETTING_NIGHT'), hint: settingText('MOD_VOY_SETTING_NIGHT_HINT'), default: true, onChange: onChange('night') },
-    { type: 'number', name: 'nightShift', label: settingText('MOD_VOY_SETTING_NIGHT_SHIFT'), hint: settingText('MOD_VOY_SETTING_NIGHT_SHIFT_HINT'), default: 0, min: -12, max: 12, onChange: onChange('nightShift') },
+    { type: 'switch', name: 'timedTravel', label: settingText('MOD_VOY_SETTING_TIMED'), hint: hintOf('MOD_VOY_SETTING_TIMED_HINT'), default: true, onChange: onChange('timedTravel') },
+    { type: 'switch', name: 'weather', label: settingText('MOD_VOY_SETTING_WEATHER'), hint: hintOf('MOD_VOY_SETTING_WEATHER_HINT', 'MOD_VOY_SETTING_WEATHER_WORLD'), default: true, onChange: onChange('weather') },
+    ...(ITA ? [{ type: 'switch', name: 'abyssWeather', label: settingText('MOD_VOY_SETTING_ABYSS_WEATHER'), hint: settingText('MOD_VOY_SETTING_ABYSS_WEATHER_HINT'), default: true, onChange: onChange('abyssWeather') }] : []),
+    { type: 'switch', name: 'night', label: settingText('MOD_VOY_SETTING_NIGHT'), hint: hintOf('MOD_VOY_SETTING_NIGHT_HINT'), default: true, onChange: onChange('night') },
+    { type: 'number', name: 'nightShift', label: settingText('MOD_VOY_SETTING_NIGHT_SHIFT'), hint: hintOf('MOD_VOY_SETTING_NIGHT_SHIFT_HINT'), default: 0, min: -12, max: 12, onChange: onChange('nightShift') },
     { type: 'switch', name: 'mapMotion', label: settingText('MOD_VOY_SETTING_MAP_MOTION'), hint: settingText('MOD_VOY_SETTING_MAP_MOTION_HINT'), default: true, onChange: onChange('mapMotion') },
     { type: 'switch', name: 'bookOpening', label: settingText('MOD_VOY_SETTING_BOOK_OPENING'), hint: settingText('MOD_VOY_SETTING_BOOK_OPENING_HINT'), default: false, onChange: onChange('bookOpening') },
     { type: 'text', name: 'journalKey', label: settingText('MOD_VOY_SETTING_JOURNAL_KEY'), hint: settingText('MOD_VOY_SETTING_JOURNAL_KEY_HINT'), default: 'J', maxLength: 1, onChange: keyChange('journalKey') },
@@ -300,7 +327,12 @@ export async function setup(ctx) {
   const addHaulSetting = () => {
     if (haulSettingAdded) return;
     haulSettingAdded = true;
-    sectionOf('haul').add(entries.find((e) => e.name === 'haul'));
+    // On the Abyss too when this Worker Folks keeps a Folk's map (API 17): its Folks settle and work there as at home.
+    // An older one puts no Folk down in the Abyss, so the line would be wrong.
+    const haul = entries.find((e) => e.name === 'haul');
+    let abyssToo = false;
+    try { abyssToo = ITA && state.folksMapOk?.() === true; } catch {}
+    sectionOf('haul').add(abyssToo ? { ...haul, hint: hintOf('MOD_VOY_SETTING_HAUL_HINT') } : haul);
   };
 
   /** The game's offline loop (tab in the background, or back after a while): see state.onSettingsChange. */
@@ -345,6 +377,7 @@ export async function setup(ctx) {
       haul: () => flag('haul'),
       night: () => flag('night'),
       weather: () => flag('weather'),
+      abyssWeather: () => flag('abyssWeather'),
       timedTravel: () => flag('timedTravel'),
       centreKey: () => keyOf(value('centreKey')),
       journalKey: () => keyOf(value('journalKey')),
@@ -379,13 +412,15 @@ export async function setup(ctx) {
      */
     ruleOpts({ all = false } = {}) {
       const terrain = this.terrain;
-      return { strictness: this.settings.strictness(), neighbours: terrain ? (rec) => (all ? terrain.neighbours(rec.q, rec.r) : this.knownNeighbours(rec)) : undefined };
+      // Each record's neighbours come from its own map's table (a Folk left on the world map while you are on the Abyss).
+      const tOf = (rec) => terrain.for?.(rec.m) ?? terrain;
+      return { strictness: this.settings.strictness(), neighbours: terrain ? (rec) => (all ? tOf(rec).neighbours(rec.q, rec.r) : this.knownNeighbours(rec)) : undefined };
     },
     /** The neighbours of a record that you know (grace: trade, combat, loading, the market next door). */
     knownNeighbours(rec) {
       if (rec === undefined || this.terrain === undefined) return [];
       const k = this.knowledge;
-      const all = this.terrain.neighbours(rec.q, rec.r);
+      const all = (this.terrain.for?.(rec.m) ?? this.terrain).neighbours(rec.q, rec.r);
       return k === undefined ? all : all.filter((n) => k.isKnown(n));
     },
     /** The player's hex on the active map, or undefined. Never cached: position is read live. */
@@ -397,7 +432,23 @@ export async function setup(ctx) {
         return map?.playerPosition;
       } catch { return undefined; }
     },
-    recordAt(hex) { return hex && this.terrain ? this.terrain.get(hex.q, hex.r) : undefined; },
+    /**
+     * The record of a hex by its own map: a game hex by the map it belongs to, a saved coordinate by its `m` (none is
+     * the world map). Only a hex of the shown map or a coordinate that says its map is read right on the Abyss.
+     */
+    recordAt(hex) {
+      if (!hex || !this.terrain) return undefined;
+      const t = this.terrain.for === undefined ? this.terrain : this.terrain.for(terrainMod.mapOf(hex, table.meta.mapId));
+      return t.get(hex.q, hex.r);
+    },
+    /** Which map a game hex or a saved coordinate is on: undefined (the world map) or 'abyss'. */
+    mOf(x) { return terrainMod.mapOf(x, table.meta.mapId); },
+    /** The map shown now: undefined (the world map) or 'abyss'. */
+    mapM() { try { return this.abyss !== undefined && game.cartography?.activeMap?.id === 'voyage:Abyss' ? 'abyss' : undefined; } catch { return undefined; } },
+    /** True on the Abyss map: the world-only parts (weather, boards, rumours, roads...) hold there. */
+    onAbyss() { return this.mapM() === 'abyss'; },
+    /** Called with (from, to) when the shown map changes (the portal, or a character loaded on the other map). */
+    mapSwitchHooks: [],
     /** nearest KNOWN hex where a gated skill works (indexed + memoised, see knowledge.mjs). */
     nearestFor: () => undefined,
     /** nearest hex where a gated skill works, known or not (the compass). */
@@ -481,6 +532,8 @@ export async function setup(ctx) {
   const folksLink = await ctx.loadModule('src/folks-link.mjs');
   let folksWarned = false;
   state.folksApi = () => folksLink.folksApi({ warn: (msg) => { if (!folksWarned) { folksWarned = true; console.warn(`[Voyage] ${msg}`); } } });
+  // Worker Folks keeps a map on a Folk's place from API 17: Folks may then live and work on the Abyss.
+  state.folksMapOk = () => folksLink.folksMapOk(state.folksApi?.());
   state.rankName = folksLink.rankName;
   state.folkDoing = folksLink.folkDoing;
   state.skillNames = skillNamesMod.skillNames;
@@ -507,6 +560,19 @@ export async function setup(ctx) {
   knowledgeMod.install(ctx, { state, terrainMod, log });
   state.overlay = overlay.install(ctx, { state, terrainMod, log });
   state.zoneTable = zoneTable;
+  if (abyssMap !== undefined) {
+    try {
+      abyssMod.install(ctx, { state, terrainMod, map: abyssMap, table: abyssTable, zoneTable: abyssZones, log, SWAL_CLASS: { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' } });
+      // The abyssal actions' zones join the table: their ids are their own, and each is judged only on the Abyss.
+      if (zoneTable !== undefined && abyssZones !== undefined) {
+        const skills = { ...zoneTable.skills };
+        for (const [id, s] of Object.entries(abyssZones.skills ?? {})) skills[id] = { ...(skills[id] ?? {}), actions: { ...(skills[id]?.actions ?? {}), ...s.actions } };
+        state.zoneTable = { ...zoneTable, skills };
+        // Which zoned actions are the Abyss's: their hexes are looked for on its table only.
+        state.abyssActionIds = new Set(Object.values(abyssZones.skills ?? {}).flatMap((s) => Object.keys(s.actions ?? {})));
+      }
+    } catch (e) { console.error('[Voyage] the Abyss failed to install', e); state.abyss = undefined; }
+  }
   gate.install(ctx, { state, rules, terrainMod, zones: zonesMod, helpLayout, slayerModel, log });
   compassMod.install(ctx, { state, rules, terrainMod, model, helpLayout, log });
   traderMod.install(ctx, { state, rules, terrainMod, stranded, helpLayout, log });
@@ -604,6 +670,10 @@ export async function setup(ctx) {
     'voyage:Walking_Orders': () => state.folksGuarded === true && state.walks?.canWalk?.() === true,
     'voyage:Couriers_Licence': () => state.folksGuarded === true && (state.folksApi?.()?.version ?? 0) >= 12,
     'voyage:Supply_Contracts': () => state.folksGuarded === true && (state.folksApi?.()?.version ?? 0) >= 12,
+    // The Abyss's own (the user, 16 Dec 2026): only with the Abyss on and a Worker Folks that keeps a place's map.
+    'voyage:Abyssal_Walking_Orders': () => state.abyss !== undefined && state.folksGuarded === true && state.walks?.canWalk?.() === true && state.folksMapOk?.() === true,
+    'voyage:Abyssal_Couriers_Licence': () => state.abyss !== undefined && state.folksGuarded === true && (state.folksApi?.()?.version ?? 0) >= 12 && state.folksMapOk?.() === true,
+    'voyage:Abyssal_Supply_Contracts': () => state.abyss !== undefined && state.folksGuarded === true && (state.folksApi?.()?.version ?? 0) >= 12 && state.folksMapOk?.() === true,
   };
   const unusable = (p) => { const ok = folksOnly[p?.id]; return ok !== undefined && !ok(); };
   try {
@@ -777,7 +847,7 @@ export async function setup(ctx) {
       try {
         const ns = nightSight;
         const pos = this.playerPosition;
-        if (ns === undefined || pos === undefined || pos.q !== ns.q || pos.r !== ns.r || state.stores?.night?.() !== true) return base;
+        if (ns === undefined || pos === undefined || !terrainMod.sameHex(pos, ns) || state.stores?.night?.() !== true) return base;
         return Math.max(0, base + ns.d);
       } catch { return base; }
     });
@@ -803,9 +873,13 @@ export async function setup(ctx) {
       if (careen !== undefined) { ship.refuseCareen(careen); return; }
       if (planned !== undefined && !planned.plan.ok) { stores.refuse(planned, path); return; }
       const gpBefore = game.gp.amount;
+      // The move's price step by step, read before the game takes it: on the Abyss Abyssal Pieces pay first, so a price
+      // read after the move would count as GP what the pieces already paid.
+      let priceBefore;
+      try { if (!ignoreCosts) priceBefore = state.travelPrice?.(path); } catch (e) { log('price before move failed', e); }
       // Night sight (the flat mechanics): set before the move, so the game draws the new hex's sight with it.
       const sightBefore = nightSight;
-      try { if (!ignoreCosts) { const d = stores.sightOf(planned); const dest = path?.[0]; nightSight = d !== 0 && dest !== undefined ? { q: dest.q, r: dest.r, d } : undefined; } } catch (e) { log('night sight failed', e); }
+      try { if (!ignoreCosts) { const d = stores.sightOf(planned); const dest = path?.[0]; nightSight = d !== 0 && dest !== undefined ? { ...terrainMod.at(dest, state.mOf(dest)), d } : undefined; } } catch (e) { log('night sight failed', e); }
       const result = original(path, ignoreCosts, ...rest);
       if (this.activeMap?.playerPosition !== path?.[0]) nightSight = sightBefore;
       try {
@@ -826,8 +900,12 @@ export async function setup(ctx) {
             // same pairs of path hexes the popup prices (voyage-clock routeInfo), a free or folded step included. Until
             // .387 it was the hungry steps' share of the GP the move took, so a free step paid nothing.
             const stepGp = (i) => { const a = path?.[path.length - 2 - i]; const b = path?.[path.length - 1 - i]; return a === undefined || b === undefined ? 0 : gpOf(a, b); };
-            const extra = n > 0 ? Math.min(game.gp.amount, storesModel.hungryRouteGp(stepGp, hungry)) : 0;
-            if (extra > 0) { game.gp.remove(extra); log(`${hungry.length} hungry hex(es): ${extra} GP more`); }
+            const extra = n > 0 ? storesModel.hungryRouteCost((i) => priceBefore?.steps?.[i] ?? { gp: stepGp(i), ap: 0 }, hungry) : { gp: 0, ap: 0 };
+            const gpMore = Math.min(game.gp.amount, extra.gp);
+            if (gpMore > 0) { game.gp.remove(gpMore); log(`${hungry.length} hungry hex(es): ${gpMore} GP more`); }
+            const apCur = extra.ap > 0 ? state.apCurrency?.() : undefined;
+            const apMore = apCur === undefined ? 0 : Math.min(apCur.amount, extra.ap);
+            if (apMore > 0) { apCur.remove(apMore); log(`${hungry.length} hungry hex(es): ${apMore} Abyssal Pieces more`); }
           } catch (e) { log('hungry surcharge failed', e); }
           // What the move cost in GP, for a voyage's receipt (voyage-clock.mjs afterStep): read before the haul below
           // can bring a Folk's GP in. Travel that is no voyage step leaves the last receipt's port.
@@ -839,9 +917,10 @@ export async function setup(ctx) {
           try { if (!ignoreCosts) state.folkTraits?.moved?.(steps); } catch (e) { log('travel trait count failed', e); }
           if (!ignoreCosts && steps !== undefined) {
             // Discovery XP (the balance pass): the hexes stepped onto, start excluded, none under cloud.
-            const entered = path.slice(0, -1).filter((hex) => !terrainMod.isCloud(state.terrain?.get?.(hex.q, hex.r)));
+            // The Abyss keeps its own visited hexes (its numbers are the world map's too).
+            const entered = path.slice(0, -1).filter((hex) => !terrainMod.isCloud(state.recordAt(hex)));
             const xpBefore = voyageSkill()?.xp ?? 0;
-            const paid = voyageSkill()?.onTravelled(steps, entered);
+            const paid = voyageSkill()?.onTravelled(steps, entered, state.mOf(path[0]));
             if (paid !== undefined) state.pace?.({ ...paid, gp: Math.max(0, gpBefore - game.gp.amount), xpBefore });
             // Pilotage (4.36): each hex entered counts in its sea or land region.
             try { state.pilotage?.moved?.(steps, entered); } catch (e) { log('pilotage count failed', e); }
@@ -861,6 +940,23 @@ export async function setup(ctx) {
     });
   }
 
+  // The shown map changing (the portal, or a character saved on the Abyss): the game sets the new map's position after
+  // switching, so this runs once per switch with the new map already shown. Each hook gets (from, to): undefined is the
+  // world map, 'abyss' the Abyss.
+  let shownMap;
+  const mapSwitched = () => {
+    const to = state.mapM();
+    if (to === shownMap) return;
+    const from = shownMap;
+    shownMap = to;
+    for (const fn of state.mapSwitchHooks) { try { fn(from, to); } catch (e) { log('map switch hook failed', e); } }
+    try { state.knowledge?.bump?.(); } catch {}
+  };
+  state.mapSwitched = mapSwitched;
+  if (state.abyss !== undefined) {
+    try { ctx.patch(WorldMap, 'setPlayerPosition').after(function () { try { if (game.cartography?.activeMap === this) mapSwitched(); } catch (e) { log('map switch check failed', e); } }); } catch (e) { log('map switch not patched', e); }
+  }
+
   if (DEV) (await ctx.loadModule('src/dev.mjs')).install(ctx, { state, terrainMod, rules, model, journalModel: await ctx.loadModule('src/journal-model.mjs'), log });
 
   ctx.onCharacterLoaded(() => {
@@ -874,16 +970,22 @@ export async function setup(ctx) {
       const liveHexes = [];
       map?.forEach((hex) => liveHexes.push({ q: hex.q, r: hex.r, isWater: hex.isWater }));
       const check = terrainMod.checkTable(table, { mapId: map?.id, hexes: liveHexes });
-      state.terrain = terrainMod.createTerrain(table);
+      const home = terrainMod.createTerrain(table);
+      // On the Abyss map every terrain read goes to the Abyss's table (abyss.mjs); the season's ice and the tents stay
+      // on the world map's.
+      state.terrain = state.abyss === undefined ? home : terrainMod.createSwitch(home, () => (state.abyss.onAbyss() ? state.abyss.terrain : home), { abyss: state.abyss.terrain });
       // Local supply: the places on land with no easy ground never run out (supply-model islandKeys), found from the
       // table alone, before the season's ice is laid.
       try { state.supplyIslands = supplyModel.islandKeys(table.hexes, storesModel.isEasy); } catch (e) { log('supply islands failed', e); state.supplyIslands = undefined; }
+      // The Abyss's own (its keys are its records' own, so they never meet the world map's).
+      try { state.supplyIslandsAbyss = state.abyss === undefined ? undefined : supplyModel.islandKeys(state.abyss.table.hexes, storesModel.isEasy); } catch (e) { log('abyss supply islands failed', e); state.supplyIslandsAbyss = undefined; }
       // The season's ice is laid before anything reads the sea (phase 5c-1).
       state.weather?.loaded?.();
       // The tents' camps over the table and the ice (phase 6e): after the ice, which is found from the table alone.
       state.outposts?.loaded?.();
       // Where you stand counts as visited, without XP (the balance pass; a new character or one moved by an event).
-      try { const here = map?.playerPosition; if (here !== undefined && !terrainMod.isCloud(state.terrain.get(here.q, here.r))) voyageSkill()?.markHere(here); } catch (e) { log('visited mark failed', e); }
+      try { const here = map?.playerPosition; if (here !== undefined && !terrainMod.isCloud(state.recordAt(here))) voyageSkill()?.markHere(here); } catch (e) { log('visited mark failed', e); }
+      try { const a = state.abyss?.map?.playerPosition; if (a !== undefined && state.onAbyss()) voyageSkill()?.markHere(a); } catch (e) { log('abyss visited mark failed', e); }
       const opts = () => state.ruleOpts();
       const ruleNearest = terrainMod.createNearestFinder(state.terrain, rules, state.knowledge, opts);
       // With resource zones on, a skill's nearest place is one where something at your level works (gate.mjs
@@ -893,6 +995,9 @@ export async function setup(ctx) {
         return targets === undefined ? ruleNearest(skillId, from) : terrainMod.nearestIn(targets, from, (rec) => state.knowledge?.isKnown(rec) ?? true);
       };
       state.anyNearestFor = terrainMod.createNearestFinder(state.terrain, rules, undefined, () => state.ruleOpts({ all: true }));
+      // A character saved on the Abyss loads there: the hooks hear of it as a switch from the world map.
+      shownMap = undefined;
+      try { mapSwitched(); } catch (e) { log('map at load failed', e); }
       state.mode = check.ok ? 'strict' : 'relaxed';
       state.reasons = check.reasons;
       log(`table ${table.meta.builtAt} (${table.meta.hexCount} hexes, hash ${table.meta.waterHash}): ${state.mode}`, check.reasons);

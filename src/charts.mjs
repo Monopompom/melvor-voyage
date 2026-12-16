@@ -5,8 +5,13 @@
 // clears the fog round the nearest place you have not found, or charts a resource country when no place is left.
 // The rules are pure (charts-model.mjs); this module reads the game and draws.
 //
-// The save: `record.charted` (v14), the hexes cleared of fog, base64 bits like `visited`. The fog itself is the game's
-// hex background alpha; src/overlay.mjs asks `state.charts.cleared(hex)` and draws a cleared hex without it.
+// The save: `record.charted` (v14), the hexes cleared of fog, base64 bits like `visited`; `record.chartedBy.abyss` the
+// same for the Abyss, whose hex numbers are the world map's too. The fog itself is the game's hex background alpha;
+// src/overlay.mjs asks `state.charts.cleared(hex)` and draws a cleared hex without it.
+//
+// Both maps work alike. The Abyss has no ports: its waters are named after the places on their shores, its one town's
+// board sells the charts of the waters nearest it, in Abyssal Pieces. A rumour heard there tells of an Abyss place; with
+// none left on the map you stand on, it tells of one back through the portal.
 
 const CHART_ART = 'assets/sea_chart.webp';
 const RUMOUR_ART = { tavern: 'assets/rumour_tavern.webp', sailor: 'assets/rumour_sailor.webp' };
@@ -23,29 +28,65 @@ export function install(ctx, { state, CM, model, rules, terrainMod, helpLayout, 
   const seaMap = CM.seas(hexes, ['FakePort']);
   const neighbours = CM.seaNeighbours(seaMap);
   const byKey = new Map(hexes.map((h) => [`${h.q},${h.r}`, h]));
-  const liveHex = (q, r) => { try { return game.cartography.activeMap?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
+  const worldMap = () => { try { return game.cartography.worldMaps.getObjectByID('melvorAoD:Melvor'); } catch { return undefined; } };
+  /** A map's game object: the world map for undefined, the Abyss for 'abyss'. */
+  const gameMap = (m) => (m === 'abyss' ? state.abyss?.map : worldMap());
+  const liveHex = (q, r, m) => { try { return gameMap(m)?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
+  /** The map shown now: undefined for the world map, 'abyss' for the Abyss. */
+  const here = () => (state.mapM?.() === 'abyss' ? 'abyss' : undefined);
+  /** A saved coordinate on map `m`: the Abyss's carry `m`, the world's none. */
+  const coord = (q, r, m) => (m === 'abyss' ? { q, r, m } : { q, r });
+  /** Where you stand, as a coordinate of the map shown. */
+  const posHere = () => { const p = state.position?.(); return p == null ? undefined : coord(p.q, p.r, state.mOf?.(p) === 'abyss' ? 'abyss' : undefined); };
   const portName = (poi) => state.cargo?.portName?.(poi) ?? poi.replace(/([a-z])([A-Z])/g, '$1 $2');
+
+  // ---- each map's seas -------------------------------------------------------------------------------------------
+  const world = { m: undefined, hexes, seaMap, neighbours, byKey };
+  let abyssSide;
+  /** One map's table, seas and their neighbours; the Abyss's drawn once, when first asked for (undefined without it). */
+  const side = (m) => {
+    if (m !== 'abyss') return world;
+    const list = state.abyss?.table?.hexes;
+    if (!Array.isArray(list)) return undefined;
+    if (abyssSide?.hexes !== list) {
+      const raw = CM.seas(list, [], CM.abyssAnchor);
+      const seas = Object.fromEntries(Object.entries(raw).map(([k, l]) => [k, l.map((h) => coord(h.q, h.r, 'abyss'))]));
+      abyssSide = { m: 'abyss', hexes: list, seaMap: seas, neighbours: CM.seaNeighbours(raw), byKey: new Map(list.map((h) => [`${h.q},${h.r}`, h])) };
+    }
+    return abyssSide;
+  };
+  const sides = () => (state.abyss === undefined ? [world] : [world, side('abyss')].filter((s) => s !== undefined));
+  const isAbyssSea = (sea) => typeof sea === 'string' && sea.startsWith(CM.ABYSS_SEA);
+  const sideOfSea = (sea) => side(isAbyssSea(sea) ? 'abyss' : undefined);
 
   // ---- the fog ---------------------------------------------------------------------------------------------------
   const record = () => (usable() ? skill().record : undefined);
-  const isCharted = (q, r) => { const rec = record(); return rec !== undefined && model.isVisited(rec.charted, q, r); };
-  /** A hex still under fog: not fully surveyed and not cleared by a chart or a rumour. */
-  const underFog = (h) => { const g = liveHex(h.q, h.r); return g !== undefined && !g.isFullySurveyed && !isCharted(h.q, h.r); };
+  const plain = (o) => (o !== null && typeof o === 'object' && !Array.isArray(o) ? o : {});
+  /** The bitmap of map `m`'s charted hexes. */
+  const chartedOn = (rec, m) => (m === 'abyss' ? (typeof rec.chartedBy?.abyss === 'string' ? rec.chartedBy.abyss : '') : rec.charted ?? '');
+  /** `m`: the hex's map; each map keeps its own charted hexes. */
+  const isCharted = (q, r, m) => { const rec = record(); return rec !== undefined && model.isVisited(chartedOn(rec, m === 'abyss' ? 'abyss' : undefined), q, r); };
+  /** A hex ({ q, r } and its `m`) still under fog: not fully surveyed and not cleared by a chart or a rumour. */
+  const underFog = (h) => { const g = liveHex(h.q, h.r, h.m); return g !== undefined && !g.isFullySurveyed && !isCharted(h.q, h.r, h.m); };
   const changed = () => { const s = skill(); if (s !== undefined) s.renderQueue.page = true; state.onSettingsChange(); };
   const redraw = (list) => {
+    // Only the map shown is redrawn: the other one is drawn afresh when you step through the portal.
+    if ((list[0]?.m === 'abyss' ? 'abyss' : undefined) !== here()) return;
     try {
       const rq = game.cartography?.renderQueue;
       if (rq === undefined) return;
-      for (const h of list) { const g = liveHex(h.q, h.r); if (g !== undefined) rq.hexBackground.add(g); }
+      for (const h of list) { const g = liveHex(h.q, h.r, h.m); if (g !== undefined) rq.hexBackground.add(g); }
     } catch (e) { log('fog redraw failed', e); }
   };
-  /** Clears the fog from `list` ({ q, r }): the save, the mod's knowledge (hints may point there), the map. */
+  /** Clears the fog from `list` (hexes of one map, { q, r } and its `m`): the save, the mod's knowledge, the map. */
   const clear = (list) => {
     const rec = record();
     if (rec === undefined || list.length === 0) return 0;
-    const { visited, added } = model.markVisited(rec.charted, list);
+    const m = list[0].m === 'abyss' ? 'abyss' : undefined;
+    const { visited, added } = model.markVisited(chartedOn(rec, m), list);
     if (added === 0) return 0;
-    rec.charted = visited;
+    if (m === 'abyss') rec.chartedBy = { ...plain(rec.chartedBy), abyss: visited };
+    else rec.charted = visited;
     try { state.knowledge?.markMany(list); } catch (e) { log('chart knowledge failed', e); }
     redraw(list);
     changed();
@@ -54,25 +95,69 @@ export function install(ctx, { state, CM, model, rules, terrainMod, helpLayout, 
   ctx.onCharacterLoaded(() => {
     try {
       const rec = record();
-      if (rec === undefined || rec.charted === '') return;
-      state.knowledge?.markMany(hexes.filter((h) => model.isVisited(rec.charted, h.q, h.r)));
+      if (rec === undefined) return;
+      for (const s of sides()) {
+        const bits = chartedOn(rec, s.m);
+        if (bits !== '') state.knowledge?.markMany(s.hexes.filter((h) => model.isVisited(bits, h.q, h.r)));
+      }
     } catch (e) { log('charted hexes not marked known', e); }
   });
 
   // ---- sea charts --------------------------------------------------------------------------------------------------
-  const fogOf = (poi) => (seaMap[poi] ?? []).filter(underFog);
-  const priceOf = (fog) => CM.chartPrice(fog.map((h) => { try { return liveHex(h.q, h.r)?.getCombinedCost(1) ?? 0; } catch { return 0; } }));
-  /** "The Frost Drift Port" -> "Frost Drift": the sea's name, as the canvas has it ("Chart of the Frost Drift sea"). */
-  const seaName = (poi) => portName(poi).replace(/^The\s+/i, '').replace(/\s+(Port|Pier)$/i, '');
+  const fogOf = (sea) => (sideOfSea(sea)?.seaMap[sea] ?? []).filter(underFog);
+  const AP_ID = 'melvorItA:AbyssalPieces';
+  const apCost = (h) => { try { return liveHex(h.q, h.r, h.m)?.travelCost?.currencies?.find((c) => c.currency?.id === AP_ID)?.quantity ?? 0; } catch { return 0; } };
+  const gpCost = (h) => { try { return liveHex(h.q, h.r, h.m)?.getCombinedCost(1) ?? 0; } catch { return 0; } };
+  /** The coin a sea's chart is paid in: Abyssal Pieces for the Abyss's waters, GP at home. */
+  const coinOf = (sea) => (isAbyssSea(sea) && game.abyssalPieces !== undefined ? game.abyssalPieces : game.gp);
+  /** A chart's price in its coin: the same share of the hexes' travel cost in that coin (at least 100 on the Abyss). */
+  const priceOf = (fog, sea) => {
+    if (coinOf(sea) === game.gp) return CM.chartPrice(fog.map(gpCost));
+    return fog.length === 0 ? 0 : Math.max(100, CM.chartPrice(fog.map(apCost)));
+  };
+  /** The GP sum keeps its unit as before; another coin shows its icon, its name on hover. */
+  const coinHtml = (coin, n, cls = '') => `${icon(coin.media, coin.name)}<b class="${cls}">${shortNumber(n)}</b>${coin === game.gp ? ' GP' : ''}`;
+  const shortLine = (sea) => (coinOf(sea) === game.gp ? t('MOD_VOY_CHARTS_SHORT') : t('MOD_VOY_CHARTS_SHORT_OF', { currency: coinOf(sea).name }));
+  /**
+   * "The Frost Drift Port" -> "Frost Drift": the sea's name, as the canvas has it ("Chart of the Frost Drift sea"). An
+   * Abyss sea takes its shore place's name ("The Whispering Sea" -> "Whispering").
+   */
+  const seaName = (poi) => {
+    if (isAbyssSea(poi)) {
+      const id = poi.slice(CM.ABYSS_SEA.length);
+      let name;
+      try { name = state.abyss?.map?.pointsOfInterest?.getObjectByID(`voyage:${id}`)?.name; } catch {}
+      return String(name ?? id.replace(/([a-z])([A-Z])/g, '$1 $2')).replace(/^The\s+/i, '').replace(/\s+Sea$/i, '');
+    }
+    return portName(poi).replace(/^The\s+/i, '').replace(/\s+(Port|Pier)$/i, '');
+  };
   const chartName = (poi) => t('MOD_VOY_CHART_NAME', { port: seaName(poi) });
-  /** "Next sea west": the way from this port to the other sea's port. */
+  /**
+   * The sea a board at `poi` stands by: a port's own on the world map; on the Abyss (no ports there) the waters nearest
+   * its one town, whatever the board's id. Undefined for a board with no sea.
+   */
+  const boardSea = (poi) => {
+    if (seaMap[poi] !== undefined) return poi;
+    if (here() !== 'abyss') return undefined;
+    const s = side('abyss');
+    if (s === undefined) return undefined;
+    const town = s.hexes.find((h) => Array.isArray(h.f) && h.f.includes('city')) ?? posHere();
+    return CM.seaAt(s.seaMap, town);
+  };
+  /** The charts a board at `poi` sells: its own sea first, then the ones next to it. */
+  const boardList = (poi) => {
+    const own = boardSea(poi);
+    const s = own === undefined ? undefined : sideOfSea(own);
+    return s === undefined ? [] : CM.chartsAt(own, s.seaMap, s.neighbours);
+  };
+  /** "Next sea west": the way from this board's sea to the other sea. */
   const nextSea = (poi, sea) => {
-    const a = seaMap[poi]?.[0];
-    const b = seaMap[sea]?.[0];
+    const a = sideOfSea(poi)?.seaMap[poi]?.[0];
+    const b = sideOfSea(sea)?.seaMap[sea]?.[0];
     const dir = a === undefined || b === undefined ? undefined : terrainMod.directionLabel(a, b);
     return t('MOD_VOY_CHARTS_NEXT', { dir: dir ? getLangString(`MOD_VOY_DIR_${dir}`) : '' }).trim();
   };
-  const icon = (src) => (src ? `<img class="voyage-skill-name-icon" src="${src}" alt="">` : '');
+  const icon = (src, name) => (src ? `<img class="voyage-skill-name-icon" src="${src}" alt=""${name ? ` title="${esc(name)}"` : ''}>` : '');
   const button = (cls, label, attrs, why) => (why === undefined
     ? `<button type="button" class="btn ${cls}" ${attrs}>${esc(label)}</button>`
     : `<button type="button" class="btn btn-outline-secondary disabled" aria-disabled="true" data-chart="refused" data-why="${esc(why)}" title="${esc(why)}">${esc(label)}</button>`);
@@ -80,15 +165,17 @@ export function install(ctx, { state, CM, model, rules, terrainMod, helpLayout, 
 
   /** The Sea charts tab of the port `poi`'s harbour board. */
   const html = (poi) => {
-    const list = CM.chartsAt(poi, seaMap, neighbours);
-    const gp = game.gp.amount;
+    const list = boardList(poi);
+    const own = list[0];
+    const coin = coinOf(own);
+    const have = coin.amount;
     // One explanation band (the UI/UX scan, 15 Dec 2026): what a chart does; where charts are sold is its tooltip.
-    let out = `<div class="voyage-cargo-bar"><span title="${esc(t('MOD_VOY_CHARTS_FOOT'))}">${esc(t('MOD_VOY_CHARTS_INTRO'))}</span><span>${esc(t('MOD_VOY_CHARTS_HAVE'))} ${icon(game.gp.media)}<b>${shortNumber(gp)}</b> GP</span></div>`;
+    let out = `<div class="voyage-cargo-bar"><span title="${esc(t('MOD_VOY_CHARTS_FOOT'))}">${esc(t('MOD_VOY_CHARTS_INTRO'))}</span><span>${esc(t('MOD_VOY_CHARTS_HAVE'))} ${coinHtml(coin, have)}</span></div>`;
     if (list.length === 0) return `${out}<div class="voyage-cargo-empty">${esc(t('MOD_VOY_CHARTS_NONE_HERE'))}</div>`;
     for (const sea of list) {
       const fog = fogOf(sea);
-      const price = priceOf(fog);
-      const where = sea === poi ? t('MOD_VOY_CHARTS_OWN') : nextSea(poi, sea);
+      const price = priceOf(fog, sea);
+      const where = sea === own ? t('MOD_VOY_CHARTS_OWN') : nextSea(own, sea);
       const lines = [`<div><b>${esc(chartName(sea))}</b></div>`];
       let pay;
       let act;
@@ -98,10 +185,10 @@ export function install(ctx, { state, CM, model, rules, terrainMod, helpLayout, 
         act = button('btn-success', t('MOD_VOY_CHARTS_BUY'), '', t('MOD_VOY_CHARTS_NOTHING'));
       } else {
         lines.push(`<div>${esc(where)} · ${esc(t(fog.length === 1 ? 'MOD_VOY_CHARTS_FOG_ONE' : 'MOD_VOY_CHARTS_FOG', { n: `${fog.length}` }))}</div>`);
-        const short = gp < price;
-        if (short) lines.push(`<div class="text-warning">${esc(t('MOD_VOY_CHARTS_SHORT'))}</div>`);
-        pay = `<div class="voyage-cargo-pay"><div>${icon(game.gp.media)}<b class="${short ? 'text-danger' : ''}">${shortNumber(price)}</b> GP</div></div>`; // red when you cannot pay (.308, B-17)
-        act = button('btn-success', t('MOD_VOY_CHARTS_BUY'), `data-chart="buy" data-sea="${esc(sea)}"`, short ? t('MOD_VOY_CHARTS_SHORT') : undefined);
+        const short = have < price;
+        if (short) lines.push(`<div class="text-warning">${esc(shortLine(sea))}</div>`);
+        pay = `<div class="voyage-cargo-pay"><div>${coinHtml(coin, price, short ? 'text-danger' : '')}</div></div>`; // red when you cannot pay (.308, B-17)
+        act = button('btn-success', t('MOD_VOY_CHARTS_BUY'), `data-chart="buy" data-sea="${esc(sea)}"`, short ? shortLine(sea) : undefined);
       }
       out += `<div class="voyage-cargo-row">${art}<div class="voyage-cargo-mid">${lines.join('')}</div>${pay}<div class="voyage-cargo-act">${act}</div></div>`;
     }
@@ -110,28 +197,30 @@ export function install(ctx, { state, CM, model, rules, terrainMod, helpLayout, 
 
   /** Buys the chart of `sea` at the board of `poi` (you stand there): asks first, by the game's shop-confirm setting. */
   const buy = (sea, poi) => {
-    if (!usable() || state.cargo?.portHere?.()?.poi !== poi || !CM.chartsAt(poi, seaMap, neighbours).includes(sea)) return false;
+    if (!usable() || state.cargo?.portHere?.()?.poi !== poi || !boardList(poi).includes(sea)) return false;
     const fog = fogOf(sea);
     if (fog.length === 0) return false;
-    const price = priceOf(fog);
-    if (game.gp.amount < price) { notify(t('MOD_VOY_CHARTS_SHORT'), 'danger'); return false; }
+    const price = priceOf(fog, sea);
+    const coin = coinOf(sea);
+    if (coin.amount < price) { notify(shortLine(sea), 'danger'); return false; }
     const costs = new Costs(game);
-    costs.addCurrency(game.gp, price);
+    costs.addCurrency(coin, price);
     helpLayout.confirmBuy({ name: chartName(sea), picture: ctx.getResourceUrl(CHART_ART), didRender: state.popupDidRender, costs, num: shortNumber }, () => buyNow(sea, poi));
     return true;
   };
   const buyNow = (sea, poi) => {
-    if (!usable() || state.cargo?.portHere?.()?.poi !== poi || !CM.chartsAt(poi, seaMap, neighbours).includes(sea)) return false;
+    if (!usable() || state.cargo?.portHere?.()?.poi !== poi || !boardList(poi).includes(sea)) return false;
     const fog = fogOf(sea);
     if (fog.length === 0) return false;
-    const price = priceOf(fog);
-    if (game.gp.amount < price) { notify(t('MOD_VOY_CHARTS_SHORT'), 'danger'); return false; }
-    game.gp.remove(price);
+    const price = priceOf(fog, sea);
+    const coin = coinOf(sea);
+    if (coin.amount < price) { notify(shortLine(sea), 'danger'); return false; }
+    coin.remove(price);
     const n = clear(fog);
     notify(t('MOD_VOY_CHARTS_BOUGHT', { name: chartName(sea), n: `${n}` }));
     try { state.journal?.learn('charts'); } catch {}
     try { const rec = state.cargo.portHere(); state.journal?.portUsed?.(poi, 'chart', rec); } catch (e) { log('journal port failed', e); }
-    log(`chart of ${sea} bought for ${price} GP: ${n} hexes`);
+    log(`chart of ${sea} bought for ${price} ${coin.id}: ${n} hexes`);
     return true;
   };
   const onClick = (b, poi) => {
@@ -152,32 +241,39 @@ export function install(ctx, { state, CM, model, rules, terrainMod, helpLayout, 
   // ---- rumours -----------------------------------------------------------------------------------------------------
   const rumourItem = (kind) => { try { return game.items.getObjectByID(`voyage:${CM.RUMOURS[kind]}`); } catch { return undefined; } };
   const kindOf = (item) => Object.keys(CM.RUMOURS).find((k) => item?.id === `voyage:${CM.RUMOURS[k]}`);
-  /** Within a hex of a trading place: 'sailor' by a port, 'tavern' by a town or market; else undefined. */
+  /**
+   * Within a hex of a trading place: 'sailor' by a port, 'tavern' by a town or market; on the Abyss its camp and its
+   * fisherman's hut count too (charts-model talkOf). Else undefined.
+   */
   const nearTrade = () => {
     const pos = state.position?.();
-    const rec = pos === undefined ? undefined : state.recordAt(pos);
+    const rec = pos == null ? undefined : state.recordAt(pos);
     if (rec === undefined || state.terrain === undefined) return undefined;
-    const around = [rec, ...state.terrain.neighbours(rec.q, rec.r)].filter((x) => x !== undefined && x.cloud !== true);
-    const trading = around.filter(rules.isTradePlace);
-    if (trading.length === 0) return undefined;
-    return trading.some((x) => x.f.includes('port')) ? 'sailor' : 'tavern';
+    const abyss = rec.m === 'abyss';
+    const table = state.terrain.for?.(abyss ? 'abyss' : undefined) ?? state.terrain;
+    return CM.talkOf([rec, ...table.neighbours(rec.q, rec.r)], rules.isTradePlace, abyss);
   };
-  /** Places not found yet: [{ q, r, sea, name }], hidden ones and those under cloud or already cleared left out. */
-  const unfound = () => {
+  /** The arrival on the Abyss is no place to be told of: you stand on it the moment you step through. */
+  const GATE_POI = 'voyage:SwirlingGate';
+  /** Map `m`'s places not found yet: [{ q, r, m?, sea, name }], hidden ones and those under cloud or already cleared left out. */
+  const unfound = (m) => {
     const out = [];
+    const s = side(m);
+    if (s === undefined) return out;
     try {
-      game.cartography.activeMap?.pointsOfInterest.forEach((poi) => {
-        if (poi.isDiscovered || poi.hidden !== undefined) return;
+      gameMap(m)?.pointsOfInterest.forEach((poi) => {
+        if (poi.isDiscovered || poi.hidden !== undefined || poi.id === GATE_POI) return;
         const h = poi.hex;
-        const rec = byKey.get(`${h.q},${h.r}`);
-        if (rec === undefined || rec.cloud === true || !underFog(h)) return;
-        out.push({ q: h.q, r: h.r, sea: rec.t === 'water' || rec.t === 'shoal', name: poi.name });
+        const rec = s.byKey.get(`${h.q},${h.r}`);
+        const at = coord(h.q, h.r, s.m);
+        if (rec === undefined || rec.cloud === true || !underFog(at)) return;
+        out.push({ ...at, sea: rec.t === 'water' || rec.t === 'shoal', name: poi.name });
       });
     } catch (e) { log('unfound places failed', e); }
     return out;
   };
-  /** Rumours stop dropping once there is nothing left for one to tell. */
-  const worthTelling = () => unfound().length > 0 || state.journal?.canChartAny?.() === true;
+  /** Rumours stop dropping once there is nothing left for one to tell, on either map. */
+  const worthTelling = () => sides().some((s) => unfound(s.m).length > 0) || state.journal?.canChartAny?.() === true;
   let tellCache = { at: 0, v: true };
   const stillWorth = () => {
     const now = Date.now();
@@ -212,33 +308,57 @@ export function install(ctx, { state, CM, model, rules, terrainMod, helpLayout, 
     return item;
   };
 
-  /** The tale told: one of TALES lines, the same for the same place. */
-  const taleOf = (kind, at) => t(`MOD_VOY_RUMOUR_TALE_${kind.toUpperCase()}_${1 + ((Math.abs(at.q * 31 + at.r * 17)) % TALES)}`);
+  /** The tale told: one of TALES lines, the same for the same place; an Abyss place has tales of its own. */
+  const taleOf = (kind, at) => t(`MOD_VOY_RUMOUR_TALE_${at.m === 'abyss' ? 'ABYSS' : kind.toUpperCase()}_${1 + ((Math.abs(at.q * 31 + at.r * 17)) % TALES)}`);
   const dirWord = (dir) => (dir ? getLangString(`MOD_VOY_DIR_${dir}`) : '');
+  /**
+   * Where a rumour read here points: the nearest place not found on the map you stand on; with none left there, the
+   * nearest one on the other map, counted from its side of the portal. { target, far } or undefined.
+   */
+  const targetFor = (kind, pos) => {
+    const m = here();
+    // A market not found yet with a shortage or a festival on (round 6) is the tale's first choice: it names what is on.
+    // The happenings are the world's markets, so only a rumour read at home looks for one.
+    let pick;
+    if (m === undefined) { try { pick = state.happenings?.rumourPick?.(unfound(undefined)); } catch (e) { log('rumour happening pick failed', e); } }
+    const near = pick ?? CM.rumourTarget(pos, unfound(m), kind === 'sailor');
+    if (near !== undefined) return { target: near, pick, far: undefined };
+    if (state.abyss?.portalOf === undefined) return undefined;
+    const other = m === 'abyss' ? undefined : 'abyss';
+    const from = state.abyss.portalOf(other);
+    const target = CM.rumourTarget(from, unfound(other), kind === 'sailor');
+    return target === undefined ? undefined : { target, pick: undefined, far: from };
+  };
+  /** The portal on the far side, by name: the one a rumour of the other map counts from. */
+  const farPortal = (far) => { const n = state.abyss?.names?.() ?? {}; return (far?.m === 'abyss' ? n.gate : n.portal) ?? ''; };
   /** Reads one rumour from the bank: the item goes, the fog clears (or a country is charted), and it says what. */
   const read = (item) => {
     const kind = kindOf(item);
     if (!usable() || kind === undefined || game.bank.getQty(item) < 1) return false;
-    const pos = state.position?.();
-    // A market not found yet with a shortage or a festival on (round 6) is the tale's first choice: it names what is on.
-    let pick;
-    try { pick = state.happenings?.rumourPick?.(unfound()); } catch (e) { log('rumour happening pick failed', e); }
-    const target = pick ?? CM.rumourTarget(pos, unfound(), kind === 'sailor');
+    const pos = posHere();
+    const found = targetFor(kind, pos);
+    const target = found?.target;
+    const pick = found?.pick;
     let sections;
     if (target !== undefined) {
-      const ring = CM.ringOf(target, hexes);
+      const ring = CM.ringOf(target, side(target.m).hexes).map((h) => coord(h.q, h.r, target.m));
       game.bank.removeItemQuantity(item, 1, false);
       const n = clear(ring);
-      const d = pos === undefined ? 0 : CM.hexDist(pos, target);
+      const from = found.far ?? pos;
+      const d = from === undefined ? 0 : CM.hexDist(from, target);
+      const dir = esc(dirWord(terrainMod.directionLabel(from ?? target, target)));
+      const where = found.far !== undefined
+        ? t('MOD_VOY_RUMOUR_CLEARS_OTHER', { n: `<b class="text-success">${n}</b>`, d: `${d}`, dir, portal: esc(farPortal(found.far)) })
+        : t(d <= 1 ? 'MOD_VOY_RUMOUR_CLEARS_NEXT' : 'MOD_VOY_RUMOUR_CLEARS', { n: `<b class="text-success">${n}</b>`, d: `${d}`, dir });
       sections = [
         { body: [{ html: `<i>${esc(taleOf(kind, target))}</i>`, cls: 'voyage-rumour-tale' }] },
         { body: [
-          { html: t(d <= 1 ? 'MOD_VOY_RUMOUR_CLEARS_NEXT' : 'MOD_VOY_RUMOUR_CLEARS', { n: `<b class="text-success">${n}</b>`, d: `${d}`, dir: esc(dirWord(terrainMod.directionLabel(pos ?? target, target))) }) },
+          { html: where },
           ...(pick === undefined ? [] : [{ html: esc(t('MOD_VOY_RUMOUR_HAPPENING', { what: pick.words })), cls: 'text-info' }]),
           { html: esc(t('MOD_VOY_RUMOUR_PLACE')), cls: 'text-muted' },
         ] },
       ];
-      log(`rumour read: ${n} hexes round ${target.q},${target.r}`);
+      log(`rumour read: ${n} hexes round ${target.q},${target.r}${target.m === 'abyss' ? ' on the Abyss' : ''}`);
     } else {
       const charted = state.journal?.chartAny?.();
       if (charted === undefined) { notify(t('MOD_VOY_RUMOUR_NOTHING'), 'info'); return false; }
@@ -275,10 +395,10 @@ export function install(ctx, { state, CM, model, rules, terrainMod, helpLayout, 
   // ---- the Starlit Chart: the one night find (phase 4 wrap-up) ----------------------------------------
   const starItem = () => { try { return game.items.getObjectByID(`voyage:${CM.STAR_CHART}`); } catch { return undefined; } };
   const isStar = (item) => item !== undefined && item?.id === `voyage:${CM.STAR_CHART}`;
-  /** The sea a Starlit Chart read here would chart: the one you are on, or the nearest from land. */
-  const starSea = () => CM.seaAt(seaMap, state.position?.());
-  /** A Starlit Chart could still tell something: some sea under fog, or a resource country to chart. */
-  const starsWorth = () => Object.keys(seaMap).some((poi) => fogOf(poi).length > 0) || state.journal?.canChartAny?.() === true;
+  /** The sea a Starlit Chart read here would chart: the one you are on, or the nearest from land, on the map shown. */
+  const starSea = () => { const s = side(here()); return s === undefined ? undefined : CM.seaAt(s.seaMap, posHere()); };
+  /** A Starlit Chart could still tell something: some sea of either map under fog, or a resource country to chart. */
+  const starsWorth = () => sides().some((s) => Object.keys(s.seaMap).some((poi) => fogOf(poi).length > 0)) || state.journal?.canChartAny?.() === true;
   /**
    * A move landed that lit `seaHexes` sea hexes at night (stores.mjs afterMove): now and then a Starlit Chart
    * (charts-model starChance), never once nothing is left for one to chart.
@@ -327,8 +447,8 @@ export function install(ctx, { state, CM, model, rules, terrainMod, helpLayout, 
     const fog = sea === undefined ? [] : fogOf(sea);
     if (fog.length === 0) return t('MOD_VOY_STAR_READ_CLEAR');
     // Ashore it reads for the nearest sea (.215: the line said "the sea you are on" on a land hex too).
-    const pos = state.position?.();
-    const afloat = pos !== undefined && seaMap[sea].some((h) => h.q === pos.q && h.r === pos.r);
+    const pos = posHere();
+    const afloat = pos !== undefined && (sideOfSea(sea)?.seaMap[sea] ?? []).some((h) => h.q === pos.q && h.r === pos.r);
     return t(afloat ? 'MOD_VOY_STAR_READ_BODY' : 'MOD_VOY_STAR_READ_BODY_LAND', { name: seaName(sea), n: `${fog.length}` });
   };
 
@@ -374,14 +494,16 @@ export function install(ctx, { state, CM, model, rules, terrainMod, helpLayout, 
 
   const api = {
     html, onClick, grant, giveRumour, read, rollStars, readStar,
-    /** A cargo delivery at `poi`: now and then its sea chart, free (charts-model CARGO_CHART). */
-    rollDelivery: (poi) => (seaMap[poi] !== undefined && Math.random() < CM.CARGO_CHART ? grant(poi) : false), seaOf: (poi) => seaMap[poi], seas: () => Object.keys(seaMap),
+    /** A cargo delivery at `poi`: now and then its sea chart, free (charts-model CARGO_CHART); on the Abyss its town's waters. */
+    rollDelivery: (poi) => { const sea = boardSea(poi); return sea !== undefined && Math.random() < CM.CARGO_CHART ? grant(sea) : false; },
+    /** The world's seas by port (danger tiers, raids and wrecks are the world's). */
+    seaOf: (poi) => seaMap[poi], seas: () => Object.keys(seaMap),
     /** The chart sea (its port) a hex lies in, or the nearest one to a land hex (encounters read its danger tier). */
-    seaAt: (pos) => CM.seaAt(seaMap, pos),
+    seaAt: (pos) => (state.mOf?.(pos) === 'abyss' ? undefined : CM.seaAt(seaMap, pos)),
     /** A chart sea's name from its port: "Frost Drift". */
     seaName,
     /** The overlay: a hex cleared of fog by a chart or a rumour and not surveyed yet. */
-    cleared: (hex) => hex !== undefined && !hex.isFullySurveyed && isCharted(hex.q, hex.r),
+    cleared: (hex) => hex !== undefined && !hex.isFullySurveyed && isCharted(hex.q, hex.r, state.mOf?.(hex)),
     clear, isCharted,
   };
   state.charts = api;

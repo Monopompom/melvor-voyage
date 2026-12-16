@@ -154,3 +154,54 @@ test('items, grades and tiers: each map item is its grade, a tier gives its grad
   assert.deepEqual([T.READ_LEVEL[2], T.READ_LEVEL[3]], [40, 80]);
   assert.ok(T.DIG_MS[1] < T.DIG_MS[2] && T.DIG_MS[2] < T.DIG_MS[3]);
 });
+
+test('the Abyss: a map read there finds a hex of the Abyss, and its clue fits that hex alone', () => {
+  const abyss = JSON.parse(readFileSync(new URL('../data/abyss_terrain.json', import.meta.url), 'utf8')).hexes;
+  const A = T.prepare(abyss);
+  assert.ok(A.dig.length > 150, `${A.dig.length} Abyss hexes to dig`);
+  assert.ok(A.dig.every((h) => h.m === 'abyss' && h.poi === undefined && h.t !== 'water'));
+  const known = new Set(A.dig.slice(0, 40).map(key));
+  const named = new Set([...A.places.keys()]);
+  let read = 0;
+  for (let i = 0; i < 30; i++) {
+    for (const g of T.GRADES) {
+      const map = T.readMap(`abyss-test|m${i}|${g}`, g, A, known, named);
+      if (map === undefined) continue;
+      read++;
+      const hits = T.answers(map.facts, A);
+      assert.equal(hits.length, 1, `m${i} grade ${g}: ${hits.length} hexes answer`);
+      assert.equal(key(hits[0]), `${map.q},${map.r}`);
+    }
+  }
+  assert.ok(read >= 60, `${read} Abyss maps read`);
+});
+
+test('an Abyss prize pays Abyssal Pieces by ring and one kind of abyssal goods, fewer the deeper', () => {
+  const zero = () => 0;
+  const shallow = T.abyssPrizeOf(1, 'sea', zero);
+  assert.equal(shallow.ap, 3 * T.RING_AP.sea);
+  assert.equal(shallow.goods.id, T.ABYSS_GOODS[1][0]);
+  assert.equal(shallow.goods.qty, 10);
+  const deep = T.abyssPrizeOf(3, 'void', zero);
+  assert.equal(deep.ap, 12 * T.RING_AP.void);
+  assert.ok(T.ABYSS_GOODS[4].includes(deep.goods.id));
+  assert.equal(deep.goods.qty, 20); // 80 Pitch's worth, a quarter as many at tier 4
+  assert.deepEqual(deep.extra, ['card', 'signet', 'relic']);
+  assert.equal(T.abyssPrizeOf(2, 'nowhere', zero).ap, 6 * T.RING_AP.sea, 'an unknown ring pays as the shallowest');
+  for (const ring of Object.keys(T.RING_TIER)) assert.ok(T.RING_AP[ring] > 0 && T.ABYSS_GOODS[T.RING_TIER[ring]].length > 0, ring);
+});
+
+test('the save keeps a map\'s map: an Abyss map, its dig and its guarded prize keep m; a world one gets none', () => {
+  const facts = [{ k: 'class', t: 'grasslands' }];
+  const clean = T.cleanMaps({
+    n: 2,
+    held: [{ id: 'm1', grade: 1, q: 3, r: 4, facts, dug: [], at: 0 }, { id: 'm2', grade: 3, q: 3, r: 4, m: 'abyss', facts, dug: [[1, 1]], at: 0 }],
+    left: [{ q: 3, r: 4, grade: 3, band: 'pirates' }, { q: 3, r: 4, m: 'abyss', grade: 3, band: 'pirates' }, { q: 3, r: 4, m: 'abyss', grade: 3, band: 'pirates' }],
+    dig: { id: 'm2', q: 5, r: 5, m: 'abyss', start: 1, end: 2 },
+  });
+  assert.equal('m' in clean.held[0], false);
+  assert.equal(clean.held[1].m, 'abyss');
+  assert.deepEqual(clean.left.map((x) => x.m), [undefined, 'abyss'], 'the same numbers on two maps are two prizes');
+  assert.equal(clean.dig.m, 'abyss');
+  assert.equal(T.cleanMaps({ held: [{ id: 'm1', grade: 1, q: 3, r: 4, m: 'mars', facts, dug: [] }] }).held[0].m, undefined, 'an unknown map is the world map');
+});

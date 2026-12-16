@@ -1,6 +1,7 @@
 // The Captain's Journal's pure side: recording finds, misses, places and guide pages into the save's
 // `journal` record (shape and cleaning in voyage-model.mjs), and the search. No game objects; covered by Node tests.
-// Hexes are "q,r" strings in the game's axial coordinates, as WorldMap.getHex(new HexCoords(q, r)) takes them.
+// Hexes are "q,r" strings in the game's axial coordinates, as WorldMap.getHex(new HexCoords(q, r)) takes them; a hex of
+// the Abyss map is "a:q,r", since its numbers are a world-map hex's too.
 
 /**
  * The "How it works" chapters, in book order. Most render the Voyage page's "?" texts (voyage-page.mjs helpSections);
@@ -12,7 +13,19 @@
  * 'encounters' (version 1.1.0, 4.33) is the bands met on road and sea and their card game, with live ledgers. Cargo, markets, notices and planning were chapters here until
  * build .231; they are Guide pages now (JOURNAL_GUIDE_SECTIONS), written at their first moment.
  */
-export const JOURNAL_CHAPTERS = ['foreword', 'crafts', 'map', 'lands', 'stores', 'ship', 'hold', 'crew', 'travels', 'clock', 'weather', 'road', 'encounters', 'world', 'compass', 'tricks', 'settings', 'leaving', 'adventure', 'lighthouse'];
+export const JOURNAL_CHAPTERS = ['foreword', 'crafts', 'map', 'lands', 'stores', 'ship', 'hold', 'crew', 'travels', 'clock', 'weather', 'road', 'encounters', 'world', 'abyss', 'compass', 'tricks', 'settings', 'leaving', 'adventure', 'lighthouse'];
+/**
+ * The chapters a reader is shown (build .791): 'adventure' only in Adventure mode, 'crew' only with Worker Folks and
+ * the page's help, 'encounters' only with bands on, 'abyss' only with Into the Abyss (the user, 16 Dec 2026: "only who
+ * has ItA expansion see those, who don't - don't"). The rest are always there.
+ */
+export function shownChapters({ adventure = false, folks = false, help = false, encounters = false, ita = false } = {}) {
+  return JOURNAL_CHAPTERS.filter((c) => (c === 'adventure' ? adventure
+    : c === 'crew' ? folks && help
+    : c === 'encounters' ? encounters
+    : c === 'abyss' ? ita
+    : c === 'crafts' || JOURNAL_WRITTEN[c] !== undefined || help));
+}
 /**
  * The Old Man's Crew pages (build .116, the user's ask): a guide to Worker Folks: Hiring in the captain's voice, shown
  * as their own tab only while that mod is loaded. Written chapters like the ones below (MOD_VOY_JOURNAL_CH_CREW_*).
@@ -66,6 +79,9 @@ export const JOURNAL_WRITTEN = {
   encounters: { sections: ['MEET', 'ANSWER', 'PRACTICE', 'ROUND', 'SUITS', 'STAKES', 'RAIDS', 'DECK', 'AWAY', 'FOLKS', 'MOMENTS', 'CAIRNS', 'BANDS', 'RIVAL'] },
   // The world moves (round 6): markets that tire of one good, shortages, festivals, blockades, the news, treasure maps.
   world: { sections: ['PRESSURE', 'SHORTAGES', 'FESTIVALS', 'BLOCKADES', 'NEWS', 'MAPS'] },
+  // The Abyss (build .791), shown only with Into the Abyss: the portal, the map, paying, harbours, the portage, the
+  // skies and the work that crosses, with live ledgers (journal.mjs).
+  abyss: { sections: ['PORTAL', 'MAP', 'PAY', 'HARBOURS', 'PORTAGE', 'SKIES', 'WORK'] },
 };
 
 /**
@@ -166,6 +182,17 @@ export const folksLines = (lines, on, has = {}) => lines.flatMap((l) => {
   const keep = on && (m[2] === 'folks' || has[m[2].slice(3)] === true);
   return keep ? [m[1] + l.slice(m[0].length)] : [];
 });
+/**
+ * A book line that begins with `{ita}` (after a list's "- ", if any) is about the Abyss: kept, without the mark, only
+ * with Into the Abyss, so a player without the expansion never reads of it. Run before folksLines, so a line may carry
+ * both marks ("- {ita} {folks} ...") and needs both.
+ */
+const ITA_LINE = /^(\s*(?:[-*>] )?)\{ita\}\s*/;
+export const itaLines = (lines, on) => lines.flatMap((l) => {
+  const m = ITA_LINE.exec(l);
+  if (m === null) return [l];
+  return on ? [m[1] + l.slice(m[0].length)] : [];
+});
 
 /**
  * A list point's short lead-in in bold ("<li>A win: …" → "<li><b>A win</b>: …"): up to 3 words before ':', or, in
@@ -180,27 +207,37 @@ export const boldLeads = (html) => html.replace(/<li>([^<:：]{1,30})([:：])/g,
   return short ? `<li><b>${lead}</b>${colon}` : m;
 });
 
-export const hexStr = (q, r) => `${q},${r}`;
+/** A hex as the journal keeps it: "q,r" on the world map (`m` undefined), "a:q,r" on the Abyss (`m` 'abyss'). */
+export const hexStr = (q, r, m) => (m === 'abyss' ? `a:${q},${r}` : `${q},${r}`);
+/** { q, r } of a world-map hex, { q, r, m: 'abyss' } of an Abyss one, undefined for junk. */
 export function parseHex(s) {
-  const [q, r] = String(s).split(',').map(Number);
-  return Number.isInteger(q) && Number.isInteger(r) ? { q, r } : undefined;
+  const str = String(s);
+  const abyss = str.startsWith('a:');
+  const [q, r] = (abyss ? str.slice(2) : str).split(',').map(Number);
+  if (!Number.isInteger(q) || !Number.isInteger(r)) return undefined;
+  return abyss ? { q, r, m: 'abyss' } : { q, r };
 }
-export const hexDistance = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
+/** The map of a hex or saved coordinate: 'abyss' or undefined (the world map). */
+const mapOf = (h) => (h?.m === 'abyss' ? 'abyss' : undefined);
+/** Hex distance on one map; Infinity between the two maps (no way across but the portal). */
+export const hexDistance = (a, b) => (mapOf(a) !== mapOf(b) ? Infinity : (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2);
 
 /**
  * Notes that `actionId` worked on (q, r). Returns 'new' for the action's first hex, 'more' for another one, undefined
  * when the hex was already there. Past `limit` hexes the ones nearest to `start` stay, so a long run
  * of finds far away never pushes out the places near home. A found hex is no longer a miss.
  */
-export function addFound(journal, actionId, q, r, start, limit) {
-  const key = hexStr(q, r);
+export function addFound(journal, actionId, q, r, start, limit, m) {
+  const key = hexStr(q, r, m);
   const list = journal.found[actionId] ?? [];
   if (list.includes(key)) return undefined;
   const first = list.length === 0;
   list.push(key);
   if (list.length > limit) {
-    const from = start ?? { q, r };
-    list.sort((a, b) => hexDistance(parseHex(a), from) - hexDistance(parseHex(b), from));
+    // The start is a world-map hex: an Abyss entry keeps the ones nearest the hex just found instead.
+    const from = start !== undefined && mapOf(start) === m ? start : (m === 'abyss' ? { q, r, m } : { q, r });
+    const d = (h) => hexDistance(parseHex(h), from);
+    list.sort((a, b) => (d(a) === d(b) ? 0 : d(a) - d(b)));
     list.length = limit;
   }
   journal.found[actionId] = list;
@@ -213,9 +250,9 @@ export function addFound(journal, actionId, q, r, start, limit) {
   return first ? 'new' : 'more';
 }
 
-/** Notes that the zone of `actionId` refused (q, r). The oldest miss goes past `limit`. True when it is new. */
-export function addMiss(journal, actionId, q, r, limit) {
-  const key = hexStr(q, r);
+/** Notes that the zone of `actionId` refused (q, r) on map `m`. The oldest miss goes past `limit`. True when it is new. */
+export function addMiss(journal, actionId, q, r, limit, m) {
+  const key = hexStr(q, r, m);
   if (journal.found[actionId]?.includes(key)) return false;
   const list = journal.missed[actionId] ?? [];
   if (list.includes(key)) return false;
@@ -225,11 +262,11 @@ export function addMiss(journal, actionId, q, r, limit) {
   return true;
 }
 
-/** Notes a place by kind and id at the hex it was first met on. True when it is new. */
-export function addPlace(journal, kind, id, q, r) {
+/** Notes a place by kind and id at the hex it was first met on (map `m`). True when it is new. */
+export function addPlace(journal, kind, id, q, r, m) {
   const key = `${kind}|${id}`;
   if (journal.places[key] !== undefined) return false;
-  journal.places[key] = hexStr(q, r);
+  journal.places[key] = hexStr(q, r, m);
   return true;
 }
 
@@ -237,14 +274,14 @@ export function addPlace(journal, kind, id, q, r) {
  * Counts one deed at a port (`load`, `deliver`, `chart`, `take`, `hand`: voyage-model PORT_DEEDS) and notes the port
  * as a place used, at its hex (phase 4 wrap-up). True when the port is new to the journal.
  */
-export function notePort(journal, poi, deed, q, r) {
+export function notePort(journal, poi, deed, q, r, m) {
   journal.ports ??= {};
   const deeds = (journal.ports[poi] ??= {});
   deeds[deed] = (deeds[deed] ?? 0) + 1;
-  return addPlace(journal, 'port', poi, q, r);
+  return addPlace(journal, 'port', poi, q, r, m);
 }
 
-/** The places of one kind: [{ id, q, r }], in the order they were met. */
+/** The places of one kind: [{ id, q, r }] (with `m` on the Abyss), in the order they were met. */
 export function placesOf(journal, kind) {
   const out = [];
   for (const [key, hex] of Object.entries(journal.places)) {
@@ -263,11 +300,14 @@ export function learn(journal, guideId, known) {
   return true;
 }
 
-/** The hexes of a list ("q,r" strings) with their distance from `from`, nearest first. */
+/**
+ * The hexes of a list ("q,r" strings) with their distance from `from`, nearest first. A hex on the other map than
+ * `from` has distance Infinity and goes last, in the list's order.
+ */
 export function byDistance(list, from) {
   return (list ?? []).map(parseHex).filter((h) => h !== undefined)
     .map((h) => ({ ...h, distance: from === undefined ? 0 : hexDistance(h, from) }))
-    .sort((a, b) => a.distance - b.distance);
+    .sort((a, b) => (a.distance === b.distance ? 0 : a.distance - b.distance));
 }
 
 /** Lower case, accents and punctuation folded away, ß as ss, so "raw shark" finds "Raw Shark" and "Shark". */

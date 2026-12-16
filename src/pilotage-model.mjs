@@ -22,8 +22,32 @@ export const SPEED_LEVELS = [60, 70, 80, 90, 99];
 export const SPEED_STEP = 0.02;
 /** Places that seed no area (the Fake Port, as the charts leave it out). */
 export const SKIP = ['FakePort'];
-/** Area keys in the save. */
-export const AREA_KEY = /^(sea|land)_\w+$/;
+/** Area keys in the save: a world sea or land, or one of the Abyss's rings (`abyss_<ring>`). */
+export const AREA_KEY = /^(sea|land|abyss)_\w+$/;
+
+// ---- the Abyss (Into the Abyss): its five rings are its areas -------------------------------------------------------
+// The Abyss has no cities to name its lands after: its map comes in rings, from the sea by the Swirling Gate out to the
+// void, and each ring is one area, its sea and land together. Its hexes share their numbers with the world map's, so an
+// Abyss area is asked for with the hex's map.
+
+/** The rings, from the gate's sea outward. */
+export const RINGS = ['sea', 'blight', 'fear', 'nightmares', 'void'];
+/** The area of an Abyss ring ('abyss_blight'), or undefined for no ring. */
+export const ringArea = (ring) => (RINGS.includes(ring) ? `abyss_${ring}` : undefined);
+/** The ring of an Abyss area, or undefined for a world area. */
+export const ringOf = (area) => { const m = /^abyss_(\w+)$/.exec(area ?? ''); return m !== null && RINGS.includes(m[1]) ? m[1] : undefined; };
+/** Every Abyss area, in ring order. */
+export const abyssAreaList = () => RINGS.map(ringArea);
+/**
+ * Every Abyss hex's area: Map "q,r" -> 'abyss_<ring>', from the Abyss table's ring of each hex (`rings`: { "q,r":
+ * ring }). A hex of no known ring is in none.
+ */
+export function abyssAreas(rings) {
+  const out = new Map();
+  if (rings === null || typeof rings !== 'object') return out;
+  for (const [k, ring] of Object.entries(rings)) { const a = ringArea(ring); if (a !== undefined) out.set(k, a); }
+  return out;
+}
 
 const NEIGHBOURS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 const key = (h) => `${h.q},${h.r}`;

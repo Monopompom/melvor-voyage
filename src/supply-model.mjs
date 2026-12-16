@@ -189,9 +189,10 @@ export function islandKeys(hexes, isEasy, sea = ['water', 'shoal']) {
   return out;
 }
 
-const KEY = /^-?\d{1,3},-?\d{1,3}$/;
+// "q,r" on the world map, "a:q,r" on the Abyss (stores-model loadingList).
+const KEY = /^(a:)?-?\d{1,3},-?\d{1,3}$/;
 const share = (n) => (Number.isFinite(n) ? Math.max(-DEBT_MAX, Math.min(1, n)) : 1);
-/** The save's `supply`: { "q,r": { f, u, at } }, junk dropped, at most ENTRIES_MAX entries. */
+/** The save's `supply`: { "q,r" or "a:q,r": { f, u, at } }, junk dropped, at most ENTRIES_MAX entries. */
 export function cleanSupply(raw) {
   const out = {};
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return out;

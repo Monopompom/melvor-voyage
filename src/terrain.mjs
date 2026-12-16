@@ -120,8 +120,28 @@ export function checkTable(table, live) {
 /** Axial neighbour offsets (flat-top layout). */
 export const NEIGHBOURS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 
-/** Numeric key for a hex: q in 0..1023, r in -512..511 (the AoD map is 32 x 45). */
-export const hexKey = (q, r) => q * 1024 + (r + 512);
+/**
+ * Numeric key for a hex: q in 0..1023, r in -512..511 (the AoD map is 32 x 45). The Abyss map's hexes (m 'abyss')
+ * share their numbers with world-map hexes, so their keys sit in a range of their own.
+ */
+export const hexKey = (q, r, m) => q * 1024 + (r + 512) + (m === 'abyss' ? 1 << 20 : 0);
+/** The key of a record or a saved coordinate, by its own map. */
+export const hexKeyOf = (rec) => hexKey(rec.q, rec.r, rec.m);
+/**
+ * Which map a thing is on: a game hex by its map ('abyss' for any map but the world map), a record or a saved
+ * coordinate by its `m`. undefined is the world map, so every coordinate saved before the Abyss reads as one there.
+ */
+export const mapOf = (x, worldId = 'melvorAoD:Melvor') => {
+  if (x === undefined || x === null) return undefined;
+  if (x.map !== undefined && x.map !== null && typeof x.map === 'object') return x.map.id === worldId ? undefined : 'abyss';
+  return x.m === 'abyss' ? 'abyss' : undefined;
+};
+/** A coordinate to save: { q, r } on the world map, { q, r, m } on the Abyss. */
+export const at = (hex, m = mapOf(hex)) => (m === 'abyss' ? { q: hex.q, r: hex.r, m } : { q: hex.q, r: hex.r });
+/** Same hex on the same map (a game hex, a record or a saved coordinate). */
+export const sameHex = (a, b) => a !== undefined && a !== null && b !== undefined && b !== null && a.q === b.q && a.r === b.r && mapOf(a) === mapOf(b);
+/** Hex distance on one map; Infinity between the two maps. */
+export const mapDist = (a, b) => (mapOf(a) !== mapOf(b) ? Infinity : (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q - b.q + a.r - b.r)) / 2);
 
 /**
  * Indexed view of the table, built once at load (about 0.2 ms for 944 hexes). Unknown hexes return undefined,
@@ -260,6 +280,45 @@ export function createTerrain(table) {
   };
 }
 
+/**
+ * One terrain over two maps (the world map and the Abyss): every read goes to the map the player is on, `pick()`
+ * returning that map's terrain. `version` moves on a switch too, so caches built on reads are dropped. The weather's
+ * layer and the tents' additions belong to the world map and always go to `home`, wherever the player is.
+ */
+export function createSwitch(home, pick, byMap = {}) {
+  let last = home;
+  let switches = 0;
+  const cur = () => {
+    const t = pick() ?? home;
+    if (t !== last) { last = t; switches++; }
+    return t;
+  };
+  return {
+    get meta() { return cur().meta; },
+    get size() { return cur().size; },
+    get(q, r) { return cur().get(q, r); },
+    base(q, r) { return cur().base(q, r); },
+    setLayer(records) { home.setLayer(records); },
+    setAdditions(records) { home.setAdditions(records); },
+    // Every map's table counts: a tent pitched on one map must move the version while the other is shown.
+    get version() { cur(); let v = home.version; for (const t of Object.values(byMap)) if (t !== home) v += t.version; return v + switches * 1e6; },
+    neighbours(q, r) { return cur().neighbours(q, r); },
+    placesFor(areaId) { return cur().placesFor(areaId); },
+    landmass(q, r) { return cur().landmass(q, r); },
+    all() { return cur().all(); },
+    withClass(cls) { return cur().withClass(cls); },
+    withFeature(f) { return cur().withFeature(f); },
+    poi(name) { return cur().poi(name); },
+    area(name) { return cur().area(name); },
+    dungeon(name) { return cur().dungeon(name); },
+    /** The terrain reads go to now. */
+    get current() { return cur(); },
+    /** The table of one map, whichever is shown: undefined is the world map, 'abyss' the Abyss. */
+    for(m) { return (m === undefined ? home : byMap[m]) ?? home; },
+    home,
+  };
+}
+
 /** Axial hex distance. */
 export function hexDistance(a, b) {
   const dq = a.q - b.q;
@@ -290,8 +349,9 @@ export function nearest(terrain, from, predicate) {
  * the version moves whenever the player learns a hex (survey, rumour, chart), which invalidates the memo.
  * Without a knowledge object every hex counts as known (tests, dev tools).
  */
-export function candidatesFor(terrain, rules, skillId) {
-  const terms = rules.ruleTerms(skillId);
+export function candidatesFor(terrain, rules, skillId, m) {
+  // A skill may have its own rule on the Abyss map (Harvesting): the terms of the map searched.
+  const terms = rules.ruleTerms(skillId, m);
   const seen = new Set();
   const out = [];
   const add = (rec) => { if (!seen.has(rec)) { seen.add(rec); out.push(rec); } };
@@ -301,7 +361,7 @@ export function candidatesFor(terrain, rules, skillId) {
   for (const p of terms.pois) { const rec = terrain.poi(p); if (rec !== undefined) add(rec); }
   for (const a of terms.areas) terrain.area(a).forEach(add);
   // grace: a hex next to a full-rate hex also works, so neighbours are candidates too
-  if (rules.SKILL_RULES?.[skillId]?.grace !== undefined) for (const rec of [...out]) terrain.neighbours(rec.q, rec.r).forEach(add);
+  if ((rules.ruleFor?.(skillId, m) ?? rules.SKILL_RULES?.[skillId])?.grace !== undefined) for (const rec of [...out]) terrain.neighbours(rec.q, rec.r).forEach(add);
   return out;
 }
 
@@ -316,9 +376,12 @@ export function createNearestFinder(terrain, rules, knowledge = { isKnown: () =>
     const opts = optsOf();
     const optsKey = opts === undefined ? '' : String(opts.strictness);
     if (knowledge.version !== memoVersion || optsKey !== memoOpts) { memo.clear(); memoVersion = knowledge.version; memoOpts = optsKey; }
-    const key = `${skillId}@${hexKey(from.q, from.r)}`;
+    const key = `${skillId}@${hexKey(from.q, from.r, mapOf(from))}`;
     if (memo.has(key)) return memo.get(key);
-    const found = nearestIn(candidatesFor(terrain, rules, skillId), from, (rec) => knowledge.isKnown(rec) && rules.allowedAt(skillId, rec, opts));
+    // Searched on the map `from` is on (a switching terrain gives that map's table).
+    const m = mapOf(from);
+    const t = typeof terrain.for === 'function' ? terrain.for(m) : terrain;
+    const found = nearestIn(candidatesFor(t, rules, skillId, m), from, (rec) => knowledge.isKnown(rec) && rules.allowedAt(skillId, rec, opts));
     memo.set(key, found);
     return found;
   };

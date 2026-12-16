@@ -213,3 +213,39 @@ test('a typed store amount: grouped thousands in any locale, and anything else r
   for (const [raw, n] of [['1.5', 1.5], ['1,5', 1.5], ['40', 40]]) assert.equal(readAmount(raw, false), n, raw);
   for (const raw of ['', 'abc', '1.2.3', '-1', '1e3']) assert.equal(readAmount(raw, false), undefined, raw);
 });
+
+test('the Abyss: a tent you put up stops once you step through, even at the same numbers', () => {
+  const o = newOutpost(0, YOU);
+  assert.equal(yourStep(o, '5,7', { q: 5, r: 7, m: 'abyss' }, 10), 'stop');
+  assert.equal(yourStep(o, '5,7', { q: 5, r: 7 }, 10), 'going');
+});
+
+test('the Abyss: a tent there is keyed with its map, so the two maps\' tents never meet', () => {
+  assert.equal(keyOf(5, 7), '5,7');
+  assert.equal(keyOf(5, 7, 'abyss'), '5,7,abyss');
+  assert.equal(keyOf(5, 7, 'elsewhere'), '5,7', 'only the Abyss is another map');
+  assert.deepEqual(parseKey('5,7'), { q: 5, r: 7 });
+  assert.deepEqual(parseKey('-5,7,abyss'), { q: -5, r: 7, m: 'abyss' });
+  assert.equal(parseKey('5,7,moon'), undefined);
+  // Pitched on the world map: the Abyss's hex at the same numbers is free, and the other way round.
+  const world = { '5,7': newOutpost(0) };
+  const land = { q: 5, r: 7, t: 'grasslands', f: [] };
+  assert.equal(pitchAction({ tents: 1, outposts: world, level: 99, rec: land }), 'pitched');
+  assert.equal(pitchAction({ tents: 1, outposts: world, level: 99, rec: { ...land, m: 'abyss' } }), 'pitch');
+  assert.equal(pitchAction({ tents: 1, outposts: { '5,7,abyss': newOutpost(0) }, level: 99, rec: { ...land, m: 'abyss' } }), 'pitched');
+  // The save keeps both, and an old save's keys read as world tents.
+  const saved = cleanOutposts({ '5,7': { food: 1, at: 1 }, '5,7,abyss': { food: 2, at: 2 }, '5,7,moon': { food: 3 } });
+  assert.deepEqual(Object.keys(saved), ['5,7', '5,7,abyss']);
+  assert.equal(saved['5,7,abyss'].food, 2);
+});
+
+test('the Abyss: a tent going up on one map stops when its builder or you stand on the other', () => {
+  const o = newOutpost(0, 'f1');
+  const folk = { id: 'f1', travel: 'idle', skillId: null, status: 'idle', place: { q: 5, r: 7, m: 'abyss' } };
+  assert.equal(buildStep(o, '5,7,abyss', folk, 10), 'going');
+  assert.equal(buildStep(o, '5,7', folk, 10), 'stop', 'the world hex at the same numbers is another hex');
+  assert.equal(buildStep(o, '5,7', { ...folk, place: { q: 5, r: 7 } }, 10), 'going');
+  const mine = newOutpost(0, YOU);
+  assert.equal(yourStep(mine, '5,7,abyss', { q: 5, r: 7, m: 'abyss' }, 10), 'going');
+  assert.equal(yourStep(mine, '5,7,abyss', { q: 5, r: 7 }, 10), 'stop');
+});

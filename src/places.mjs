@@ -6,6 +6,9 @@
 // open, Voyage 15) plans the voyage there. One card is open at a time: opening this one folds the Legend's. Like the
 // Legend's, it starts closed on every load (the user, 1.8.1) and is not kept; the key it was kept under is cleared once.
 // The pure part is src/places-model.mjs.
+//
+// Two maps (the Abyss): every row keeps its map (`m`). A place on the other map is listed with that map's name for a
+// distance; its name can't show it (the map can't be switched from here), but Plan plans the voyage through the portal.
 
 const OPEN_KEY = 'voyage-places-open';
 const PHONE = '(max-width: 575.98px)';
@@ -16,32 +19,42 @@ export function install(ctx, { state, PM, terrainMod, log }) {
   try { localStorage.removeItem(OPEN_KEY); } catch {}
   let isOpen = false;
   let query = '';
-  const liveHex = (q, r) => { try { return game.cartography.activeMap?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
-  const away = (h) => { const pos = state.position?.(); const d = pos === undefined ? undefined : terrainMod.hexDistance(pos, h); return Number.isFinite(d) ? d : undefined; };
+  const shownM = () => state.mapM?.();
+  /** The game hex of a place on the map shown now; undefined for one on the other map. */
+  const liveHex = (q, r, m) => { if ((m === 'abyss' ? 'abyss' : undefined) !== shownM()) return undefined; try { return game.cartography.activeMap?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
+  const away = (h) => { const pos = state.position?.(); const d = pos === undefined ? undefined : terrainMod.mapDist(pos, h); return Number.isFinite(d) ? d : undefined; };
+  /** The map of a saved place ('abyss' or undefined), and its name when it is not the map shown. */
+  const mOf = (h) => (state.mOf === undefined ? undefined : state.mOf(h));
+  const otherName = (h) => {
+    const m = mOf(h);
+    if (m === shownM()) return undefined;
+    try { return (m === 'abyss' ? state.abyss?.map : game.cartography.worldMaps.getObjectByID('melvorAoD:Melvor'))?.name ?? ''; } catch { return ''; }
+  };
+  const nearFirst = (pos) => (a, b) => { const x = terrainMod.mapDist(pos, a); const y = terrainMod.mapDist(pos, b); return x === y ? 0 : x - y; };
   const hexes = (n) => t(n === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${n}` });
 
   // ---- the rows ------------------------------------------------------------------------------------------------
-  /** { home, camps, ports, recent }: each row { name, q, r, media?, distance?, due?, recent? }. */
+  /** { home, camps, ports, recent }: each row { name, q, r, m?, media?, distance?, other?, due?, recent? }. */
   const rows = () => {
     const out = { home: [], camps: [], ports: [], recent: [] };
     try {
       const h = state.planner?.home?.();
-      if (h !== undefined) out.home.push({ name: h.name, q: h.q, r: h.r, media: h.media, distance: h.distance });
+      if (h !== undefined) out.home.push({ name: h.name, q: h.q, r: h.r, m: h.m, media: h.media, distance: h.distance, other: otherName(h) });
     } catch (e) { log('places: home failed', e); }
     try {
       const tent = state.outposts?.media?.();
-      for (const o of state.outposts?.list?.() ?? []) out.camps.push({ name: o.name, q: o.q, r: o.r, media: tent, distance: away(o) });
+      for (const o of state.outposts?.list?.() ?? []) out.camps.push({ name: o.name, q: o.q, r: o.r, m: mOf(o), media: tent, distance: away(o), other: otherName(o) });
     } catch (e) { log('places: camps failed', e); }
     try {
-      for (const p of state.cargo?.ports?.() ?? []) out.ports.push({ name: p.name, q: p.q, r: p.r, media: p.media, distance: away(p), due: p.due });
+      for (const p of state.cargo?.ports?.() ?? []) out.ports.push({ name: p.name, q: p.q, r: p.r, m: mOf(p), media: p.media, distance: away(p), other: otherName(p), due: p.due });
     } catch (e) { log('places: ports failed', e); }
     try {
       (state.planner?.recent?.() ?? []).forEach((e, i) => {
         const pos = state.position?.();
         // The nearest of its hexes, as the planner heads for it.
-        const near = pos === undefined ? e.hexes[0] : [...e.hexes].sort((a, b) => terrainMod.hexDistance(pos, a) - terrainMod.hexDistance(pos, b))[0];
+        const near = pos === undefined ? e.hexes[0] : [...e.hexes].sort(nearFirst(pos))[0];
         if (near === undefined) return;
-        out.recent.push({ name: e.name, q: near.q, r: near.r, media: liveHex(near.q, near.r)?.pointOfInterest?.media, distance: away(near), recent: i });
+        out.recent.push({ name: e.name, q: near.q, r: near.r, m: near.m, media: liveHex(near.q, near.r, near.m)?.pointOfInterest?.media, distance: away(near), other: otherName(near), recent: i });
       });
     } catch (e) { log('places: recent failed', e); }
     return out;
@@ -54,13 +67,14 @@ export function install(ctx, { state, PM, terrainMod, log }) {
     const due = r.due > 0 ? ` <i class="fa fa-anchor text-success" aria-label="${esc(t('MOD_VOY_PLACES_DUE'))}" title="${esc(t('MOD_VOY_PLACES_DUE'))}"></i>` : '';
     // A shortage or a festival heard of there (round 6): a crier's horn, its words on hover.
     let word;
-    try { word = g === 'ports' ? state.happenings?.markAt?.(r.q, r.r) : undefined; } catch {}
+    try { word = g === 'ports' ? state.happenings?.markAt?.(r.q, r.r, r.m) : undefined; } catch {}
     const hap = word === undefined ? '' : ` <i class="fa fa-bullhorn text-info" aria-label="${esc(word)}" title="${esc(word)}"></i>`;
-    const dist = here ? t('MOD_VOY_PLACES_HERE') : r.distance === undefined ? '' : hexes(r.distance);
-    const show = `<button type="button" class="voyage-places-show${r.due > 0 ? ' text-success' : ''}" data-places-q="${r.q}" data-places-r="${r.r}">${icon}<span class="voyage-places-name">${esc(r.name)}${due}${hap}</span>`
+    const dist = here ? t('MOD_VOY_PLACES_HERE') : r.other !== undefined ? r.other : r.distance === undefined ? '' : hexes(r.distance);
+    const onMap = r.m === 'abyss' ? ' data-places-m="abyss"' : '';
+    const show = `<button type="button" class="voyage-places-show${r.due > 0 ? ' text-success' : ''}" data-places-q="${r.q}" data-places-r="${r.r}"${onMap}>${icon}<span class="voyage-places-name">${esc(r.name)}${due}${hap}</span>`
       + `<span class="voyage-places-dist text-muted">${esc(dist)}</span></button>`;
-    const planBtn = plan && !here
-      ? `<button type="button" class="btn btn-sm btn-outline-info voyage-places-plan" data-places-plan="${g}" data-places-q="${r.q}" data-places-r="${r.r}"${r.recent === undefined ? '' : ` data-places-i="${r.recent}"`}>${esc(t('MOD_VOY_PLACES_PLAN'))}</button>` : '';
+    const planBtn = plan && !here && (r.other === undefined || state.abyss !== undefined)
+      ? `<button type="button" class="btn btn-sm btn-outline-info voyage-places-plan" data-places-plan="${g}" data-places-q="${r.q}" data-places-r="${r.r}"${onMap}${r.recent === undefined ? '' : ` data-places-i="${r.recent}"`}>${esc(t('MOD_VOY_PLACES_PLAN'))}</button>` : '';
     return `<div class="voyage-places-row">${show}${planBtn}</div>`;
   };
   const listHtml = () => {
@@ -130,8 +144,8 @@ export function install(ctx, { state, PM, terrainMod, log }) {
   };
 
   /** Centres the map on a hex and selects it, as a tap on it does, so the game's overview offers Travel. */
-  const show = (q, r) => {
-    const hex = liveHex(q, r);
+  const show = (q, r, m) => {
+    const hex = liveHex(q, r, m);
     if (hex === undefined) return;
     try { state.ship?.centreOn?.(hex); } catch (e) { log('places: centre failed', e); }
     try { if (!hex.isSelected && !hex.isPlayerHere) game.cartography.onHexTap(hex); } catch (e) { log('places: select failed', e); }
@@ -141,12 +155,15 @@ export function install(ctx, { state, PM, terrainMod, log }) {
   const plan = (b) => {
     const q = Number(b.dataset.placesQ);
     const r = Number(b.dataset.placesR);
+    const m = b.dataset.placesM === 'abyss' ? 'abyss' : undefined;
     if (b.dataset.placesPlan === 'recent' && b.dataset.placesI !== undefined) { state.planner?.fromRecent?.(Number(b.dataset.placesI)); return; }
     if (b.dataset.placesPlan === 'home') { state.planner?.planHome?.(); return; }
-    const hex = liveHex(q, r);
+    // A place on the other map is found on its own map, for its name and picture.
+    let hex = liveHex(q, r, m);
+    if (hex === undefined) { try { hex = (m === 'abyss' ? state.abyss?.map : game.cartography.worldMaps.getObjectByID('melvorAoD:Melvor'))?.getHex(new HexCoords(q, r)); } catch {} }
     const poi = hex?.pointOfInterest;
     const name = b.closest('.voyage-places-row')?.querySelector('.voyage-places-name')?.textContent ?? poi?.name ?? '';
-    state.planner?.planTo?.({ name, media: poi?.media, hexes: [{ q, r }] });
+    state.planner?.planTo?.({ name, media: poi?.media, hexes: [terrainMod.at({ q, r }, m)] });
   };
   function onClick(e) {
     const el = e.target instanceof Element ? e.target : null;
@@ -156,7 +173,7 @@ export function install(ctx, { state, PM, terrainMod, log }) {
     const p = el.closest('[data-places-plan]');
     if (p !== null) { e.preventDefault(); plan(p); return; }
     const s = el.closest('.voyage-places-show');
-    if (s !== null) { e.preventDefault(); show(Number(s.dataset.placesQ), Number(s.dataset.placesR)); }
+    if (s !== null) { e.preventDefault(); show(Number(s.dataset.placesQ), Number(s.dataset.placesR), s.dataset.placesM === 'abyss' ? 'abyss' : undefined); }
   }
 
   // A move, a survey, a camp pitched or a port found redraws the open card (only when its text changed).

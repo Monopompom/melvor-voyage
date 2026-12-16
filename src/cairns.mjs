@@ -20,7 +20,8 @@ export function install(ctx, { state, C, log }) {
   const now = () => state.gameNow?.() ?? state.clockNow?.() ?? Date.now();
   const record = () => { const s = state.voyageSkill?.(); return s !== undefined && s.futureRaw === undefined ? s.record : undefined; };
   const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const hexDist = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.q + a.r - b.q - b.r) + Math.abs(a.r - b.r)) / 2;
+  // A cairn keeps the map it fell on (none: the world map); you on the other map are never near it.
+  const hexDist = (a, b) => (state.mOf?.(a) !== state.mOf?.(b) ? Infinity : (Math.abs(a.q - b.q) + Math.abs(a.q + a.r - b.q - b.r) + Math.abs(a.r - b.r)) / 2);
   const count = (n) => { try { return numberWithCommas(n); } catch { return `${n}`; } };
   const hexText = (h) => { try { const o = new HexCoords(h.q, h.r).to_oddq(); return `(${o.col}, ${o.row})`; } catch { return `(${h.q}, ${h.r})`; } };
 
@@ -177,8 +178,9 @@ export function install(ctx, { state, C, log }) {
       const btn = why === ''
         ? `<button type="button" class="btn btn-sm ${c.guard === undefined ? 'btn-success' : 'btn-warning'} voyage-row-btn voyage-cairn-btn" data-cairn="${esc(c.id)}"${c.guard === undefined ? '' : ` title="${esc(getLangString('MOD_VOY_CAIRN_COLLECT_GUARDED'))}"`}>${label}</button>`
         : `<button type="button" class="btn btn-sm btn-outline-secondary disabled voyage-row-btn voyage-cairn-btn" data-cairn="${esc(c.id)}" aria-disabled="true" title="${esc(getLangString(CAIRN_WHY[why]))}">${label}</button>`;
+      const here = c.q === pos?.q && c.r === pos?.r && state.mOf?.(c) === state.mOf?.(pos);
       return `<div class="voyage-here-ship voyage-cairn-row"><span><span class="voyage-here-label">${esc(getLangString('MOD_VOY_CAIRN_LABEL'))}</span> `
-        + `<span class="voyage-keep"${(() => { const l = holds(c); return l.length === 0 ? '' : ` data-tip-lines="${esc(JSON.stringify(l))}"`; })()}><i class="fa fa-monument mr-1" aria-hidden="true"></i>${esc(t('MOD_VOY_CAIRN_OF', { name: c.name }))} <small class="text-muted">${esc(c.q === pos?.q && c.r === pos?.r ? getLangString('MOD_VOY_PLACES_HERE') : hexText(c))}</small></span>${guard}</span>${btn}</div>`; // "here" on your own hex (the UI/UX scan)
+        + `<span class="voyage-keep"${(() => { const l = holds(c); return l.length === 0 ? '' : ` data-tip-lines="${esc(JSON.stringify(l))}"`; })()}><i class="fa fa-monument mr-1" aria-hidden="true"></i>${esc(t('MOD_VOY_CAIRN_OF', { name: c.name }))} <small class="text-muted">${esc(here ? getLangString('MOD_VOY_PLACES_HERE') : hexText(c))}</small></span>${guard}</span>${btn}</div>`; // "here" on your own hex (the UI/UX scan)
     }).join('');
   };
   const click = (btn) => {

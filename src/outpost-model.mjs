@@ -51,12 +51,19 @@ export function nextOutpostLevel(level) {
   return OUTPOST_LEVELS[maxOutposts(level)] ?? null;
 }
 
-export const keyOf = (q, r) => `${q},${r}`;
-/** { q, r } from a key, or undefined when it is not one. */
+/**
+ * A tent's key: "q,r" on the world map (every tent pitched before the Abyss), "q,r,abyss" on the Abyss. The key is the
+ * tent's whole address, so two tents at the same numbers on the two maps never meet.
+ */
+export const keyOf = (q, r, m) => `${q},${r}${m === 'abyss' ? ',abyss' : ''}`;
+/** { q, r } from a key, plus `m: 'abyss'` for a tent on the Abyss; undefined when it is not one. */
 export function parseKey(key) {
-  const m = /^(-?\d+),(-?\d+)$/.exec(String(key));
-  return m === null ? undefined : { q: Number(m[1]), r: Number(m[2]) };
+  const m = /^(-?\d+),(-?\d+)(,abyss)?$/.exec(String(key));
+  if (m === null) return undefined;
+  return m[3] === undefined ? { q: Number(m[1]), r: Number(m[2]) } : { q: Number(m[1]), r: Number(m[2]), m: 'abyss' };
 }
+/** The map of a hex or saved coordinate as a tent's key reads it: 'abyss', or undefined for the world map. */
+const mapOfHex = (h) => (h?.m === 'abyss' ? 'abyss' : undefined);
 
 const SEA = ['water', 'shoal'];
 /** True when the table's record is a place already (a town, port, market or camp of its own). */
@@ -64,14 +71,15 @@ export const isPlace = (rec) => Array.isArray(rec?.f) && rec.f.some((f) => PLACE
 
 /**
  * Whether a tent may be pitched here. `tents`: Tents in the bank; `outposts`: the save's map; `level`: Voyage level;
- * `rec`: the table's own record of the hex (under any weather layer: ice is still the land under it). Gives 'pitch' or
+ * `rec`: the table's own record of the hex (under any weather layer: ice is still the land under it; an Abyss record
+ * carries `m: 'abyss'`, so its tent gets the Abyss's key). Gives 'pitch' or
  * why not: 'no-tent', 'pitched' (a tent stands here), 'unknown' (not on the table, or under cloud), 'sea', 'place',
  * 'full' (as many as the level allows). No Folk is needed (build .553): with none on the hex, you put it up.
  */
 export function pitchAction({ tents, outposts, level, rec }) {
   if (!(tents > 0)) return 'no-tent';
   if (rec === undefined || rec === null || rec.cloud === true) return 'unknown';
-  if (outposts[keyOf(rec.q, rec.r)] !== undefined) return 'pitched';
+  if (outposts[keyOf(rec.q, rec.r, mapOfHex(rec))] !== undefined) return 'pitched';
   if (SEA.includes(rec.t)) return 'sea';
   if (isPlace(rec)) return 'place';
   if (Object.keys(outposts).length >= maxOutposts(level)) return 'full';
@@ -132,7 +140,7 @@ export function buildStep(o, key, folk, now) {
   if (!isBuilding(o)) return 'up';
   const at = parseKey(key);
   if (folk === undefined || folk.travel !== 'idle' || folk.skillId !== null || folk.place == null || at === undefined
-    || folk.place.q !== at.q || folk.place.r !== at.r) return 'stop';
+    || folk.place.q !== at.q || folk.place.r !== at.r || mapOfHex(folk.place) !== at.m) return 'stop';
   if (BUILD_PAUSE.includes(folk.status)) return 'paused';
   return buildLeft(o, now) === 0 ? 'up' : 'going';
 }
@@ -143,7 +151,8 @@ export function buildStep(o, key, folk, now) {
 export function yourStep(o, key, pos, now) {
   if (!isBuilding(o)) return 'up';
   const at = parseKey(key);
-  if (pos == null || at === undefined || pos.q !== at.q || pos.r !== at.r) return 'stop';
+  // On the other map (`pos.m` against the key's) is off it, whatever the numbers.
+  if (pos == null || at === undefined || mapOfHex(pos) !== at.m || pos.q !== at.q || pos.r !== at.r) return 'stop';
   return buildLeft(o, now) === 0 ? 'up' : 'going';
 }
 
@@ -183,7 +192,7 @@ export function strike(have, store, cap) {
   return out;
 }
 
-/** The save's outposts: { "q,r": { food, fuel, at, build? } }, junk dropped, at most MAX_OUTPOSTS. */
+/** The save's outposts: { "q,r" or "q,r,abyss": { food, fuel, at, build? } }, junk dropped, at most MAX_OUTPOSTS in all. */
 export function cleanOutposts(raw) {
   const out = {};
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return out;
@@ -194,7 +203,7 @@ export function cleanOutposts(raw) {
     const b = o.build;
     const build = b !== null && typeof b === 'object' && typeof b.folk === 'string' && b.folk !== ''
       ? { folk: b.folk, until: whole(b.until), skill: typeof b.skill === 'string' ? b.skill : null, ...(Number.isFinite(b.pausedAt) && b.pausedAt > 0 ? { pausedAt: whole(b.pausedAt) } : {}) } : undefined;
-    out[keyOf(at.q, at.r)] = { food: whole(o.food), fuel: fuelOf(o.fuel), at: whole(o.at), ...(build === undefined ? {} : { build }) };
+    out[keyOf(at.q, at.r, at.m)] = { food: whole(o.food), fuel: fuelOf(o.fuel), at: whole(o.at), ...(build === undefined ? {} : { build }) };
   }
   return out;
 }

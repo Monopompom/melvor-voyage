@@ -221,7 +221,19 @@ export function addPitchToLogs(logs, realm, pitch) {
 
 export const SEA_CLASSES = ['water', 'shoal'];
 export const isSea = (rec) => rec !== undefined && SEA_CLASSES.includes(rec.t);
-export const sameHex = (a, b) => a !== undefined && a !== null && b !== undefined && b !== null && a.q === b.q && a.r === b.r;
+/**
+ * The map a hex is on: 'abyss' for the Abyss, undefined for the world map. A game hex by its map's id, a record or a
+ * saved vessel by its `m` (records of the Abyss table carry one; everything saved before the Abyss has none).
+ */
+export const mapOfHex = (x) => {
+  if (x === undefined || x === null) return undefined;
+  if (x.map !== undefined && x.map !== null && typeof x.map === 'object') return x.map.id === 'melvorAoD:Melvor' ? undefined : 'abyss';
+  return x.m === 'abyss' ? 'abyss' : undefined;
+};
+/** `{ m: 'abyss' }` for a hex of the Abyss, else nothing: what a new position copies from the hex it is built on. */
+export const mapPartOf = (x) => (mapOfHex(x) === 'abyss' ? { m: 'abyss' } : {});
+/** The same hex on the same map: the two maps share their coordinates. */
+export const sameHex = (a, b) => a !== undefined && a !== null && b !== undefined && b !== null && a.q === b.q && a.r === b.r && mapOfHex(a) === mapOfHex(b);
 
 const shoreOf = (rec) => (Number.isInteger(rec?.shore) ? rec.shore : 1);
 /**
@@ -303,19 +315,19 @@ export function isFreeStep(to, ship, geo = plainGeo) {
  */
 export function shipAfterPath(path, ship) {
   if (ship == null || path.length === 0) return ship;
-  let at = { q: ship.q, r: ship.r };
+  let at = { q: ship.q, r: ship.r, ...mapPartOf(ship) };
   let aboard = sameHex(path[0], at);
   for (let i = 1; i < path.length; i++) {
     const h = path[i];
     if (!isSea(h)) { aboard = false; continue; }
     if (!aboard && sameHex(h, at)) aboard = true;
-    if (aboard) at = { q: h.q, r: h.r };
+    if (aboard) at = { q: h.q, r: h.r, ...mapPartOf(h) };
   }
   return at.q === ship.q && at.r === ship.r ? ship : { ...ship, q: at.q, r: at.r };
 }
 
-/** Steps between two axial hexes. */
-export const hexDist = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.q + a.r - b.q - b.r) + Math.abs(a.r - b.r)) / 2;
+/** Steps between two axial hexes; Infinity between the two maps (a vessel on the other map is never in reach). */
+export const hexDist = (a, b) => (mapOfHex(a) !== mapOfHex(b) ? Infinity : (Math.abs(a.q - b.q) + Math.abs(a.q + a.r - b.q - b.r) + Math.abs(a.r - b.r)) / 2);
 
 /**
  * Fast travel between ports is sailing (built in 3c): a hop from `fromRec` (a port) to `toRec` (a
@@ -400,7 +412,7 @@ export function launchSpot(playerRec, neighbours) {
  */
 export function dockSpot(portRec, neighbours) {
   if (portRec === undefined) return undefined;
-  if (isSea(portRec)) return portRec.cloud === true ? undefined : { q: portRec.q, r: portRec.r };
+  if (isSea(portRec)) return portRec.cloud === true ? undefined : { q: portRec.q, r: portRec.r, ...mapPartOf(portRec) };
   return launchSpot(portRec, neighbours);
 }
 
@@ -422,7 +434,7 @@ export function frozenQuay(portRec, neighbours) {
  */
 export function freeBoatSpot(playerRec, start, terrain, distance) {
   if (playerRec === undefined) return undefined;
-  if (isSea(playerRec)) return { q: playerRec.q, r: playerRec.r };
+  if (isSea(playerRec)) return { q: playerRec.q, r: playerRec.r, ...mapPartOf(playerRec) };
   const mine = terrain.landmass(playerRec.q, playerRec.r);
   if (mine === undefined || start === undefined || mine === terrain.landmass(start.q, start.r)) return undefined;
   let best;
@@ -430,9 +442,9 @@ export function freeBoatSpot(playerRec, start, terrain, distance) {
     if (!isSea(rec) || rec.cloud === true || shoreOf(rec) !== 1) continue;
     if (!terrain.neighbours(rec.q, rec.r).some((n) => !isSea(n) && terrain.landmass(n.q, n.r) === mine)) continue;
     const d = distance(playerRec, rec);
-    if (best === undefined || d < best.d) best = { d, q: rec.q, r: rec.r };
+    if (best === undefined || d < best.d) best = { d, q: rec.q, r: rec.r, rec };
   }
-  return best === undefined ? undefined : { q: best.q, r: best.r };
+  return best === undefined ? undefined : { q: best.q, r: best.r, ...mapPartOf(best.rec) };
 }
 
 /**
@@ -530,7 +542,68 @@ export function seaIndex(terrain) {
   const waterBody = (rec) => (rec === undefined ? undefined : bodies.get(terrain.get(rec.q, rec.r) ?? rec));
   /** False for a vessel standing on ground: the winter ice froze it in (phase 5c-1). It sails, hops and launches nothing. */
   const afloat = (v) => v == null || isSea(terrain.get(v.q, v.r));
-  return { islandOf, islandTier, home, waterBody, afloat };
+  /** The table's portage (the Abyss's, at Crimson Village), or undefined: see portageOf. */
+  const portage = portageOf(terrain);
+  return { islandOf, islandTier, home, waterBody, afloat, portage };
+}
+
+// ---- the portage (the Abyss, 16 Dec 2026) -------------------------------------------------------------------------
+
+/**
+ * The portage: a short road over land between two seas, along which any vessel is hauled with you aboard (the user,
+ * 16 Dec 2026: "Portage at Crimson Village"). The table's `meta.portage` = { road: [{ q, r }...] (land, in order),
+ * ends: [{ q, r }, { q, r }] (the water at each end, the first next to road[0]) }. Returns { chain, road }: the terrain
+ * records end, road..., end, each next to the one before, or undefined when the table has none or it doesn't hold
+ * together (a road hex that is water, an end that is land, a gap). Only the Abyss's table has one.
+ */
+export function portageOf(terrain) {
+  const p = terrain?.meta?.portage;
+  if (p == null || !Array.isArray(p.road) || !Array.isArray(p.ends) || p.road.length === 0 || p.ends.length !== 2) return undefined;
+  const get = (h) => (h != null && Number.isInteger(h.q) && Number.isInteger(h.r) ? terrain.get(h.q, h.r) : undefined);
+  const road = p.road.map(get);
+  const ends = p.ends.map(get);
+  if (road.some((r) => r === undefined || isSea(r)) || ends.some((r) => r === undefined || !isSea(r) || r.cloud === true)) return undefined;
+  const chain = [ends[0], ...road, ends[1]];
+  for (let i = 1; i < chain.length; i++) if (hexDist(chain[i - 1], chain[i]) !== 1) return undefined;
+  return { chain, road };
+}
+const chainAt = (rec, portage) => (portage == null || rec == null ? -1 : portage.chain.findIndex((c) => sameHex(c, rec)));
+/** True for a road hex of the portage (`portage` from portageOf / geo.portage; none: false). */
+export const onRoad = (rec, portage) => { const i = chainAt(rec, portage); return i > 0 && i < portage.chain.length - 1; };
+/**
+ * A haul step: `from` and `to` next to each other along the portage (an end onto the road, the road on, or off it onto
+ * the far end's water). Either way; never off the road anywhere else.
+ */
+export const portageLink = (from, to, portage) => {
+  const a = chainAt(from, portage);
+  const b = chainAt(to, portage);
+  return a >= 0 && b >= 0 && Math.abs(a - b) === 1;
+};
+/**
+ * The haul's terms per road hex entered [BALANCE]: its time, whatever the ground, mount, weather or wind (rollers and
+ * a team, not your legs), and the haulers' fee on top of the hex's own travel price: the small boat a blight hex's
+ * price again (1,500 Abyssal Pieces, or 2M GP, the ring's own rate, when the pieces run short), the big ship twice that.
+ * No hull wear, storm or wind on the road.
+ */
+export const PORTAGE = {
+  boat: { ms: 30 * 60000, ap: 1500, gp: 2000000 },
+  ship: { ms: 60 * 60000, ap: 3000, gp: 4000000 },
+};
+/** The terms of hauling vessel `kind` ('boat' or 'ship', the small boat for anything else). */
+export const portageTerms = (kind) => PORTAGE[kind === 'ship' ? 'ship' : 'boat'];
+/**
+ * Where a vessel left on the road is moored: the nearer end's water (`ahead`, an end record, breaks a tie). A vessel is
+ * never left on the road: a voyage stopped mid-haul, or a save loaded there, puts it here. Undefined off the road.
+ */
+export function portageMooring(rec, portage, ahead) {
+  const i = chainAt(rec, portage);
+  if (i <= 0 || i >= portage.chain.length - 1) return undefined;
+  const first = portage.chain[0];
+  const last = portage.chain[portage.chain.length - 1];
+  const toFirst = i;
+  const toLast = portage.chain.length - 1 - i;
+  if (toFirst !== toLast) return toFirst < toLast ? first : last;
+  return ahead != null && sameHex(ahead, last) ? last : first;
 }
 
 /**
@@ -656,7 +729,8 @@ export const BOAT_EPSILON = 1e-3;
  *   key(node): a string per hex; rec(node): its terrain record;
  *   neighbours(node): [[node, cost, hop]] (hop: a fast-travel jump between ports);
  *   heuristic(node): a lower bound to the goal (0 is fine);
- *   boat, ship: the vessel records ({ hull, q, r, aboard }) or null; geo: seaIndex();
+ *   boat, ship: the vessel records ({ hull, q, r, aboard }) or null; geo: seaIndex() (its `portage`, when there is
+ *   one, lets the vessel you are in be hauled along the road: a step in it onto a road hex; it never ends a route);
  *   dockOf(node): where a vessel ties up at the port `node` after a hop, { q, r } or undefined;
  *   goals: optional, several nodes, the first reached ends the search (`goal` alone otherwise);
  *   stepCost(from, to, cost): optional, what a step weighs instead of the game's `cost`. `from` and `to` are search
@@ -670,7 +744,7 @@ export function routeSearch(o) {
   const { boat, ship, geo } = o;
   const B0 = boat ?? null;
   const S0 = ship ?? null;
-  const at = (v, rec) => ({ hull: v.hull, q: rec.q, r: rec.r });
+  const at = (v, rec) => ({ hull: v.hull, q: rec.q, r: rec.r, ...mapPartOf(rec) });
   const nbCache = new Map();
   const nbs = (node) => {
     const k = o.key(node);
@@ -679,10 +753,17 @@ export function routeSearch(o) {
     return list;
   };
   const startRec = o.rec(o.start);
+  // The portage (geo.portage): a vessel on a road hex is being hauled, you with it; it goes on only along the road.
+  const P = geo?.portage;
+  const hauled = (st, rec) => P !== undefined && (st.mode === 'boat' || st.mode === 'ship') && onRoad(rec, P);
   let mode = 'land';
   let b = 'h';
   let sv = 'h';
-  if (isSea(startRec)) {
+  if (P !== undefined && onRoad(startRec, P)) {
+    // Stopped mid-haul (a running voyage changing course): you are in the vessel on the road.
+    if (S0 !== null && sameHex(startRec, S0)) { mode = 'ship'; sv = 'w'; if (B0 !== null && B0.aboard === true) b = 'a'; }
+    else if (B0 !== null && B0.aboard !== true && sameHex(startRec, B0)) { mode = 'boat'; b = 'w'; }
+  } else if (isSea(startRec)) {
     if (S0 !== null && sameHex(startRec, S0)) { mode = 'ship'; sv = 'w'; if (B0 !== null && B0.aboard === true) b = 'a'; }
     else if (B0 !== null && sameHex(startRec, B0)) { mode = 'boat'; b = 'w'; }
     else if (B0 !== null && B0.aboard !== true) { mode = 'boat'; b = 'w'; } // on the sea away from both: as in the boat
@@ -740,16 +821,33 @@ export function routeSearch(o) {
     if (done.has(ck) || best.get(ck) < cur.g) continue;
     done.add(ck);
     if (o.stats !== undefined) o.stats.expanded = done.size;
-    if (goalKeys.has(o.key(cur.node))) {
+    const p = o.rec(cur.node);
+    // A vessel is never left on the road: a route can't end there in it.
+    const onTheRoad = hauled(cur, p);
+    if (goalKeys.has(o.key(cur.node)) && !onTheRoad) {
       const states = [];
       for (let st = cur; st !== undefined; st = st.prev) states.push(st);
       states.reverse();
       return { path: states.map((st) => st.node), modes: states.map((st) => (st.hop === undefined ? { m: st.mode } : { m: st.mode, hop: st.hop })) };
     }
-    const p = o.rec(cur.node);
     for (const [node, cost, hop] of nbs(cur.node)) {
       const n = o.rec(node);
       if (n === undefined) continue;
+      if (cur.mode === 'boat' || cur.mode === 'ship') {
+        // The haul: from an end onto the road, along it, and off it onto the far end's water, the vessel with you (the
+        // big ship's boat on its deck). On the road nothing else: no landing, no hop, no boat launched.
+        if (!hop && P !== undefined && portageLink(p, n, P) && (onTheRoad || onRoad(n, P))) {
+          const sp = cur.mode === 'boat' ? shipPos(cur) : undefined;
+          if (sp !== undefined && sameHex(n, sp)) {
+            // The boat hauled down to where the big ship waits: aboard it (one left on this route is not boarded again).
+            if (cur.s === 'h') offer(cur, node, cost, { mode: 'ship', s: 'w', b: 'a', hop: undefined });
+          } else {
+            const pick = cur.mode === 'ship' && cur.b === 'h' && B0 !== null && B0.aboard !== true && sameHex(n, B0);
+            offer(cur, node, cost, { b: pick ? 'a' : cur.b, hop: undefined });
+          }
+          if (onTheRoad) continue;
+        } else if (onTheRoad) continue;
+      }
       if (hop) { hopFrom(cur, p, node, n, cost); continue; }
       if (cur.mode === 'none') {
         // On the sea with no vessel (the rules switched off and on): only towards land, as canStep without a ship.
@@ -779,7 +877,7 @@ export function routeSearch(o) {
       }
       // in the ship
       if (!isSea(n)) {
-        if (canDock(p, n) && tierOf(S0) >= geo.islandTier(n)) offer(cur, node, cost, { mode: 'land', s: 'l', b: cur.b === 'a' ? 'l' : cur.b, sAt: { q: p.q, r: p.r }, hop: undefined });
+        if (canDock(p, n) && tierOf(S0) >= geo.islandTier(n)) offer(cur, node, cost, { mode: 'land', s: 'l', b: cur.b === 'a' ? 'l' : cur.b, sAt: { q: p.q, r: p.r, ...mapPartOf(p) }, hop: undefined });
         continue;
       }
       if (canStep(p, n, at(S0, p), geo)) {
@@ -788,7 +886,7 @@ export function routeSearch(o) {
         offer(cur, node, cost, { b: pick ? 'a' : cur.b, hop: undefined });
       }
       if (boatAboard(cur) && p.cloud !== true && Number.isInteger(p.shore) && p.shore <= ANCHOR_SHORE && canStep(p, n, at(B0, p), geo)) {
-        offer(cur, node, cost * (1 + BOAT_EPSILON), { mode: 'boat', b: 'w', s: 'l', sAt: { q: p.q, r: p.r }, hop: undefined });
+        offer(cur, node, cost * (1 + BOAT_EPSILON), { mode: 'boat', b: 'w', s: 'l', sAt: { q: p.q, r: p.r, ...mapPartOf(p) }, hop: undefined });
       }
     }
   }

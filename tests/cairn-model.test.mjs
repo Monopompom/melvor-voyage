@@ -90,10 +90,23 @@ test('collecting takes what the bank can hold and leaves the rest; the purse is 
 
 test('save v33 to v34: no cairn yet; cairns survive a reload', () => {
   const { save, report } = loadSave(JSON.stringify({ ...defaultSave(), v: 33, cairns: undefined }));
-  assert.deepEqual(report.applied, [33, 34, 35]);
+  // Every step from 33 on runs; later versions add their own steps after these.
+  assert.deepEqual(report.applied.slice(0, 3), [33, 34, 35]);
+  assert.deepEqual(report.applied, Array.from({ length: SAVE_VERSION - 33 }, (_, i) => 33 + i));
   assert.equal(save.v, SAVE_VERSION);
   assert.deepEqual(save.cairns, []);
   const list = [cairn('a', 1)];
   assert.deepEqual(cleanCairns(loadSave(serializeSave({ ...save, cairns: list })).save.cairns), list);
   assert.deepEqual(loadSave(serializeSave({ ...save, cairns: 'x' })).save.cairns, []);
+});
+
+test('the Abyss: a cairn keeps its map; one saved before has none (the world map)', () => {
+  const c = makeCairn({ folkId: 'f9', name: 'Ada', hex: { q: 3, r: 4, m: 'abyss' }, at: 5000, cause: 'hunger', ...handed });
+  assert.equal(c.m, 'abyss');
+  assert.equal(cleanCairn(c).m, 'abyss', 'kept through a save');
+  assert.equal(cairn('f1').m, undefined, 'a world cairn carries no map');
+  assert.equal(cleanCairn({ ...cairn('f1'), m: 'elsewhere' }).m, undefined, 'junk is dropped');
+  const byMap = (a, b) => ((a.m === 'abyss') !== (b.m === 'abyss') ? Infinity : distance(a, b));
+  assert.deepEqual(cairnsNear([c, cairn('f1')], { q: 3, r: 4 }, 1, byMap).map((x) => x.folk), ['f1'], 'only the one on your map');
+  assert.deepEqual(cairnsNear([c, cairn('f1')], { q: 3, r: 4, m: 'abyss' }, 1, byMap).map((x) => x.folk), ['f9']);
 });

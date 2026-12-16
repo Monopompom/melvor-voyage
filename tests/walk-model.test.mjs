@@ -136,7 +136,8 @@ test('save v20: nobody walks yet, and a walk survives a save', () => {
   const v19 = { ...JSON.parse(serializeSave(defaultSave())), v: 19 };
   delete v19.walks;
   const { save, report } = loadSave(JSON.stringify(v19));
-  assert.deepEqual(report.applied, [19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
+  // Every step from 19 on runs; later versions add their own steps after these.
+  assert.deepEqual(report.applied, Array.from({ length: SAVE_VERSION - 19 }, (_, i) => 19 + i));
   assert.deepEqual(save.walks, {});
   const walks = { a: { from: { q: 0, r: 0 }, start: 1, road: [{ q: 1, r: 0, cls: 'grasslands', ms: 360000 }], skillId: null } };
   assert.deepEqual(loadSave(serializeSave({ ...defaultSave(), walks })).save.walks, walks);
@@ -222,4 +223,20 @@ test('a walk keeps the food it foraged, a whole number, and a hungry hex eats it
   assert.deepEqual(eatFound(19, 20), { found: 19, fed: false }, 'too little: hungry, and it keeps what it has');
   assert.deepEqual(eatFound(undefined, 20), { found: 0, fed: false });
   assert.deepEqual(eatFound(50, 0), { found: 50, fed: false }, 'a meal of nothing feeds nothing');
+});
+
+test('the Abyss: a walk keeps its map, and where it stands carries it; an old walk is on the world map', () => {
+  const road = [{ q: 1, r: 0, cls: 'grasslands', ms: 1000 }, { q: 2, r: 0, cls: 'grasslands', ms: 1000 }];
+  const w = cleanWalk({ from: { q: 0, r: 0, m: 'abyss' }, road, start: 0, skillId: null, m: 'abyss' });
+  assert.equal(w.m, 'abyss');
+  assert.deepEqual(w.from, { q: 0, r: 0 }, 'the hexes are bare numbers on the walk\'s map');
+  assert.deepEqual(walkAt(w, 0).at, { q: 0, r: 0, m: 'abyss' });
+  assert.deepEqual(walkAt(w, 1500).at, { q: 1, r: 0, m: 'abyss' });
+  const old = cleanWalk({ from: { q: 0, r: 0 }, road, start: 0, skillId: null });
+  assert.equal(old.m, undefined);
+  assert.deepEqual(walkAt(old, 1500).at, { q: 1, r: 0 });
+  assert.equal(cleanWalk({ from: { q: 0, r: 0 }, road, start: 0, skillId: null, m: 'moon' }).m, undefined, 'only the Abyss is another map');
+  const held = holdWalk(w, 1500);
+  assert.equal(cleanWalk(resumeWalk(held, 2000)).m, 'abyss', 'a band does not lose the map');
+  assert.equal(cleanWalks({ a: w }).a.m, 'abyss');
 });

@@ -21,6 +21,22 @@ export function reachGp(routeGp, hexes) {
   if (!Number.isFinite(routeGp) || routeGp <= 0) return floor;
   return Math.max(floor, Math.ceil((routeGp * REACH_SHARE) / 100) * 100);
 }
+/** A Reach task's Abyssal Pieces: REACH_SHARE of what the trip's Abyss hexes cost in them, rounded up to 10; 0 for none. */
+export const reachAp = (routeAp) => (Number.isFinite(routeAp) && routeAp > 0 ? Math.ceil((routeAp * REACH_SHARE) / 10) * 10 : 0);
+
+// ---- two maps (Into the Abyss; the user, 16 Dec 2026) ----------------------------------------------------------
+// The Crimson Village's board posts too. Its notices lead to Abyss places and, some of them, home through the portal;
+// a world board posts a few into the Abyss once you have been there. Distances across the maps count the portal as a
+// step (the runtime passes that measure as `dist`); a notice across them is marked `x` and pays CROSS_PAY times more
+// for the way. A place on the Abyss is kept with `m: 'abyss'`; the Abyss's hexes pay in Abyssal Pieces (`ap`).
+/** The way's pay (GP and XP) across the maps. [BALANCE] */
+export const CROSS_PAY = 1.5;
+/** A place across the maps is at most this many hexes away, the portal's step counted. */
+export const REACH_MAX_CROSS = 60;
+/** The share of Reach notices that cross, when places on both maps qualify. [BALANCE] */
+export const CROSS_SHARE = 1 / 3;
+const mapOf = (h) => (h?.m === 'abyss' ? 'abyss' : undefined);
+const sameMap = (a, b) => mapOf(a) === mapOf(b);
 export const BRING_PAY = { gp: 100, xp: 20 };
 /** Goods are paid at twice their sell price, as cargo is (4.22). */
 export const GOODS_PAY = 2;
@@ -31,7 +47,8 @@ export const WORK_MS = 20 * 60 * 1000;
 export const BRING_MIN_N = 10;
 export const BRING_MAX_N = 500;
 
-export const hexDist = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.q + a.r - b.q - b.r) + Math.abs(a.r - b.r)) / 2;
+// A hex with `m: 'abyss'` is on the Abyss map: no distance to a world-map hex (Infinity), whatever its numbers.
+export const hexDist = (a, b) => ((a?.m === 'abyss') !== (b?.m === 'abyss') ? Infinity : (Math.abs(a.q - b.q) + Math.abs(a.q + a.r - b.q - b.r) + Math.abs(a.r - b.r)) / 2);
 
 /** How many goods a Bring task asks for: about WORK_MS of work, a round number (5s under 50, then 10s). */
 export function bringCount(intervalMs) {
@@ -42,57 +59,77 @@ export function bringCount(intervalMs) {
 }
 
 /** The nearest of `zone` ({ q, r }[]) to `at`, in hexes; Infinity for none. */
-export const zoneDistance = (at, zone) => zone.reduce((d, h) => Math.min(d, hexDist(at, h)), Infinity);
+export const zoneDistance = (at, zone, dist = hexDist) => zone.reduce((d, h) => Math.min(d, dist(at, h)), Infinity);
 
 /**
- * A Reach notice from the port `post` ({ poi, q, r }): one of `places` ({ poi, q, r }: places not found yet that your
- * hulls can reach) between REACH_MIN and REACH_MAX hexes away, picked by `r`. Undefined when none is. `costOf(place)`
- * gives the trip's GP by the game's travel prices, priced by reachGp: null when there is no way for your hulls today
- * (a sea place with no boat yet), and the place is not posted; undefined when unknown, and it pays the floor.
+ * A Reach notice from the port `post` ({ poi, q, r, m? }): one of `places` ({ poi, q, r, m? }: places not found yet
+ * that your hulls can reach) between REACH_MIN and REACH_MAX hexes away (REACH_MAX_CROSS for one across the maps, by
+ * `dist`), picked by `r`: one across the maps CROSS_SHARE of the time when both kinds qualify. Undefined when none
+ * is. `costOf(place)` gives the trip's price by the game's travel prices, GP or { gp, ap }, priced by reachGp and
+ * reachAp: null when there is no way for your hulls today (a sea place with no boat yet), and the place is not posted;
+ * undefined when unknown, and it pays the floor.
  */
-export function makeReach(post, places, r, id, costOf = () => undefined) {
-  const pool = places.map((p) => ({ ...p, d: hexDist(post, p) })).filter((p) => p.d >= REACH_MIN && p.d <= REACH_MAX)
+export function makeReach(post, places, r, id, costOf = () => undefined, dist = hexDist) {
+  const pool = places.map((p) => ({ ...p, d: dist(post, p), x: !sameMap(post, p) }))
+    .filter((p) => p.d >= REACH_MIN && p.d <= (p.x ? REACH_MAX_CROSS : REACH_MAX))
     .map((p) => ({ ...p, cost: costOf(p) })).filter((p) => p.cost !== null)
     .sort((a, b) => a.d - b.d || (a.poi < b.poi ? -1 : 1));
   if (pool.length === 0) return undefined;
-  const p = pool[Math.floor(r() * pool.length)];
-  return { id, k: 'reach', poi: p.poi, q: p.q, r: p.r, hexes: p.d, gp: reachGp(p.cost, p.d), xp: p.d * REACH_PAY.xp };
+  // Only a board with places across the maps draws for it, so a world board's notices stay as they were before.
+  const cross = pool.filter((p) => p.x);
+  const home = pool.filter((p) => !p.x);
+  const from = cross.length === 0 ? home : home.length === 0 || r() < CROSS_SHARE ? cross : home;
+  const p = from[Math.floor(r() * from.length)];
+  const cost = typeof p.cost === 'object' && p.cost !== null ? p.cost : { gp: p.cost };
+  const mult = p.x ? CROSS_PAY : 1;
+  const out = { id, k: 'reach', poi: p.poi, q: p.q, r: p.r, hexes: p.d, gp: p.x ? Math.ceil((reachGp(cost.gp, p.d) * mult) / 100) * 100 : reachGp(cost.gp, p.d), xp: Math.round(p.d * REACH_PAY.xp * mult) };
+  if (mapOf(p) === 'abyss') out.m = 'abyss';
+  if (p.x) out.x = true;
+  const ap = reachAp(cost.ap);
+  if (ap > 0) out.ap = Math.ceil((ap * mult) / 10) * 10;
+  return out;
 }
 
 /**
- * A Bring notice: one of `goods` ({ id, price, interval, zone: [{ q, r }] }) to one of `ports` ({ poi, q, r }, the
- * ports you know, `post` among them), where the nearest hex the goods come from is BRING_MIN or more from the hand-in.
- * The posting port takes it in when it can; else another port. `skip`: goods already on this board.
+ * A Bring notice: one of `goods` ({ id, price, interval, zone: [{ q, r, m? }] }) to one of `ports` ({ poi, q, r, m? },
+ * the ports you know, `post` among them), where the nearest hex the goods come from is BRING_MIN or more from the
+ * hand-in, by `dist`. The posting port takes it in when it can; else another port. `skip`: goods already on this
+ * board. A notice whose goods or posting port lie across the maps from its hand-in is marked `x` and pays CROSS_PAY
+ * times more for the way.
  */
-export function makeBring(post, goods, ports, r, id, skip = []) {
+export function makeBring(post, goods, ports, r, id, skip = [], dist = hexDist) {
   const pool = [];
   for (const g of goods) {
     if (skip.includes(g.id) || !Array.isArray(g.zone) || g.zone.length === 0) continue;
-    const here = zoneDistance(post, g.zone);
-    if (here >= BRING_MIN) { pool.push({ g, to: post, d: here }); continue; }
-    const far = ports.filter((p) => p.poi !== post.poi).map((p) => ({ p, d: zoneDistance(p, g.zone) })).filter((x) => x.d >= BRING_MIN && Number.isFinite(x.d))
+    const here = zoneDistance(post, g.zone, dist);
+    if (here >= BRING_MIN && Number.isFinite(here)) { pool.push({ g, to: post, d: here }); continue; }
+    const far = ports.filter((p) => p.poi !== post.poi).map((p) => ({ p, d: zoneDistance(p, g.zone, dist) })).filter((x) => x.d >= BRING_MIN && Number.isFinite(x.d))
       .sort((a, b) => (a.p.poi < b.p.poi ? -1 : 1));
-    if (far.length > 0) { const x = far[Math.floor(r() * far.length)]; pool.push({ g, to: x.p, d: x.d + hexDist(post, x.p) }); }
+    if (far.length > 0) { const x = far[Math.floor(r() * far.length)]; pool.push({ g, to: x.p, d: x.d + dist(post, x.p) }); }
   }
   if (pool.length === 0) return undefined;
   pool.sort((a, b) => (a.g.id < b.g.id ? -1 : 1));
   const pick = pool[Math.floor(r() * pool.length)];
   const n = bringCount(pick.g.interval);
   const hexes = Math.max(1, Math.round(pick.d));
-  return {
+  const x = !sameMap(post, pick.to) || !Number.isFinite(zoneDistance(pick.to, pick.g.zone));
+  const mult = x ? CROSS_PAY : 1;
+  const out = {
     id, k: 'bring', item: pick.g.id, n, to: pick.to.poi, hexes,
-    gp: Math.round(n * (pick.g.price ?? 0) * GOODS_PAY) + hexes * BRING_PAY.gp, xp: hexes * BRING_PAY.xp,
+    gp: Math.round(n * (pick.g.price ?? 0) * GOODS_PAY) + Math.round(hexes * BRING_PAY.gp * mult), xp: Math.round(hexes * BRING_PAY.xp * mult),
   };
+  if (x) out.x = true;
+  return out;
 }
 
 /** A port's notices for a season: one Reach (when a place qualifies), the rest Bring; NOTICES at most. */
-export function makeNotices(post, season, { places = [], goods = [], ports = [], costOf }, r) {
+export function makeNotices(post, season, { places = [], goods = [], ports = [], costOf, dist = hexDist }, r) {
   const out = [];
   const id = (i) => `${post.poi}.${season}.t${i}`;
-  const reach = makeReach(post, places, r, id(0), costOf);
+  const reach = makeReach(post, places, r, id(0), costOf, dist);
   if (reach !== undefined) out.push(reach);
   for (let i = 1; out.length < NOTICES && i <= NOTICES; i++) {
-    const b = makeBring(post, goods, ports, r, id(i), out.filter((x) => x.k === 'bring').map((x) => x.item));
+    const b = makeBring(post, goods, ports, r, id(i), out.filter((x) => x.k === 'bring').map((x) => x.item), dist);
     if (b === undefined) break;
     out.push(b);
   }
@@ -114,7 +151,7 @@ export const plainTripMs = (notice, hexMs) => 2 * Math.max(1, notice.hexes) * he
 export const dueAt = (notice, hexMs, now) => (notice?.k === 'bring' && Number.isFinite(hexMs) && hexMs > 0 ? now + Math.round(DUE_SHARE * plainTripMs(notice, hexMs)) : 0);
 export const isLate = (task, now) => Number.isFinite(task?.due) && task.due > 0 && now > task.due;
 /** What a late hand-in pays: the goods once (the pay for the way and the doubling taken off). */
-export const lateGp = (task) => Math.max(0, Math.round((task.gp - task.hexes * BRING_PAY.gp) / GOODS_PAY));
+export const lateGp = (task) => Math.max(0, Math.round((task.gp - Math.round(task.hexes * BRING_PAY.gp * (task.x === true ? CROSS_PAY : 1))) / GOODS_PAY));
 
 /** A Bring task's progress: goods found since it was taken, never above its count. */
 export const progressOf = (task, foundNow) => (task?.k !== 'bring' ? 0 : Math.min(task.n, Math.max(0, (Math.floor(foundNow) || 0) - task.base)));
@@ -131,8 +168,10 @@ const str = (v) => typeof v === 'string' && v !== '';
 function cleanNotice(x) {
   if (x === null || typeof x !== 'object' || !str(x.id)) return undefined;
   const base = { id: x.id, hexes: whole(x.hexes), gp: whole(x.gp), xp: whole(x.xp) };
-  if (x.k === 'reach' && str(x.poi) && Number.isInteger(x.q) && Number.isInteger(x.r)) return { ...base, k: 'reach', poi: x.poi, q: x.q, r: x.r };
-  if (x.k === 'bring' && str(x.item) && str(x.to) && whole(x.n) > 0) return { ...base, k: 'bring', item: x.item, n: whole(x.n), to: x.to };
+  // Kept only when set, so a world notice saves as it always did (no `m`: the world map).
+  const extra = { ...(x.x === true ? { x: true } : {}), ...(whole(x.ap) > 0 ? { ap: whole(x.ap) } : {}) };
+  if (x.k === 'reach' && str(x.poi) && Number.isInteger(x.q) && Number.isInteger(x.r)) return { ...base, k: 'reach', poi: x.poi, q: x.q, r: x.r, ...(x.m === 'abyss' ? { m: 'abyss' } : {}), ...extra };
+  if (x.k === 'bring' && str(x.item) && str(x.to) && whole(x.n) > 0) return { ...base, k: 'bring', item: x.item, n: whole(x.n), to: x.to, ...extra };
   return undefined;
 }
 /** The tasks record (save v14): { boards: { [poi]: { s, list } }, cur, wait }, anything unreadable dropped. */

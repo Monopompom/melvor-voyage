@@ -6,6 +6,7 @@ import {
   FEATURE_INFO, isSea, isCloud, hasFeature, areaLabel, hexKey, nearestIn, createNearestFinder,
 } from '../src/terrain.mjs';
 import * as rules from '../src/rules.mjs';
+import * as T from '../src/terrain.mjs';
 
 const table = JSON.parse(readFileSync(new URL('../data/hex_terrain.json', import.meta.url), 'utf8'));
 const live = { mapId: table.meta.mapId, hexes: table.hexes.map((h) => ({ q: h.q, r: h.r, isWater: h.t === 'water' })) };
@@ -182,4 +183,30 @@ test('additions: a camp over the table and over the ice, never in the indexes, l
   terrain.setLayer(undefined);
   terrain.setAdditions(undefined);
   assert.equal(terrain.get(h.q, h.r), h);
+});
+
+test('terrain: the Abyss map keys, coordinates and distances stay apart from the world map', () => {
+  const world = { q: 3, r: 0 };
+  const abyss = { q: 3, r: 0, m: 'abyss' };
+  assert.notEqual(T.hexKeyOf(world), T.hexKeyOf(abyss));
+  assert.equal(T.hexKeyOf(world), T.hexKey(3, 0));
+  assert.ok(!T.sameHex(world, abyss));
+  assert.ok(T.sameHex(abyss, { q: 3, r: 0, m: 'abyss' }));
+  assert.equal(T.mapDist(world, abyss), Infinity);
+  assert.equal(T.mapDist(abyss, { q: 4, r: 0, m: 'abyss' }), 1);
+  assert.deepEqual(T.at(world), { q: 3, r: 0 });
+  assert.deepEqual(T.at(abyss), abyss);
+  assert.equal(T.mapOf({ q: 1, r: 1, map: { id: 'melvorAoD:Melvor' } }), undefined);
+  assert.equal(T.mapOf({ q: 1, r: 1, map: { id: 'voyage:Abyss' } }), 'abyss');
+  const home = T.createTerrain({ meta: {}, hexes: [{ q: 0, r: 0, t: 'grasslands' }] });
+  const other = T.createTerrain({ meta: {}, hexes: [{ q: 0, r: 0, t: 'cursedlands', m: 'abyss' }] });
+  let on = false;
+  const sw = T.createSwitch(home, () => (on ? other : home), { abyss: other });
+  const v0 = sw.version;
+  assert.equal(sw.get(0, 0).t, 'grasslands');
+  on = true;
+  assert.equal(sw.get(0, 0).t, 'cursedlands');
+  assert.notEqual(sw.version, v0);
+  assert.equal(sw.for(undefined).get(0, 0).t, 'grasslands');
+  assert.equal(sw.for('abyss').get(0, 0).t, 'cursedlands');
 });

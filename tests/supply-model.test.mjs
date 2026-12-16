@@ -144,3 +144,10 @@ test('with a minimum, road food takes as much as the place has up to the want, a
   assert.equal(planPack(S, lots, { food: 50, fuel: 0 }, [], { food: 0, fuel: 0 }).ok, true, 'nothing needed yet: it goes on');
 });
 
+
+test('the Abyss: a loading place there keeps its own stock ("a:q,r"), never its world-map twin\'s', () => {
+  const farm = (m) => ({ q: 3, r: 4, t: 'grasslands', f: ['farm'], ...(m ? { m } : {}) });
+  assert.equal(S.loadingList(farm())[0].key, '3,4');
+  assert.equal(S.loadingList(farm('abyss'))[0].key, 'a:3,4');
+  assert.deepEqual(Object.keys(cleanSupply({ '3,4': { f: 0.5, u: 1, at: 1 }, 'a:3,4': { f: 0.25, u: 1, at: 1 }, 'b:3,4': { f: 0, u: 0, at: 1 } })), ['3,4', 'a:3,4']);
+});

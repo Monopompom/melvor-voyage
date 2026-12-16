@@ -55,6 +55,20 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
   const cart = () => game.cartography;
   const map = () => cart()?.activeMap;
   const hexAt = (q, r) => { try { return map()?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
+  // The two maps (the world map and the Abyss) share coordinates: a voyage, its name's hex, a receipt and a storm wait
+  // keep the map they are on (`m: 'abyss'`, none on the world map), and a voyage is sailed on its own map only.
+  const mOf = (x) => (x?.m === 'abyss' ? 'abyss' : undefined);
+  const mapPart = (m) => (m === 'abyss' ? { m: 'abyss' } : {});
+  const shownM = () => state.mapM?.();
+  /** The game hex of { q, r } on map `m`, or undefined (that map not there: Into the Abyss turned off). */
+  const hexOn = (q, r, m) => {
+    try {
+      const wm = m === shownM() ? map() : m === 'abyss' ? state.abyss?.map : cart()?.worldMaps.getObjectByID('melvorAoD:Melvor');
+      return wm?.getHex(new HexCoords(q, r));
+    } catch { return undefined; }
+  };
+  /** True when the voyage is on the map shown: one on the other map is ended where it stands (it never crosses). */
+  const onItsMap = (v) => mOf(v) === shownM();
   const at = (hex) => { try { const o = hex.to_oddq(); return `(${o.col},\u00a0${o.row})`; } catch { return `(${hex?.q},\u00a0${hex?.r})`; } };
   const notify = (text, kind = 'success') => {
     try {
@@ -90,7 +104,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const res = (file) => ctx.getResourceUrl(`assets/${file}`);
     try {
       const rec = state.recordAt?.(map()?.playerPosition);
-      if (rec !== undefined && (rec.t === 'water' || rec.t === 'shoal')) return res(`hull_${hullOf(state.ship?.inVessel?.() === 'ship' ? 'ship' : 'boat') ?? 'dinghy'}.webp`);
+      if (rec !== undefined && (rec.t === 'water' || rec.t === 'shoal' || state.ship?.hauled?.() !== undefined)) return res(`hull_${hullOf(state.ship?.inVessel?.() === 'ship' ? 'ship' : 'boat') ?? 'dinghy'}.webp`);
       return state.land?.mediaOf?.(state.land.mount()) ?? res('marker_traveller_figure.webp');
     } catch { return res('icon.webp'); }
   };
@@ -117,6 +131,23 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     }
     return steps;
   };
+  // The portage (the Abyss): a road hex a vessel is hauled over (ship.stepsOf `portage`) takes the haul's own time
+  // (ship-model PORTAGE), whatever the ground, mount, gear, weather or wind; every other step is the clock model's.
+  // These three stand in for C.stepMs, C.stepTicksAt and C.routeTicks everywhere in this file.
+  const stepMsOf = (s, o) => (s?.portage === true ? shipModel?.portageTerms?.(s.vessel)?.ms ?? C.stepMs(s, o) : C.stepMs(s, o));
+  const stepTicksAt = (s, o, at, windFn, stormFn, i) => (s?.portage === true ? C.ticksOf(stepMsOf(s, o)) : C.stepTicksAt(s, o, at, windFn, stormFn, i));
+  const routeTicks = (steps, o, t0, windFn, stormFn) => {
+    const out = [];
+    let at = Number.isFinite(t0) ? t0 : 0;
+    let i = -1;
+    for (const s of steps ?? []) {
+      i += 1;
+      const n = stepTicksAt(s, o, at, windFn, stormFn, i);
+      out.push(n);
+      at += n * C.TICK_MS;
+    }
+    return out;
+  };
   /** The wind's factor on a sailed step begun at `ms` (phase 5c-2, weather.mjs); undefined with the weather off. */
   const windOf = () => (state.weather?.windOn?.() === true ? state.weather.windFactor : undefined);
   /** The storms in the schedule (phase 5c-3, weather.mjs stormStep): with Timed travel on and the weather's storms. */
@@ -130,7 +161,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     if (tow !== undefined) return walk.slice(1).map(() => C.ticksOf(state.adrift?.towMs?.(tow.kind) ?? 3 * 60000));
     const path = pathOf(walk, 0, walk.length - 1);
     if (path === undefined) return walk.slice(1).map(() => C.ticksOf(C.LAND_MS));
-    return C.routeTicks(stepsOf(path), timeOpts(worn), t0 ?? state.gameNow(), windOf(), stormOf());
+    return routeTicks(stepsOf(path), timeOpts(worn), t0 ?? state.gameNow(), windOf(), stormOf());
   };
   let ticksMemo;
   const stepTicks = (v) => {
@@ -403,21 +434,39 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
   const nameNow = (x) => {
     const p = x?.nameAt;
     if (p === undefined) return x?.name ?? '';
-    try { const g = hexAt(p.q, p.r); const nm = g === undefined ? '' : nameOfHex(g); return nm || x.name; } catch { return x.name ?? ''; }
+    try { const g = hexOn(p.q, p.r, mOf(p)); const nm = g === undefined ? '' : nameOfHex(g); return nm || x.name; } catch { return x.name ?? ''; }
+  };
+  /**
+   * What the game charges for a path, `{ gp, ap, topUp, steps }` (land.mjs travelPrice: the mounts' cut, and on the
+   * Abyss its pieces first, GP for the hexes they don't cover). Without it, the game's GP.
+   */
+  const priceOf = (path) => {
+    const p = state.travelPrice?.(path);
+    if (p !== undefined) return p;
+    let gp = 0;
+    try { gp = cart().getTravelCosts(path).getCurrencyQuantityArray().reduce((sum, { currency, quantity }) => sum + (currency === game.gp ? quantity : 0), 0); } catch {}
+    return { gp, ap: 0, topUp: 0, steps: [] };
   };
   /** GP the game charges for a path (Cartography.getTravelCosts, the mounts' cut included). */
-  const gpOf = (path) => {
-    try { return cart().getTravelCosts(path).getCurrencyQuantityArray().reduce((sum, { currency, quantity }) => sum + (currency === game.gp ? quantity : 0), 0); } catch { return 0; }
-  };
+  const gpOf = (path) => priceOf(path).gp;
   /** GP of step `i` of a game path (steps run from the start; the path from the destination back). */
   const stepGpOf = (path, i) => {
     const a = path[path.length - 2 - i];
     const b = path[path.length - 1 - i];
     return a === undefined || b === undefined ? 0 : gpOf([a, b]);
   };
+  /** The price as words: "1,500 Abyssal Pieces + 2M GP", either part alone when the other is nothing. */
+  const priceText = ({ gp = 0, ap = 0 }) => {
+    const apc = state.apCurrency?.();
+    const parts = [];
+    if (ap > 0) parts.push(t('MOD_VOY_PRICE_COIN', { n: shortNumber(ap), coin: apc?.name ?? '' }));
+    if (gp > 0 || parts.length === 0) parts.push(t('MOD_VOY_PRICE_COIN', { n: shortNumber(gp), coin: game.gp.name }));
+    return parts.join(t('MOD_VOY_PRICE_PLUS'));
+  };
   /**
-   * The route's numbers for the Set off popup and the planner: { hexes, land, sea, ms, gp, hungryGp, plan } (plan:
-   * stores; `hungryGp` the surcharge of the hexes it plans walked hungry, on top of `gp`).
+   * The route's numbers for the Set off popup and the planner: { hexes, land, sea, ms, gp, ap, topUp, hungryGp,
+   * hungryAp, plan } (plan: stores; `ap` the Abyssal Pieces, `topUp` the Abyss hexes paid in GP for want of them;
+   * `hungryGp`/`hungryAp` the surcharge of the hexes it plans walked hungry, on top of `gp`/`ap`).
    */
   const routeInfo = (path) => {
     const steps = stepsOf(path);
@@ -428,24 +477,28 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const storms = [];
     const so = stormOf();
     const watch = so === undefined ? undefined : (st, ms, i) => { const r = so(st, ms, i); if (r !== undefined) storms.push({ i, ms, push: r.push }); return r; };
-    const ticks = C.routeTicks(steps, o, t0, windOf(), watch);
+    const ticks = routeTicks(steps, o, t0, windOf(), watch);
     const stepMs = ticks.map((n) => n * C.TICK_MS);
     const ms = stepMs.reduce((a, b) => a + b, 0);
     // `calm`: no wind; the storms are counted apart (the wind's saving is the wind's alone).
-    const calm = C.routeTicks(steps, o, 0).reduce((a, b) => a + b, 0) * C.TICK_MS;
-    const stormMs = so === undefined ? 0 : ms - C.routeTicks(steps, o, t0, windOf()).reduce((a, b) => a + b, 0) * C.TICK_MS;
+    const calm = routeTicks(steps, o, 0).reduce((a, b) => a + b, 0) * C.TICK_MS;
+    const stormMs = so === undefined ? 0 : ms - routeTicks(steps, o, t0, windOf()).reduce((a, b) => a + b, 0) * C.TICK_MS;
     const sea = steps.filter((s) => s.sea || s.hop > 0).length;
     let plan;
     try { plan = state.stores?.planFor?.(path); } catch (e) { log('route plan failed', e); }
-    let hungryGp = 0;
-    try { hungryGp = S.hungryRouteGp((i) => stepGpOf(path, i), plan?.plan?.hungry ?? []); } catch (e) { log('hungry GP failed', e); }
+    // Each hungry step pays its share in the coin the whole path's price paid it in (the Abyss: pieces or GP).
+    const price = priceOf(path);
+    let hungry = { gp: 0, ap: 0 };
+    try { hungry = S.hungryRouteCost((i) => price.steps[i] ?? { gp: stepGpOf(path, i), ap: 0 }, plan?.plan?.hungry ?? []); } catch (e) { log('hungry GP failed', e); }
     // A fast-travel hop is named as the plan names it, never as a sea or land hex (the UI/UX review, 7 Dec 2026).
     const hops = steps.filter((s) => s.fastTravel).length;
     const sailed = steps.filter((s) => !s.fastTravel && (s.sea || s.hop > 0)).length;
-    return { hexes: steps.length, land: steps.length - sea, sea, hops, sailed, walked: steps.length - hops - sailed, ms, calm, stepMs, gp: gpOf(path), hungryGp, plan, storms, stormMs };
+    // The portage (the Abyss): the road hexes a vessel is hauled over, counted among the land hexes.
+    const portage = steps.filter((s) => s.portage === true).length;
+    return { hexes: steps.length, land: steps.length - sea, sea, hops, sailed, walked: steps.length - hops - sailed, portage, ms, calm, stepMs, gp: price.gp, ap: price.ap, topUp: price.topUp, hungryGp: hungry.gp, hungryAp: hungry.ap, plan, storms, stormMs };
   };
   /** How long the route takes set off now, wind and storms counted. */
-  const routeMs = (path) => C.routeTicks(stepsOf(path), timeOpts(), state.gameNow(), windOf(), stormOf()).reduce((a, b) => a + b, 0) * C.TICK_MS;
+  const routeMs = (path) => routeTicks(stepsOf(path), timeOpts(), state.gameNow(), windOf(), stormOf()).reduce((a, b) => a + b, 0) * C.TICK_MS;
   /**
    * For a route search that weighs time: `ms(prev, next, mode, g)` is the step into `next` begun `g` ms after setting
    * off, by the voyage's own formula; `floor` the least any hex can take. Each edge's step is read once per search.
@@ -470,7 +523,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     };
     return {
       floor: C.fastestHexMs([hullOf('boat'), hullOf('ship')], o),
-      ms: (prev, next, mode, g) => C.stepTicksAt(stepOf(prev, next, mode), o, t0 + g, wind, storm) * C.TICK_MS,
+      ms: (prev, next, mode, g) => stepTicksAt(stepOf(prev, next, mode), o, t0 + g, wind, storm) * C.TICK_MS,
     };
   };
   // ---- waiting out a storm (the flat mechanics; the user, 21 Oct 2026: the wind alone never made a wait pay) ---------
@@ -489,7 +542,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       let ms = 0;
       const waitMs = C.stormWaitMs(info.storms.length, (w) => {
         let n = 0;
-        const ticks = C.routeTicks(steps, o, t0 + w, windOf(), (st, at, i) => { const r = so(st, at, i); if (r !== undefined) n += 1; return r; });
+        const ticks = routeTicks(steps, o, t0 + w, windOf(), (st, at, i) => { const r = so(st, at, i); if (r !== undefined) n += 1; return r; });
         if (n === 0) ms = ticks.reduce((a, b) => a + b, 0) * C.TICK_MS;
         return n;
       });
@@ -517,7 +570,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const s = skill();
     if (s === undefined) return;
     s.record.waiting = waiting === undefined ? null
-      : { walk: waitWalkOf(waiting.path), name: waiting.name, chain: waiting.chain ?? [], loads: waiting.loads ?? [], until: waiting.until, from: waiting.from };
+      : { walk: waitWalkOf(waiting.path), name: waiting.name, chain: waiting.chain ?? [], loads: waiting.loads ?? [], until: waiting.until, from: waiting.from, ...mapPart(mOf(waiting.from)) };
     try { game.scheduleSave(); } catch {}
   };
   let waitingRead = false;
@@ -527,9 +580,10 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const w = s?.record?.waiting;
     if (w === null || w === undefined) return;
     try {
-      const path = Array.isArray(w.walk) && w.walk.length >= 2 ? waitPathOf(w.walk) : undefined;
+      // A wait saved on the other map is dropped: its path is read on the map shown.
+      const path = Array.isArray(w.walk) && w.walk.length >= 2 && mOf(w) === shownM() ? waitPathOf(w.walk) : undefined;
       if (path !== undefined && typeof w.name === 'string' && Number.isFinite(w.until) && w.from !== null && typeof w.from === 'object') {
-        waiting = { path, name: w.name, chain: Array.isArray(w.chain) ? w.chain : [], loads: Array.isArray(w.loads) ? w.loads : [], until: w.until, from: { q: w.from.q, r: w.from.r } };
+        waiting = { path, name: w.name, chain: Array.isArray(w.chain) ? w.chain : [], loads: Array.isArray(w.loads) ? w.loads : [], until: w.until, from: { q: w.from.q, r: w.from.r, ...mapPart(mOf(w)) } };
         return;
       }
     } catch (e) { log('the saved storm wait could not be read', e); }
@@ -538,7 +592,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
   const waitStorm = (path, name, chain, wait, loads = []) => {
     const from = map()?.playerPosition;
     if (from === undefined) return;
-    waiting = { path, name, chain, loads, until: wait.at, from: { q: from.q, r: from.r } };
+    waiting = { path, name, chain, loads, until: wait.at, from: { q: from.q, r: from.r, ...mapPart(state.mOf?.(from)) } };
     saveWaiting();
     notify(t('MOD_VOY_STORM_WAITING', { name, time: duration(Math.max(0, wait.at - state.gameNow())) }), 'info');
     redrawPage();
@@ -556,7 +610,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     if (waiting === undefined && !waitingRead) readWaiting();
     if (waiting === undefined) return;
     const pos = map()?.playerPosition;
-    if (cur() !== null || pos === undefined || pos.q !== waiting.from.q || pos.r !== waiting.from.r) { cancelWait(true); return; }
+    if (cur() !== null || pos === undefined || !terrainMod.sameHex(pos, waiting.from)) { cancelWait(true); return; }
     if (state.gameNow() < waiting.until) return;
     // A fight is never cut short for it (build .386: the set-off ran the idle checker and stopped a fight or fishing
     // without a word): the voyage waits, told once; any other action stopped is named.
@@ -635,12 +689,14 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     }
     const fogged = fog !== undefined && state.fog !== undefined;
     // The destination's own name gets its hex, so it is said in the player's language later (build .703).
+    // The map of the route (every hex of a path is on one map).
+    const m = state.mOf?.(path[0]);
     let nameAt;
-    try { if (tow === undefined && name === nameOfHex(path[0])) nameAt = { q: walk[walk.length - 1].q, r: walk[walk.length - 1].r }; } catch {}
+    try { if (tow === undefined && name === nameOfHex(path[0])) nameAt = { q: walk[walk.length - 1].q, r: walk[walk.length - 1].r, ...mapPart(m) }; } catch {}
     // The terms (round 7): each vessel's fittings and the duties worked, fixed for the whole voyage, offline included.
     let terms;
     try { terms = tow === undefined ? state.fittings?.liveTerms?.() : undefined; } catch (e) { log('terms failed', e); }
-    const v = C.cleanVoyage({ walk, at: 0, left: 1, total: 1, name, nameAt, chain, loads, began: state.gameNow(), xp: s.xp, gp: game.gp.amount, cx: cartXp(), worn: wornNow(), terms,
+    const v = C.cleanVoyage({ walk, ...mapPart(m), at: 0, left: 1, total: 1, name, nameAt, chain, loads, began: state.gameNow(), xp: s.xp, gp: game.gp.amount, cx: cartXp(), worn: wornNow(), terms,
       ...(fogged ? { fog: true, side: fog.side ?? 0, sv: [] } : {}), ...(tow !== undefined ? { tow } : {}) });
     if (v === null) return false;
     // A stowaway may be hiding aboard for a long crossing (events.mjs): the hex where it climbs out.
@@ -675,11 +731,21 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     return true;
   };
 
-  /** GP of the steps into hexes surveyed now (a fog route's known part; the fog is paid as it is reached). */
-  const knownGpOf = (path) => {
+  /**
+   * `{ gp, ap }` of the steps into hexes surveyed now (a fog route's known part; the fog is paid as it is reached), each
+   * step as the whole path's price pays it.
+   */
+  const knownCostOf = (path) => {
+    const p = priceOf(path);
     let gp = 0;
-    for (let i = 0; i < path.length - 1; i++) if (path[i].isFullySurveyed) gp += gpOf([path[i], path[i + 1]]);
-    return gp;
+    let ap = 0;
+    for (let i = 0; i < path.length - 1; i++) {
+      if (!path[i].isFullySurveyed) continue;
+      const st = p.steps[path.length - 2 - i];
+      if (st === undefined) gp += gpOf([path[i], path[i + 1]]);
+      else { gp += st.gp; ap += st.ap; }
+    }
+    return { gp, ap };
   };
   /**
    * The Set off popup for the map's Travel: time, costs, the arrival choices; Set off starts the voyage. `fog` (5b) is
@@ -733,7 +799,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     let b;
     try {
       const pos = state.position?.();
-      b = pos === undefined ? undefined : state.outposts?.building?.().find((x) => x.you && x.q === pos.q && x.r === pos.r);
+      b = pos === undefined ? undefined : state.outposts?.building?.().find((x) => x.you && terrainMod.sameHex(x, pos));
     } catch (e) { log('tent check failed', e); }
     if (b === undefined) return '';
     return `<div class="voyage-storm-ahead voyage-tent-left"><i class="fa fa-campground" aria-hidden="true"></i><span>${bandHead('MOD_VOY_CLOCK_TENT_LEFT_HEAD')}`
@@ -751,7 +817,9 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const pl = info.plan?.plan;
     if (fog !== undefined) {
       // Pay as you reveal: only the known part is checked now; the fog's GP, food and fuel when each hex is reached.
-      info.gp = knownGpOf(path);
+      const known = knownCostOf(path);
+      info.gp = known.gp;
+      info.ap = known.ap;
       if (info.gp > game.gp.amount) { notify(t('MOD_VOY_FOG_NO_GP', { gp: shortNumber(info.gp) }), 'danger'); return; }
     } else if ((pl !== undefined && !pl.ok && extra.loads === undefined) || info.gp > game.gp.amount) {
       // A trip the stores or the purse refuse goes the old way, so the refusal speaks as before.
@@ -812,9 +880,19 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     {
       const hungryGpNow = fog === undefined ? info.hungryGp ?? 0 : 0;
       const gpAll = info.gp + hungryGpNow;
-      const gpHtml = fog === undefined ? esc(shortNumber(gpAll)) : esc(t('MOD_VOY_FOG_GP', { gp: shortNumber(info.gp) }));
-      costRow(`<img class="voyage-stores-lead-img" src="${esc(game.gp.media)}" alt="">`, t('MOD_VOY_STORES_PATH_GP_TIP', { have: shortNumber(game.gp.amount) }),
-        `<span class="${game.gp.amount >= gpAll ? 'text-success' : 'text-danger'}">${gpHtml}</span>`, '', game.gp.name);
+      // The Abyss's pieces (land.mjs travelPrice): their own row, beside the GP; the GP row stays out while the pieces
+      // pay for the whole way.
+      const apAll = (info.ap ?? 0) + (fog === undefined ? info.hungryAp ?? 0 : 0);
+      const apc = apAll > 0 ? state.apCurrency?.() : undefined;
+      if (apc === undefined || gpAll > 0) {
+        const gpHtml = fog === undefined ? esc(shortNumber(gpAll)) : esc(t('MOD_VOY_FOG_GP', { gp: shortNumber(info.gp) }));
+        costRow(`<img class="voyage-stores-lead-img" src="${esc(game.gp.media)}" alt="">`, t('MOD_VOY_STORES_PATH_GP_TIP', { have: shortNumber(game.gp.amount) }),
+          `<span class="${game.gp.amount >= gpAll ? 'text-success' : 'text-danger'}">${gpHtml}</span>`, '', game.gp.name);
+      }
+      if (apc !== undefined) {
+        costRow(`<img class="voyage-stores-lead-img" src="${esc(apc.media)}" alt="">`, t('MOD_VOY_TRAVEL_AP_TIP', { have: shortNumber(apc.amount) }),
+          `<span class="${apc.amount >= apAll ? 'text-success' : 'text-danger'}">${esc(shortNumber(apAll))}</span>`, '', apc.name);
+      }
     }
     if (pl?.spent !== undefined && fog === undefined) {
       // As the box writes them (the user, build .554): the food's number beside the ration (no "HP": "it's kinda
@@ -844,7 +922,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       try {
         const wx = state.weather?.wayWords?.(stepsOf(path));
         if (wx !== undefined) {
-          costRow(leadFa('fa-thermometer-half', wx.tone || 'voyage-lead-gold'), t('MOD_VOY_STORES_PATH_WX_TIP', { season: wx.season }),
+          costRow(leadFa('fa-thermometer-half', wx.tone || 'voyage-lead-gold'), wx.tip ?? t('MOD_VOY_STORES_PATH_WX_TIP', { season: wx.season }),
             `<b class="${wx.tone}"${wx.head === '' ? '' : ` title="${esc(wx.head)}"`}>${esc(wx.deg)}</b><span class="voyage-wx-sep" aria-hidden="true">◆</span>${wx.fx}`, 'voyage-clock-cell-wide', t('MOD_VOY_WX_PANEL_TITLE'));
         }
       } catch (e) { log('set off weather row failed', e); }
@@ -872,9 +950,10 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       // A fog hex is a leg of its own (5b): its survey and its crossing.
       const into = path[path.length - 2 - k];
       const fogged = fog !== undefined && into !== undefined && !into.isFullySurveyed;
-      const sea = st.sea || st.hop > 0 || C.SEA_CLASSES.includes(st.cls);
+      // A haul over the portage is the vessel's time (its hull on the picture, a ship on the strip), not a walk.
+      const sea = st.sea || st.hop > 0 || C.SEA_CLASSES.includes(st.cls) || st.portage === true;
       const kind = fogged ? 'fog' : sea ? 'sea' : 'land';
-      const ms = (info.stepMs[k] ?? C.stepMs(st, o)) + (fogged ? state.fog.surveyMs(into) : 0);
+      const ms = (info.stepMs[k] ?? stepMsOf(st, o)) + (fogged ? state.fog.surveyMs(into) : 0);
       const last = legs[legs.length - 1];
       if (last !== undefined && last.kind === kind && last.sea === sea) last.ms += ms; else legs.push({ kind, ms, sea });
     }
@@ -896,7 +975,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const windHtml = state.weather?.windOn?.() === true && Math.abs(windGain) >= 60000
       ? `<span class="voyage-clock-wind ${windGain > 0 ? 'text-success' : 'text-warning'}"><i class="fa fa-wind mr-1" aria-hidden="true"></i>${esc(t(windGain > 0 ? 'MOD_VOY_WX_WIND_SAVES' : 'MOD_VOY_WX_WIND_ADDS', { time: duration(Math.abs(windGain)) }))}</span>`
       : '';
-    const CHIP_FA = { land: 'fa-shoe-prints', sea: 'fa-water', hop: 'fa-ship' };
+    const CHIP_FA = { land: 'fa-shoe-prints', sea: 'fa-water', hop: 'fa-ship', haul: 'fa-ship' };
     const chip = (kind, n, key) => (n > 0 ? `<span class="voyage-travel-chip voyage-travel-${kind === 'land' ? 'foot' : 'sail'}"><i class="fa ${CHIP_FA[kind]} mr-1" aria-hidden="true"></i>${esc(t(key, { count: `${n}` }))}</span>` : '');
     const head = (icon, key) => `<div class="voyage-clock-tile-label">${icon}${esc(t(key))}</div>`;
     // The fog (5b): the split of the time, the level check and the hexes beside the route.
@@ -931,8 +1010,16 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const fogChip = fog !== undefined && fog.fog > 0 ? `<span class="voyage-travel-chip voyage-fog-chip"><i class="fa fa-cloud mr-1" aria-hidden="true"></i>${esc(t('MOD_VOY_FOG_N_FOG', { n: `${fog.fog}` }))}</span>` : '';
     // Hexes walked hungry cost 30% more GP (the flat mechanics): in the cost, and a line saying why.
     const hungryGp = fog === undefined ? info.hungryGp ?? 0 : 0;
+    const hungryAp = fog === undefined ? info.hungryAp ?? 0 : 0;
     const fogCostNote = fog === undefined ? '' : `<div class="voyage-clock-costs text-muted">${esc(t('MOD_VOY_FOG_COST_NOTE'))}</div>`;
-    const hungryNote = hungryGp > 0 ? `<div class="voyage-clock-costs text-warning">${esc(t('MOD_VOY_CLOCK_HUNGRY_GP', { gp: shortNumber(hungryGp), hexes: hexes(info.plan?.plan?.hungry?.length ?? 0), pct: `${Math.round(S.HUNGRY_GP * 100)}` }))}</div>` : '';
+    const hungryWords = { hexes: hexes(info.plan?.plan?.hungry?.length ?? 0), pct: `${Math.round(S.HUNGRY_GP * 100)}` };
+    // In the pieces too on the Abyss: then the line names the price, whatever its coins.
+    const hungryNote = hungryAp > 0 ? `<div class="voyage-clock-costs text-warning">${esc(t('MOD_VOY_CLOCK_HUNGRY_COST', { cost: priceText({ gp: hungryGp, ap: hungryAp }), ...hungryWords }))}</div>`
+      : hungryGp > 0 ? `<div class="voyage-clock-costs text-warning">${esc(t('MOD_VOY_CLOCK_HUNGRY_GP', { gp: shortNumber(hungryGp), ...hungryWords }))}</div>` : '';
+    // Some Abyss hexes paid in GP for want of pieces: one line says so (the pieces go first, hex by hex).
+    const topUpNote = (info.topUp ?? 0) > 0 ? `<div class="voyage-clock-costs text-warning">${esc(t('MOD_VOY_TRAVEL_TOPUP'))}</div>` : '';
+    // The portage (the Abyss): its hauled hexes are slow and pay the haulers; their time and fee are in the figures above.
+    const portageNote = (info.portage ?? 0) > 0 ? `<div class="voyage-clock-costs text-muted">${esc(t('MOD_VOY_PORTAGE_NOTE', { hexes: hexes(info.portage) }))}</div>` : '';
     const html = '<div class="voyage-clock-setoff text-left">'
       + (course === undefined ? '' : course.band)
       + fogTop
@@ -941,10 +1028,10 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       + `<div class="voyage-clock-tile voyage-clock-tile-wide voyage-clock-tile-time">${head('<i class="fa fa-hourglass-half voyage-clock-fa" aria-hidden="true"></i>', fog === undefined ? 'MOD_VOY_CLOCK_TAKES' : 'MOD_VOY_FOG_TAKES')}`
       + `<div class="voyage-clock-time-row"><span class="voyage-clock-time" data-voyage-fog="time">${esc(duration(totalFor(0)))}</span>${windHtml}<span class="voyage-clock-tile-sub" data-voyage-fog="arrive">${arriveHtml(0)}</span></div>${fogSplit}${strip}`
       // The route in the plan's own words under the strip (the Hexes tile folded in, the UI/UX review, 7 Dec 2026).
-      + `<div class="voyage-clock-chips">${chip('land', info.walked, 'MOD_VOY_PLAN_LAND')}${chip('sea', info.sailed, 'MOD_VOY_PLAN_SEA')}${chip('hop', info.hops, info.hops === 1 ? 'MOD_VOY_PLAN_HOP' : 'MOD_VOY_PLAN_HOPS')}${fogChip}</div></div>`
+      + `<div class="voyage-clock-chips">${chip('land', info.walked - (info.portage ?? 0), 'MOD_VOY_PLAN_LAND')}${chip('sea', info.sailed, 'MOD_VOY_PLAN_SEA')}${chip('haul', info.portage ?? 0, 'MOD_VOY_PORTAGE_CHIP')}${chip('hop', info.hops, info.hops === 1 ? 'MOD_VOY_PLAN_HOP' : 'MOD_VOY_PLAN_HOPS')}${fogChip}</div></div>`
       // The coin leads the GP row now, so the tile's label has the coins glyph (build .554).
       + `<div class="voyage-clock-tile voyage-clock-tile-wide">${head('<i class="fa fa-coins voyage-clock-fa" aria-hidden="true"></i>', 'MOD_VOY_CLOCK_COSTS')}`
-      + `${costRows.length > 0 ? `<div class="voyage-stores-rows voyage-clock-rows voyage-clock-cells text-info">${costRows.join('')}</div>` : ''}${hungryNote}${fogCostNote}</div>`
+      + `${costRows.length > 0 ? `<div class="voyage-stores-rows voyage-clock-rows voyage-clock-cells text-info">${costRows.join('')}</div>` : ''}${topUpNote}${portageNote}${hungryNote}${fogCostNote}</div>`
       + '</div>'
       // What sails with you (round 7): the fittings and the duties worked, in the vessels this voyage sails.
       + (state.fitUi?.setOffHtml?.([...new Set(steps.filter((st) => st.sea || st.hop > 0 || C.SEA_CLASSES.includes(st.cls)).map((st) => st.vessel ?? 'boat'))]) ?? '')
@@ -1174,7 +1261,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     if (s === undefined || v.tow !== undefined || v.at < 1) return;
     try {
       const pos = v.walk[v.at];
-      const rec = { ...C.cleanTally(v.rc), name: e.name, nameAt: e.nameAt, how: e.how, hexes: v.at, ms: e.ms, at: e.at, q: pos.q, r: pos.r, xp: e.xp, cx: v.cx >= 0 ? Math.max(0, cartXp() - v.cx) : 0 };
+      const rec = { ...C.cleanTally(v.rc), name: e.name, nameAt: e.nameAt, how: e.how, hexes: v.at, ms: e.ms, at: e.at, q: pos.q, r: pos.r, ...mapPart(mOf(v)), xp: e.xp, cx: v.cx >= 0 ? Math.max(0, cartXp() - v.cx) : 0 };
       s.record.receipts = model.addReceipt(s.record.receipts, rec);
     } catch (err) { log('receipt failed', err); }
   };
@@ -1186,7 +1273,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const s = skill();
     if (s === undefined) return;
     if (cur() !== null) { tally({ pay: gp }); return; }
-    try { s.record.receipts = model.payReceipt(s.record.receipts, map()?.playerPosition, gp, xp); } catch (e) { log('receipt pay failed', e); }
+    const pos = map()?.playerPosition;
+    try { s.record.receipts = model.payReceipt(s.record.receipts, pos === undefined ? undefined : terrainMod.at(pos, state.mOf?.(pos)), gp, xp); } catch (e) { log('receipt pay failed', e); }
   };
   /** You moved on: the newest receipt takes no more pay (a set off; setup.mjs movePlayer for travel without a voyage). */
   const shutPay = () => {
@@ -1257,7 +1345,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
   const step = (v) => {
     const i = v.at;
     const here = map()?.playerPosition;
-    if (here === undefined || here.q !== v.walk[i].q || here.r !== v.walk[i].r) { log('voyage off its route: stopped'); end('stopped'); return; }
+    if (here === undefined || !onItsMap(v) || here.q !== v.walk[i].q || here.r !== v.walk[i].r) { log('voyage off its route: stopped'); end('stopped'); return; }
     const path = pathOf(v.walk, i, i + 1);
     if (path === undefined) { end('stopped'); return; }
     stepping = true;
@@ -1361,6 +1449,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
   const tick = () => {
     const v = cur();
     if (v === null) { clearAction(); return; }
+    // Never across the portal: a voyage of the other map ends where it stands.
+    if (!onItsMap(v)) { log('voyage not on the map shown: stopped'); end('stopped'); return; }
     if (v.enc !== undefined) { encHold(v); return; }
     v.spent++;
     v.left--;
@@ -1395,6 +1485,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     setVoyage(null);
     setEnding(e);
     clearAction();
+    // Stopped mid-haul over the portage: the vessel is moored at the road's nearer end, never left on it.
+    try { state.ship?.settlePortage?.(v.walk[v.at + 1]); } catch (err) { log('portage mooring failed', err); }
     // What the walk foraged (build .554), told once the voyage is over.
     try { state.stores?.forageFlush?.(); } catch {}
     if (how !== 'arrived' && how !== 'adrift' && !offlineNow() && !quiet) {
@@ -1417,7 +1509,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       return;
     }
     // The name as the hex is known on arrival (build .386: a point of interest discovered that second kept its "Hex (q, r)").
-    try { const last = v.walk[v.walk.length - 1]; const g = hexAt(last.q, last.r); const nm = g === undefined ? '' : nameOfHex(g); if (nm) { e.name = nm; e.nameAt = { q: last.q, r: last.r }; } } catch {}
+    try { const last = v.walk[v.walk.length - 1]; const g = hexOn(last.q, last.r, mOf(v)); const nm = g === undefined ? '' : nameOfHex(g); if (nm) { e.name = nm; e.nameAt = { q: last.q, r: last.r, ...mapPart(mOf(v)) }; } } catch {}
     // The receipt under the same name.
     try { const s = skill(); const r0 = s?.record.receipts?.[0]; if (r0 !== undefined && r0.at === e.at) { r0.name = e.name.slice(0, 200); if (e.nameAt !== undefined) r0.nameAt = { ...e.nameAt }; } } catch {}
     const r = chain.length > 0 ? runChain(chain) : { started: '', failed: [] };
@@ -1441,7 +1533,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const v = cur();
     if (v === null) return false;
     for (let k = v.at; k < v.walk.length; k++) {
-      if (!keys.has(terrainMod.hexKey(v.walk[k].q, v.walk[k].r))) continue;
+      if (!keys.has(terrainMod.hexKey(v.walk[k].q, v.walk[k].r, mOf(v)))) continue;
       log(`voyage stopped by the ice at step ${v.at}`);
       end('refused', { why });
       return true;
@@ -1621,17 +1713,27 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       const ticks = stepTicks(v);
       const here = map()?.playerPosition;
       const rec = state.recordAt?.(here);
-      const aboard = rec !== undefined && (rec.t === 'water' || rec.t === 'shoal');
+      // Hauled over the portage (the Abyss): in your vessel on a road hex.
+      // Read on the voyage's own map (a walk entry's `m` is its step's vessel).
+      const seaAt = (k) => { const r = state.recordAt?.({ q: v.walk[k].q, r: v.walk[k].r, ...mapPart(mOf(v)) }); return r !== undefined && (r.t === 'water' || r.t === 'shoal'); };
+      // A step in a vessel onto the portage's road (the Abyss) is a leg of its own: the haul.
+      const roadAt = (k) => { const m = v.walk[k].m; return m != null && m.hop === undefined && (m.m === 'boat' || m.m === 'ship') && !seaAt(k) && state.ship?.onRoad?.({ q: v.walk[k].q, r: v.walk[k].r, ...mapPart(mOf(v)) }) === true; };
+      // Hauled over the portage (the Abyss): in your vessel on a road hex, or on the step that takes it onto the road
+      // (the slot 8 check, .790: the first haul hex said "At sea" until you stood on the road).
+      // The step in progress decides (onto the road: hauled; off it into the water: afloat again), else where you stand.
+      const next = v.at + 1 < v.walk.length ? v.at + 1 : -1;
+      const hauledKind = next >= 0 ? (roadAt(next) ? v.walk[next].m.m : undefined) : state.ship?.hauled?.();
+      const aboard = hauledKind !== undefined || (rec !== undefined && (rec.t === 'water' || rec.t === 'shoal'));
       const where = rec === undefined ? '' : getLangString(terrainMod.recKey(rec));
-      const how = aboard ? t('MOD_VOY_CLOCK_AT_SEA', { hull: state.ship?.hullName?.(state.ship?.vessel?.(state.ship?.inVessel?.() ?? 'boat')) ?? '' }) : t('MOD_VOY_CLOCK_ON_LAND');
+      const hullNow = state.ship?.hullName?.(state.ship?.vessel?.(hauledKind ?? state.ship?.inVessel?.() ?? 'boat')) ?? '';
+      const how = hauledKind !== undefined ? t('MOD_VOY_PORTAGE_HAULING', { hull: hullNow }) : aboard ? t('MOD_VOY_CLOCK_AT_SEA', { hull: hullNow }) : t('MOD_VOY_CLOCK_ON_LAND');
       const legs = [];
       // The walk in runs of land and sea, the run in progress marked.
       let i = 0;
-      const seaAt = (k) => { const r = state.recordAt?.(v.walk[k]); return r !== undefined && (r.t === 'water' || r.t === 'shoal'); };
       // A fast-travel hop is its own leg, named as the plan names it (never "1 hex by land", the UI/UX review).
       const hops = hopsOf(v);
-      const kindAt = (k) => (hops[k] === true ? 'hop' : seaAt(k + 1) ? 'sea' : 'land');
-      const LEG_KEY = { sea: 'MOD_VOY_CLOCK_LEG_SEA', land: 'MOD_VOY_CLOCK_LEG_LAND' };
+      const kindAt = (k) => (hops[k] === true ? 'hop' : seaAt(k + 1) ? 'sea' : roadAt(k + 1) ? 'portage' : 'land');
+      const LEG_KEY = { sea: 'MOD_VOY_CLOCK_LEG_SEA', land: 'MOD_VOY_CLOCK_LEG_LAND', portage: 'MOD_VOY_PORTAGE_LEG' };
       while (i < v.walk.length - 1) {
         const kind = kindAt(i);
         let j = i;
@@ -1799,13 +1901,13 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       const v = cur();
       if (v === null) return;
       const here = map()?.playerPosition;
-      if (here === undefined || here.q !== v.walk[v.at].q || here.r !== v.walk[v.at].r) { log('saved voyage is off its route: ended'); end('stopped'); return; }
+      if (here === undefined || !onItsMap(v) || here.q !== v.walk[v.at].q || here.r !== v.walk[v.at].r) { log('saved voyage is off its route: ended'); end('stopped'); return; }
       if (game.activeAction !== skill()) { log('saved voyage had no active action: going on'); game.activeAction = skill(); game.renderQueue.activeSkills = true; }
       log(`voyage under way to ${v.name}: hex ${v.at + 1} of ${v.walk.length - 1}`);
     } catch (e) { log('voyage load check failed', e); }
   });
 
-  const api = { routeMs, routePricer, on, setOff, placeName: nameNow, changeCourse, tick, stop, tally, paid, shutPay, receipts, iceChanged, offlineMessages, running: () => cur() !== null, render, chip, optionsFor, labelOf, doingNow, routeInfo, duration, clockAt, stopHere, stepping: () => stepping, confirmFog, confirmSetOff, encDone, holdForEncounter,
+  const api = { routeMs, routePricer, priceText, on, setOff, placeName: nameNow, changeCourse, tick, stop, tally, paid, shutPay, receipts, iceChanged, offlineMessages, running: () => cur() !== null, render, chip, optionsFor, labelOf, doingNow, routeInfo, duration, clockAt, stopHere, stepping: () => stepping, confirmFog, confirmSetOff, encDone, holdForEncounter,
     /** A tow is under way (5b part two). */
     towing: () => cur()?.tow !== undefined,
     msLeft: () => { const v = cur(); return v === null ? 0 : msLeft(v); },
@@ -1823,7 +1925,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     seaHexMs: () => { if (!on()) return undefined; const hulls = [hullOf('ship'), hullOf('boat')].filter(Boolean); return hulls.length === 0 ? undefined : Math.min(...hulls.map(C.seaMs)); },
     landHexMs: () => (on() ? C.LAND_MS / Math.max(0.1, state.land?.speed?.() ?? 1) : undefined),
     // The map's route line (route-line.mjs, build .272): the walk split at the hex you are on, or null.
-    route: () => C.routeParts(cur()) };
+    route: () => { const v = cur(); return v !== null && onItsMap(v) ? C.routeParts(v) : null; } };
   state.clock = api;
   return api;
 }

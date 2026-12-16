@@ -52,28 +52,32 @@ export function blockedBy(record) {
  */
 export function settleAtSea(rec, here, { isSea, coast }) {
   const v = isObj(rec?.voyage) && Array.isArray(rec.voyage.walk) ? rec.voyage : null;
-  const from = v?.walk[v.at] ?? (isObj(rec?.adrift) ? rec.adrift : undefined);
+  // A walk entry's own `m` is its step's vessel; the voyage's `m` is the map it is sailed on.
+  const onWalk = (h) => (isHex(h) ? { q: h.q, r: h.r, ...mapPart(v) } : h);
+  const from = (v === null ? undefined : onWalk(v.walk[v.at])) ?? (isObj(rec?.adrift) ? rec.adrift : undefined);
   if (!isHex(from) || !isHex(here) || sameHex(from, here)) return rec;
   const lastSeaOnWay = () => {
     if (v === null) return undefined;
     let end = -1;
-    for (let i = v.at; i < v.walk.length; i++) if (sameHex(v.walk[i], here)) end = i;
-    for (let i = end; i >= v.at && end >= 0; i--) if (isSea(v.walk[i])) return v.walk[i];
+    for (let i = v.at; i < v.walk.length; i++) if (sameHex(onWalk(v.walk[i]), here)) end = i;
+    for (let i = end; i >= v.at && end >= 0; i--) if (isSea(onWalk(v.walk[i]))) return onWalk(v.walk[i]);
     return undefined;
   };
   const out = rec.adrift == null ? { ...rec } : { ...rec, adrift: null };
   const target = isSea(here) ? here : lastSeaOnWay() ?? coast(here);
   if (!isHex(target) || sameHex(target, from)) return out;
-  const to = { q: target.q, r: target.r };
+  const to = { q: target.q, r: target.r, ...mapPart(target) };
+  // A vessel moved keeps the map of where it goes, never the map it left.
+  const moved = (x, extra = {}) => { const { m: _left, ...rest } = x; return { ...rest, ...to, ...extra }; };
   const ship = isObj(rec.ship) ? rec.ship : null;
   const boat = isObj(rec.boat) ? rec.boat : null;
   if (ship !== null && sameHex(ship, from)) {
-    out.ship = { ...ship, ...to };
+    out.ship = moved(ship);
     // Two vessels share a hex only with the boat on the ship's deck.
-    if (boat?.aboard === true) out.boat = { ...boat, ...to };
+    if (boat?.aboard === true) out.boat = moved(boat);
     else if (boat !== null && sameHex(boat, to)) out.boat = { ...boat, aboard: true };
   } else if (boat !== null && boat.aboard !== true && sameHex(boat, from)) {
-    out.boat = { ...boat, ...to, ...(ship !== null && sameHex(ship, to) ? { aboard: true } : {}) };
+    out.boat = moved(boat, ship !== null && sameHex(ship, to) ? { aboard: true } : {});
   }
   return out;
 }
@@ -88,8 +92,11 @@ const TRAVEL = ['idle', 'with', 'walking'];
 const FOLKS_MAX = 64;
 const TRAITS_MAX = 24;
 const isHex = (h) => isObj(h) && Number.isInteger(h.q) && Number.isInteger(h.r);
-const hexCopy = (h) => (isHex(h) ? { q: h.q, r: h.r } : null);
-const sameHex = (a, b) => (a === null ? b === null : b !== null && a.q === b.q && a.r === b.r);
+const hexCopy = (h) => (isHex(h) ? { q: h.q, r: h.r, ...mapPart(h) } : null);
+// The two maps share coordinates: `m: 'abyss'` on the Abyss, none on the world map (a Folk's place has one from
+// Worker Folks API 17).
+const mapPart = (h) => (h?.m === 'abyss' ? { m: 'abyss' } : {});
+const sameHex = (a, b) => (a === null ? b === null : b !== null && a.q === b.q && a.r === b.r && (a.m === 'abyss') === (b.m === 'abyss'));
 /** A Folk's Voyage traits only ('voyage:…'), held and waiting alike, without repeats. */
 const voyageTraits = (list) => [...new Set((Array.isArray(list) ? list : []).filter((x) => typeof x === 'string' && x.startsWith('voyage:') && x.length <= 80))].slice(0, TRAITS_MAX);
 
@@ -150,14 +157,92 @@ const WHOLE_MAX = 4 * 1024 * 1024;
 /** Folks' whole code when it looks like one (its own checks run when Folks reads it), else null. */
 export const cleanWhole = (code) => (typeof code === 'string' && code.length <= WHOLE_MAX && code.startsWith(`${FOLKS_PREFIX}:`) ? code : null);
 
+// ---- the Abyss map ----------------------------------------------------------------------------------------------
+// The Abyss is a map of the game's own: Cartography keeps its survey, the places found on it and your hex there in the
+// game's save, under this mod's map. A save made without the mod drops that with the rest, so a backup keeps it too.
+// Null in a game without Into the Abyss, and in backups made before it was kept.
+
+const ABYSS_HEXES_MAX = 4096;
+const ABYSS_POIS_MAX = 512;
+const ABYSS_BONUSES_MAX = 256;
+const isInt16 = (n) => Number.isInteger(n) && n >= -32768 && n <= 32767;
+const isId = (s) => typeof s === 'string' && s !== '' && s.length <= 120;
+
+/**
+ * The Abyss part: `hexes` [[q, r, surveyXP]] for each hex with any survey, `pois` [[id, found 0|1, fast travel 0 none
+ * | 1 unlocked | 2 locked, survey order (-1 none), discovery moves left]], `bonuses` the map's mastery bonuses awarded
+ * (ids), `pos` [q, r] your hex on it or null. Junk and repeats dropped; null when it isn't one.
+ */
+export function cleanAbyss(a) {
+  if (!isObj(a)) return null;
+  const hexes = [];
+  const seen = new Set();
+  for (const h of Array.isArray(a.hexes) ? a.hexes : []) {
+    if (hexes.length >= ABYSS_HEXES_MAX) break;
+    if (!Array.isArray(h) || !isInt16(h[0]) || !isInt16(h[1]) || !(Number.isFinite(h[2]) && h[2] > 0)) continue;
+    const k = `${h[0]},${h[1]}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    hexes.push([h[0], h[1], h[2]]);
+  }
+  const pois = [];
+  const ids = new Set();
+  for (const p of Array.isArray(a.pois) ? a.pois : []) {
+    if (pois.length >= ABYSS_POIS_MAX) break;
+    if (!Array.isArray(p) || !isId(p[0]) || ids.has(p[0])) continue;
+    ids.add(p[0]);
+    const travel = [0, 1, 2].includes(p[2]) ? p[2] : 0;
+    pois.push([p[0], p[1] === 1 ? 1 : 0, travel, isInt16(p[3]) && p[3] >= -1 ? p[3] : -1, Number.isInteger(p[4]) && p[4] >= 0 && p[4] <= 255 ? p[4] : 0]);
+  }
+  const bonuses = [...new Set((Array.isArray(a.bonuses) ? a.bonuses : []).filter(isId))].slice(0, ABYSS_BONUSES_MAX);
+  const pos = Array.isArray(a.pos) && isInt16(a.pos[0]) && isInt16(a.pos[1]) ? [a.pos[0], a.pos[1]] : null;
+  return { hexes, pois, bonuses, pos };
+}
+
+/**
+ * What a restore does to the Abyss map, from the backup's part and the map now (both cleanAbyss's shape). Never less
+ * than now: survey gained since stays, and a place found since stays found.
+ * - `hexes` [[q, r, xp]]: hexes raised to the backup's survey.
+ * - `pois` [[id, found, travel, order, moves]]: places whose state changes; found or unlocked in either stays so, the
+ *   backup's survey order fills a place that has none now, its moves left come with a place found only in the backup.
+ * - `bonuses` [id]: mastery bonuses awarded in the backup and not now.
+ * - `pos` [q, r] or null: your hex on the Abyss in the backup, when it differs from the map's now (the game side moves
+ *   it only while you are on the other map: where you stand now is the game's, as on the world map).
+ * - `surveyed` the backup's surveyed hexes, `found` its places found (for the popups).
+ */
+export function abyssPlan(saved, now) {
+  const plan = { hexes: [], pois: [], bonuses: [], pos: null, surveyed: 0, found: 0 };
+  const b = cleanAbyss(saved);
+  if (b === null) return plan;
+  const n = cleanAbyss(now) ?? { hexes: [], pois: [], bonuses: [], pos: null };
+  plan.surveyed = b.hexes.length;
+  plan.found = b.pois.filter((p) => p[1] === 1).length;
+  const xpNow = new Map(n.hexes.map(([q, r, xp]) => [`${q},${r}`, xp]));
+  for (const [q, r, xp] of b.hexes) if (xp > (xpNow.get(`${q},${r}`) ?? 0)) plan.hexes.push([q, r, xp]);
+  const poiNow = new Map(n.pois.map((p) => [p[0], p]));
+  for (const p of b.pois) {
+    const c = poiNow.get(p[0]) ?? [p[0], 0, p[2] === 0 ? 0 : 2, -1, 0];
+    const found = c[1] === 1 || p[1] === 1 ? 1 : 0;
+    const travel = c[2] === 1 || p[2] === 1 ? 1 : c[2] !== 0 ? c[2] : p[2];
+    const order = c[3] === -1 ? p[3] : c[3];
+    const moves = c[1] === 0 && p[1] === 1 ? p[4] : c[4];
+    const out = [p[0], found, travel, order, moves];
+    if (out.some((x, i) => x !== c[i])) plan.pois.push(out);
+  }
+  const awarded = new Set(n.bonuses);
+  plan.bonuses = b.bonuses.filter((id) => !awarded.has(id));
+  if (b.pos !== null && (n.pos === null || n.pos[0] !== b.pos[0] || n.pos[1] !== b.pos[1])) plan.pos = b.pos;
+  return plan;
+}
+
 /**
  * The backup: `record` the Voyage save as its JSON text (so the save's own migrations read it back), `xp` the skill's,
  * `items` and `buys` Voyage's bank items and shop purchases ({ id: count }), `settings` the mod's settings by name,
  * `storage` its characterStorage by key, `folks` Worker Folks' side (cleanFolks; null without it), `whole` all of
- * Worker Folks as its own code (cleanWhole; null without it); `name` and `mode` the character, `mod` and `build` who
- * wrote it, `save` the record's version, `at` when (ms).
+ * Worker Folks as its own code (cleanWhole; null without it), `abyss` the Abyss map (cleanAbyss; null without it);
+ * `name` and `mode` the character, `mod` and `build` who wrote it, `save` the record's version, `at` when (ms).
  */
-export function make({ record, xp, items, buys, settings, storage, folks, whole, name, mode, mod, build, save, at }) {
+export function make({ record, xp, items, buys, settings, storage, folks, whole, abyss, name, mode, mod, build, save, at }) {
   return {
     f: FORMAT,
     mod: String(mod ?? ''),
@@ -174,6 +259,7 @@ export function make({ record, xp, items, buys, settings, storage, folks, whole,
     storage: isObj(storage) ? { ...storage } : {},
     folks: cleanFolks(folks),
     whole: cleanWhole(whole),
+    abyss: cleanAbyss(abyss),
   };
 }
 

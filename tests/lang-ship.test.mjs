@@ -62,15 +62,17 @@ test('goods, fight consumables and shop entries read from en.json, word for word
     assert.equal(en[`MOD_VOY_ITEM_${id.toUpperCase()}_NAME`], item.name, id);
     assert.equal(en[`MOD_VOY_ITEM_${id.toUpperCase()}_DESC`], item.customDescription, id);
   }
+  // The Abyss's own entries sit in their own package (registered apart, as they name Into the Abyss).
+  const shop = [...pkg.shopPurchases, ...json('data/abyss_shop.json').data.shopPurchases];
   for (const id of TEXT_SHOP) {
-    const buy = pkg.shopPurchases.find((p) => p.id === id);
+    const buy = shop.find((p) => p.id === id);
     assert.ok(buy, id);
     assert.equal(en[`MOD_VOY_SHOP_${id.toUpperCase()}_NAME`], buy.customName, id);
     assert.equal(en[`MOD_VOY_SHOP_${id.toUpperCase()}_DESC`], buy.customDescription, id);
   }
   // Every shop entry with its own words is on the list: a new one would otherwise stay English.
   const covered = new Set([...TEXT_SHOP]);
-  for (const p of pkg.shopPurchases) if (p.customName !== undefined) assert.ok(covered.has(p.id), p.id);
+  for (const p of shop) if (p.customName !== undefined) assert.ok(covered.has(p.id), p.id);
   const recipe = pkg.skillData.find((s) => s.skillID === 'melvorD:Herblore').data.recipes.find((r) => r.id === 'Bitter_Draught');
   assert.equal(en.MOD_VOY_RECIPE_BITTER_DRAUGHT, recipe.name);
 });

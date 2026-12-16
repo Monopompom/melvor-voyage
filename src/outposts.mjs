@@ -6,7 +6,7 @@
 // it follow; a tent stands on the map at the hex's lower left; the Journal lists it with the places, and Send a Folk
 // can pick it. Its store holds food and fuel outside your carry limit, shared from within a hex. Striking camp (within
 // a hex) puts the tent back in the bank and the store back in your stores up to the limit; the Folks stay. Outposts
-// live in the Voyage save (v21) as { "q,r": { food, fuel, at, build? } }.
+// live in the Voyage save (v21) as { "q,r": { food, fuel, at, build? } }; a tent on the Abyss is keyed "q,r,abyss".
 //
 // Pitching is not instant (build .367, the user): one Folk on the hex puts the tent up over BUILD_MS, online and
 // offline, its skill set aside meanwhile (a second Folk there keeps working) and given back when the tent is up. Until
@@ -23,8 +23,20 @@ const SWAL_DANGER = { ...SWAL_CLASS, confirmButton: 'btn btn-danger m-1' };
 export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const hexDistance = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
-  const same = (a, b) => a != null && b != null && a.q === b.q && a.r === b.r;
+  // Tents stand on either map, your own camps whatever Worker Folks keeps (a key "q,r,abyss" on the Abyss): a tent of
+  // one map is never near you on the other, and each map's camps are laid on that map's own table, wherever you are.
+  const hexDistance = (a, b) => terrainMod.mapDist(a, b);
+  const same = (a, b) => terrainMod.sameHex(a, b);
+  /** One map's table ('abyss', or undefined for the world map); undefined for the Abyss when it has none loaded. */
+  const tableOf = (m) => {
+    const tr = state.terrain;
+    if (tr === undefined) return undefined;
+    if (m !== 'abyss') return tr.for?.(undefined) ?? tr;
+    const ab = tr.for?.('abyss');
+    return ab === undefined || ab === (tr.home ?? tr.for?.(undefined)) ? undefined : ab;
+  };
+  /** Where you stand, as a saved coordinate with its map. */
+  const here = () => { const p = state.position(); return p == null ? p : terrainMod.at(p, state.mOf(p)); };
   const swalClass = (c) => (typeof createSwalCustomClass === 'function' ? createSwalCustomClass(c) : c);
   const media = () => ctx.getResourceUrl('assets/tent.webp');
 
@@ -46,7 +58,7 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
   const hexText = (h) => { try { const o = new HexCoords(h.q, h.r).to_oddq(); return `(${o.col},\u00a0${o.row})`; } catch { return `(${h.q},\u00a0${h.r})`; } };
   /** "Outpost, Grasslands (13, 15)": the land under the camp, as the table has it. */
   const nameOf = (h) => {
-    const rec = state.terrain?.base(h.q, h.r);
+    const rec = tableOf(h.m)?.base(h.q, h.r);
     let land = '';
     try { land = rec === undefined ? '' : getLangString(terrainMod.recKey(rec)); } catch {}
     return t('MOD_VOY_OUTPOST_NAME', { land, hex: hexText(h) }).trim();
@@ -64,11 +76,15 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
   };
 
   // ---- the camps on the map's table ----------------------------------------------------------------------------------
-  /** Lays the camps over the terrain and redraws what reads it. */
+  /**
+   * Lays each map's camps over its own table and redraws what reads it. The Abyss's tents wait in the save while the
+   * Abyss has no table (Into the Abyss off): they come back with it.
+   */
   const sync = () => {
     if (state.terrain === undefined) return;
     const recs = Object.keys(O.standing(outposts())).map((k) => O.campRecord({ ...O.parseKey(k), f: [] }));
-    state.terrain.setAdditions(recs);
+    tableOf(undefined)?.setAdditions(recs.filter((r) => r.m !== 'abyss'));
+    tableOf('abyss')?.setAdditions(recs.filter((r) => r.m === 'abyss'));
     try { state.knowledge?.bump?.(); } catch {}
     try { state.overlay?.refresh?.(); } catch {}
     refreshMarkers();
@@ -100,7 +116,8 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
   const pitchHere = () => {
     const pos = state.position();
     if (!usable() || pos === undefined) return 'unknown';
-    const act = O.pitchAction({ tents: tents(), outposts: outposts(), level: level(), rec: state.terrain.base(pos.q, pos.r) });
+    // The table of the map you stand on: an Abyss record carries its map, so the tent gets the Abyss's key.
+    const act = O.pitchAction({ tents: tents(), outposts: outposts(), level: level(), rec: tableOf(state.mOf(pos))?.base(pos.q, pos.r) });
     if (act === 'pitch' && state.crew?.busy?.() !== undefined) return 'busy';
     return act;
   };
@@ -116,7 +133,7 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
     if (item === undefined) return false;
     if (folk === undefined) {
       game.bank.removeItemQuantity(item, 1, true);
-      setOutposts({ ...outposts(), [O.keyOf(pos.q, pos.r)]: O.newOutpost(now(), O.YOU) }, false);
+      setOutposts({ ...outposts(), [O.keyOf(pos.q, pos.r, state.mOf(pos))]: O.newOutpost(now(), O.YOU) }, false);
       refreshMarkers();
       log(`tent going up at (${pos.q},${pos.r}) by you`);
       notify(t('MOD_VOY_OUTPOST_BUILD_START_YOU', { time: duration(O.BUILD_MS) }));
@@ -125,7 +142,7 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
     const skill = folk.skillId;
     if (skill !== null && folksApi()?.assign(folk.id, null) === false) return false;
     game.bank.removeItemQuantity(item, 1, true);
-    setOutposts({ ...outposts(), [O.keyOf(pos.q, pos.r)]: O.newOutpost(now(), folk.id, skill) }, false);
+    setOutposts({ ...outposts(), [O.keyOf(pos.q, pos.r, state.mOf(pos))]: O.newOutpost(now(), folk.id, skill) }, false);
     refreshMarkers();
     log(`tent going up at (${pos.q},${pos.r}) by ${folk.name}${skill === null ? '' : `, ${skill} set aside`}`);
     notify(t('MOD_VOY_OUTPOST_BUILD_START', { name: folk.name, time: duration(O.BUILD_MS) }));
@@ -206,7 +223,7 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
     for (const [key, o] of Object.entries(outposts())) {
       if (!O.isBuilding(o)) continue;
       if (O.byYou(o)) {
-        const step = O.yourStep(o, key, state.position(), now());
+        const step = O.yourStep(o, key, here(), now());
         if (step === 'up') finishBuild(key);
         else if (step === 'stop') stopBuild(key, 'left');
         continue;
@@ -511,8 +528,10 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
       const layer = cartographyMap.markerLayer;
       const map = cartographyMap._lastDrawnMap ?? game.cartography?.activeMap;
       if (layer === undefined || map === undefined) return;
-      // A tent going up stands faded until it is up.
-      const want = usable() ? [...list(), ...building().map((b) => ({ ...b, going: true }))] : [];
+      // A tent going up stands faded until it is up. Only the drawn map's tents: one of the other map is never drawn at
+      // the same numbers here.
+      const drawnM = state.mOf({ map });
+      const want = usable() ? [...list(), ...building().map((b) => ({ ...b, going: true }))].filter((o) => o.m === drawnM) : [];
       for (const [key, sp] of sprites) {
         if (want.some((o) => o.key === key)) continue;
         try { sp.destroy(); } catch {}
@@ -545,6 +564,8 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
     } catch (e) { log('tent markers failed', e); }
   };
   ctx.patch(WorldMapDisplayElement, 'movePlayerMarker').after(() => refreshMarkers());
+  // Through the portal: the tents go when the Abyss is drawn and come back with the world map.
+  state.mapSwitchHooks?.push(() => refreshMarkers());
   ctx.onInterfaceReady(async () => {
     try {
       const img = new Image();

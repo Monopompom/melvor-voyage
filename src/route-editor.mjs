@@ -35,10 +35,14 @@ export function install(ctx, { state, M, W, N, helpLayout, log }) {
 
   // ---- what can stop it saving ---------------------------------------------------------------------------------------
   const problemText = (stops, p, id) => {
+    // A route on the Abyss needs the Abyss's own Licence (the user, 16 Dec 2026): named first, nothing else matters yet.
+    const licence = id === undefined ? undefined : couriers().licenceRefusal?.(id, stops);
+    if (licence !== undefined) return licence;
     const problem = M.routeProblem(stops);
     if (problem === 'few') return t('MOD_VOY_ROUTE_FEW');
     if (problem === 'noBank') return t('MOD_VOY_ROUTE_NO_BANK');
     if (problem === 'repeat') return t('MOD_VOY_ROUTE_SAME');
+    if (problem === 'maps') return t('MOD_VOY_ROUTE_ONE_MAP');
     if (problem !== undefined) return t('MOD_VOY_ROUTE_UNREADABLE');
     if (p?.noRoad === true) return t('MOD_VOY_ROUTE_NO_ROAD_SAVE');
     // A bank stop whose way on the places could never feed, even full (round 5): it would stand there for good.
@@ -216,7 +220,10 @@ export function install(ctx, { state, M, W, N, helpLayout, log }) {
     if (saved !== undefined && saved.retired !== true && sameRoute(editing.stops, saved.pending ?? saved.stops)) { lend(); close(); return; }
     const problem = c.setRoute(editing.id, editing.stops);
     if (problem === undefined) { lend(); close(); return; }
-    editing = { ...editing, note: problemText(editing.stops, undefined, editing.id) || t('MOD_VOY_ROUTE_UNREADABLE') };
+    const why = problem === 'licence' ? c.licenceRefusal?.(editing.id, editing.stops) ?? ''
+      : problem === 'otherMap' ? t('MOD_VOY_COURIER_OTHER_MAP', { name: folk(editing.id)?.name ?? '' })
+      : problem === 'abyss' ? t('MOD_VOY_COURIER_ABYSS', { home: state.abyss?.names?.().home ?? 'Melvor' }) : problemText(editing.stops, undefined, editing.id);
+    editing = { ...editing, note: why || t('MOD_VOY_ROUTE_UNREADABLE') };
     render();
   };
   const setFolded = (on) => {
@@ -267,7 +274,15 @@ export function install(ctx, { state, M, W, N, helpLayout, log }) {
 
   /** A tap on the map while editing: what stands on that hex becomes a stop, or a choice when several do. */
   const tapped = (hex) => {
-    const found = couriers().stopsHere(editing.id, { q: hex.q, r: hex.r });
+    // A route keeps to the map its courier walks: no road crosses the portal. With a Worker Folks that keeps no map,
+    // that is the world map, and a hex of the Abyss is never a stop.
+    const m = state.mOf?.(hex) === 'abyss' ? 'abyss' : undefined;
+    if (m === 'abyss' && state.folksMapOk?.() !== true) { refuse(t('MOD_VOY_COURIER_ABYSS', { home: state.abyss?.names?.().home ?? 'Melvor' })); return; }
+    if (m !== (couriers().courierMap?.(editing.id) ?? undefined)) { refuse(t('MOD_VOY_ROUTE_ONE_MAP')); return; }
+    // No stop is added on the Abyss without the Abyss's own Licence: the reason names it.
+    const licence = couriers().licenceRefusal?.(editing.id, editing.stops);
+    if (licence !== undefined) { refuse(licence); return; }
+    const found = couriers().stopsHere(editing.id, m === 'abyss' ? { q: hex.q, r: hex.r, m } : { q: hex.q, r: hex.r });
     if (found.length === 1) { add(found[0]); return; }
     if (found.length === 0) { refuse(t('MOD_VOY_ROUTE_NOTHING')); return; }
     editing = { ...editing, choices: found, note: '' };
@@ -305,8 +320,10 @@ export function install(ctx, { state, M, W, N, helpLayout, log }) {
     if (lineMemo?.version === version) return lineMemo.value;
     const c = couriers();
     const p = editing.stops.length >= 2 ? c.preview(editing.id, editing.stops) : undefined;
-    const marks = editing.stops.map((s) => (s.kind === 'bank' ? { q: s.q, r: s.r } : s.kind === 'folk' ? folk(s.id)?.place : state.outposts?.list?.().find((x) => x.key === s.key))).filter((h) => h != null);
-    lineMemo = { version, value: { key: `edit${version}`, lines: p?.lines ?? [], marks } };
+    // On the courier's map only (the map draws the line there): a stop away on the other map has no mark.
+    const m = c.courierMap?.(editing.id);
+    const marks = editing.stops.map((s) => c.stopPlace?.(s)).filter((h) => h != null && state.mOf?.(h) === m).map((h) => ({ q: h.q, r: h.r }));
+    lineMemo = { version, value: { key: `edit${version}`, lines: p?.lines ?? [], marks, m } };
     return lineMemo.value;
   };
 

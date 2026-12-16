@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TOW_KINDS as ADRIFT_TOWS } from '../src/adrift-model.mjs';
 import { durationText } from '../src/clock-model.mjs';
+import * as C from '../src/clock-model.mjs';
 import {
   TICK_MS, LAND_MS, SEA_MS, groundFactor, seaMs, stepMs, ticksOf, routeMs, durationParts, clockText, clockNow, gameClockSeed,
   cleanChoice, sameChoice, cleanChain, cleanVoyage, cleanEnding, cleanNameAt, ticksLeft, TOW_KINDS, TALLY_FIELDS, cleanTally, addTally, STORM_WAIT_STEP_MS, STORM_WAIT_MAX_MS, stormWaitMs,
@@ -270,4 +271,17 @@ test('nameAt (build .703): a voyage and its ending keep the hex their name belon
     assert.equal('nameAt' in cleanVoyage({ walk, name: 'Port', nameAt: junk }), false);
     assert.equal('nameAt' in cleanEnding({ name: 'Port', nameAt: junk }), false);
   }
+});
+
+test('the Abyss: a voyage, its name\'s hex and its route line keep the map they are on', () => {
+  const walk = [{ q: 0, r: 0 }, { q: 1, r: 0, m: { m: 'boat' } }, { q: 2, r: 0 }];
+  const v = cleanVoyage({ walk, m: 'abyss', nameAt: { q: 2, r: 0, m: 'abyss' } });
+  assert.equal(v.m, 'abyss');
+  assert.deepEqual(v.nameAt, { q: 2, r: 0, m: 'abyss' });
+  assert.deepEqual(v.walk[1].m, { m: 'boat' }, 'a step\'s own m is still its vessel');
+  assert.equal(cleanVoyage({ walk }).m, undefined, 'a voyage saved before the Abyss is the world map\'s');
+  assert.equal(cleanVoyage({ walk, m: 'moon' }).m, undefined);
+  assert.deepEqual(cleanNameAt({ q: 1, r: 2 }), { q: 1, r: 2 });
+  assert.equal(C.routeParts(v).m, 'abyss');
+  assert.equal(C.routeParts(cleanVoyage({ walk })).m, undefined);
 });

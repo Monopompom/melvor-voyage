@@ -24,7 +24,9 @@ const recs = new Map([
   ['5,0', { q: 5, r: 0, t: 'beach', f: ['port'] }],
   ['6,0', { q: 6, r: 0, t: 'beach', f: [] }],
 ]);
-const terrainMod = { hexDistance: (a, b) => Math.abs(a.q - b.q) + Math.abs(a.r - b.r) };
+// A hex on the Abyss carries m: 'abyss'; a Folk's saved place never does (a world hex), so the two are never near.
+const mapOf = (x) => (x?.m === 'abyss' ? 'abyss' : undefined);
+const terrainMod = { hexDistance: (a, b) => Math.abs(a.q - b.q) + Math.abs(a.r - b.r), mapDist: (a, b) => (mapOf(a) !== mapOf(b) ? Infinity : Math.abs(a.q - b.q) + Math.abs(a.r - b.r)) };
 
 function fakeFolks(version = 10) {
   const listeners = {};
@@ -64,6 +66,9 @@ function setup(fake, { haulSetting = true } = {}) {
     listeners: [],
     pos: { q: 0, r: 0 },
     position() { return this.pos; },
+    mOf: mapOf,
+    shownMap: undefined,
+    mapM() { return this.shownMap; },
     recordAt: (p) => recs.get(`${p.q},${p.r}`),
     terrain: { neighbours: (q, r) => [recs.get(`${q - 1},${r}`), recs.get(`${q + 1},${r}`)].filter(Boolean) },
     overlay: { folksChanged: () => {} },
@@ -314,4 +319,21 @@ test('a settings change while Voyage is still loading empties nothing: a reload 
   state.listeners.forEach((fn) => fn());
   assert.ok(fake.calls.includes('empty:all'), 'a real switch-off still empties');
   assert.equal(stoodDown, 1, 'and takes couriers off first');
+});
+
+test('the Abyss: you there are never near a Folk at home, whatever the numbers; the map marks only its own Folks', () => {
+  const fake = fakeFolks();
+  const { out, state } = setup(fake);
+  state.pos = { q: 1, r: 0, m: 'abyss' };
+  state.shownMap = 'abyss';
+  out.afterMove();
+  assert.deepEqual(fake.calls.filter((c) => c.startsWith('collect')), [], 'nothing collected across the maps');
+  assert.equal(out.panelHtml(), '', 'no rows for the Folks at home');
+  fake.rooms.a = { ...fake.rooms.a, state: 'full' };
+  assert.equal(out.markAt(1, 0), undefined, 'the Abyss hex at the same numbers has no Folk');
+  assert.equal(out.markAt(1, 0, undefined), 'full', 'asked for the world map');
+  state.pos = { q: 0, r: 0 };
+  state.shownMap = undefined;
+  out.afterMove();
+  assert.deepEqual(fake.calls.filter((c) => c.startsWith('collect')), ['collect:a'], 'back home, it collects as before');
 });

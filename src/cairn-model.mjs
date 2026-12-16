@@ -58,6 +58,8 @@ export function cleanCairn(c) {
   };
   const guard = cleanGuard(c.guard);
   if (guard !== undefined) out.guard = guard;
+  // The map it lies on: 'abyss', or none for the world map (every cairn saved before the Abyss).
+  if (c.m === 'abyss') out.m = 'abyss';
   return out;
 }
 
@@ -75,13 +77,13 @@ export function cleanCairns(raw) {
 }
 
 /**
- * A new cairn from what Worker Folks' death keeper hands over: `gear` [{ slot, itemId, qty }], `room` { haul, stock,
+ * A new cairn from what Worker Folks' death keeper hands over (`hex` { q, r, m? }, `m` 'abyss' on the Abyss): `gear` [{ slot, itemId, qty }], `room` { haul, stock,
  * town } of [{ itemId, qty }], `purse` [{ currencyId, amount }]. `guard` { band, ground, tier } for a band's kill.
  * Undefined when the Folk had nothing (no cairn: Worker Folks keeps its plain death line).
  */
 export function makeCairn({ folkId, name, hex, at, cause, guard, gear, room, purse }) {
   const items = [...(gear ?? []), ...(room?.haul ?? []), ...(room?.stock ?? []), ...(room?.town ?? [])];
-  return cleanCairn({ id: `${folkId}@${Math.floor(at)}`, folk: folkId, name, q: hex?.q, r: hex?.r, at, cause, guard, items, purse });
+  return cleanCairn({ id: `${folkId}@${Math.floor(at)}`, folk: folkId, name, q: hex?.q, r: hex?.r, m: hex?.m, at, cause, guard, items, purse });
 }
 
 /**

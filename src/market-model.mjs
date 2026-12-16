@@ -34,6 +34,29 @@ export function marketsOf(hexes, isTradePlace) {
   return [...out.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
+/**
+ * The Abyss's markets (Into the Abyss): its trading places, keyed by the town's own name where it has no point of
+ * interest (the Crimson Village is a town of the map, not of the game). [{ id, port, q, r, m: 'abyss', coin: 'ap' }]:
+ * their goods are the abyssal ones, sold for Abyssal Pieces.
+ */
+// The village's quay (its pier on the sea the vessels sail) trades as the village does: one market, two hexes.
+export const ABYSS_TOWN_IDS = { '23,-3': 'CrimsonVillage', '24,-6': 'CrimsonVillage' };
+/** The market id of an Abyss trading hex: the town's own name, its place's, else one made of its numbers. */
+export const abyssMarketId = (h) => ABYSS_TOWN_IDS[`${h.q},${h.r}`] ?? marketOf(h.poi) ?? `Abyss_${h.q}_${h.r < 0 ? `m${-h.r}` : h.r}`;
+export function abyssMarketsOf(hexes, isTradePlace) {
+  const out = new Map();
+  for (const h of hexes) {
+    if (!isTradePlace(h)) continue;
+    const id = abyssMarketId(h);
+    if (out.has(id)) continue;
+    // A town by the sea counts as a port for its list: its fish is cheap.
+    out.set(id, { id, port: (Array.isArray(h.f) && h.f.includes('port')) || h.coast === true, q: h.q, r: h.r, m: 'abyss', coin: 'ap' });
+  }
+  return [...out.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+/** The key of a hex on either map, as the journal writes its places: "q,r", "a:q,r" on the Abyss. */
+export const placeKey = (q, r, m) => (m === 'abyss' ? `a:${q},${r}` : `${q},${r}`);
+
 function rng(seed) {
   let a = seed >>> 0;
   return () => {

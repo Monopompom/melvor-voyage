@@ -206,11 +206,14 @@ export function install(ctx, { state, terrainMod, log }) {
     setView({ s: scale, x: w / 2 - c.x * scale, y: hh / 2 - c.y * scale });
   };
 
+  // A heat map shows one map, the one its finds are on (`m`: undefined the world map, 'abyss' the Abyss), drawn from its
+  // table wherever the player stands; "you" is shown only while you are on it.
+  const tableOf = (m) => (state.terrain?.for === undefined ? state.terrain : state.terrain.for(m === 'abyss' ? 'abyss' : undefined));
   /** "(12, 15) · Grasslands · found here" for the hex under the pointer. */
   const info = (h) => {
     const m = current;
     const key = `${h.q},${h.r}`;
-    const rec = state.terrain?.get(h.q, h.r);
+    const rec = tableOf(m.m)?.get(h.q, h.r);
     if (rec === undefined) { m.infoEl.textContent = t('MOD_VOY_JOURNAL_HEAT_HELP'); return; }
     const bits = [m.describe(h.q, h.r)];
     if (m.foundKeys.has(key)) bits.push(t('MOD_VOY_JOURNAL_HEAT_FOUND_HERE'));
@@ -231,14 +234,17 @@ export function install(ctx, { state, terrainMod, log }) {
 
   /**
    * Opens the map over `container` (the journal's root). `found`, `missed` and `charted` (the whole charted country,
-   * build .116) are [{ q, r }]; `describe(q, r)` names
+   * build .116) are [{ q, r }] of map `m` (undefined: the world map; 'abyss' the Abyss, whose table is drawn instead);
+   * `describe(q, r)` names
    * a hex ("(12, 15) · Grasslands"); `surveyed(q, r)` says whether its land shows yet; `onClose` runs after it closes.
    */
-  const open = ({ container, title, media, found = [], missed = [], charted = [], describe, surveyed, onClose }) => {
+  const open = ({ container, title, media, m: onMap, found = [], missed = [], charted = [], describe, surveyed, onClose }) => {
     try {
       close();
-      if (state.terrain === undefined) return;
-      const hexes = [...state.terrain.all()];
+      const mapM = onMap === 'abyss' ? 'abyss' : undefined;
+      const table = tableOf(mapM);
+      if (table === undefined) return;
+      const hexes = [...table.all()];
       const el = document.createElement('div');
       el.className = 'vj-heat';
       el.setAttribute('role', 'dialog');
@@ -269,10 +275,10 @@ export function install(ctx, { state, terrainMod, log }) {
       const surveyedSet = new Set();
       for (const rec of hexes) { try { if (surveyed?.(rec.q, rec.r)) surveyedSet.add(`${rec.q},${rec.r}`); } catch {} }
       current = {
-        el, canvas, hexes, found, missed, charted, chartedKeys: new Set(charted.map((h) => `${h.q},${h.r}`)), describe: describe ?? ((q, r) => `(${q}, ${r})`), onClose,
+        el, canvas, hexes, m: mapM, found, missed, charted, chartedKeys: new Set(charted.map((h) => `${h.q},${h.r}`)), describe: describe ?? ((q, r) => `(${q}, ${r})`), onClose,
         surveyed: (q, r) => surveyedSet.has(`${q},${r}`),
         foundKeys: new Set(found.map((h) => `${h.q},${h.r}`)), missedKeys: new Set(missed.map((h) => `${h.q},${h.r}`)),
-        me: state.position?.(), all, b: all, glow: makeGlow(found, all), view: { s: 1, x: 0, y: 0 }, minS: 0.01, frame: 0,
+        me: (() => { const p = state.position?.(); return p == null || (state.mOf?.(p) === 'abyss' ? 'abyss' : undefined) !== mapM ? undefined : p; })(), all, b: all, glow: makeGlow(found, all), view: { s: 1, x: 0, y: 0 }, minS: 0.01, frame: 0,
         infoEl: el.querySelector('.vj-heat-info'), hover: undefined,
       };
       const m = current;

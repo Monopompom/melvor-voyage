@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CHART_SHARE, perAction, seas, seaNeighbours, chartsAt, chartPrice, rumourTarget, ringOf, RUMOUR_HOURS, STAR_CHANCE, starChance, seaAt } from '../src/charts-model.mjs';
+import { CHART_SHARE, perAction, seas, seaNeighbours, chartsAt, chartPrice, rumourTarget, ringOf, RUMOUR_HOURS, STAR_CHANCE, starChance, seaAt, abyssAnchor, ABYSS_SEA, talkOf, ABYSS_TALK } from '../src/charts-model.mjs';
 import { chartChance } from '../src/journal-model.mjs';
 
 const table = JSON.parse(readFileSync(new URL('../data/hex_terrain.json', import.meta.url), 'utf8'));
@@ -82,4 +82,49 @@ test('the Starlit Chart (phase 4 wrap-up): 1 in 1,000 lit sea hexes, at most one
   assert.equal(seaAt(map, { q: 8, r: 0 }), 'B', 'on land: the nearest sea');
   assert.equal(seaAt(map, undefined), undefined);
   assert.equal(seaAt({}, { q: 0, r: 0 }), undefined);
+});
+
+test('the Abyss: its waters are named after the shore places, not its few piers (no Depth); every Abyss sea hex in one', () => {
+  const abyss = JSON.parse(readFileSync(new URL('../data/abyss_terrain.json', import.meta.url), 'utf8')).hexes;
+  const aKey = new Map(abyss.map((h) => [`${h.q},${h.r}`, h]));
+  // Its piers (port hexes since 16 Dec 2026) are too few to name its waters: the Abyss keeps its own rule.
+  assert.deepEqual(Object.keys(seas(abyss)).sort(), ['DarkDescent', 'SmoggyPlain', 'SwirlingGate', 'WhisperingSea', 'WhisperwindCove'], 'with the world rule only the named piers anchor a sea');
+  const map = seas(abyss, [], abyssAnchor);
+  const keys = Object.keys(map);
+  assert.ok(keys.length >= 5, `${keys.length} Abyss seas`);
+  for (const k of keys) {
+    assert.ok(k.startsWith(ABYSS_SEA), k);
+    assert.ok(!/^a:Depth\d/.test(k), `${k}: the Depths name no sea`);
+    assert.equal(aKey.get(`${map[k][0].q},${map[k][0].r}`).poi, k.slice(ABYSS_SEA.length), 'the place first');
+  }
+  const seen = new Set();
+  for (const list of Object.values(map)) for (const h of list) { const k = `${h.q},${h.r}`; assert.ok(!seen.has(k), `${k} in two seas`); seen.add(k); }
+  // The water reached from a shore place: all of it but the odd pond no place touches.
+  const water = abyss.filter((h) => h.t === 'water');
+  const inSea = water.filter((h) => seen.has(`${h.q},${h.r}`)).length;
+  assert.ok(inSea / water.length > 0.9, `only ${inSea} of ${water.length} Abyss water hexes in a sea`);
+  // The town's board sells the waters nearest it.
+  const town = abyss.find((h) => (h.f ?? []).includes('city'));
+  const own = seaAt(map, { q: town.q, r: town.r }); // the model's seas carry no map; the runtime stamps it on
+  assert.ok(own !== undefined);
+  assert.equal(chartsAt(own, map, seaNeighbours(map))[0], own);
+  // The world's seas are as before: the Abyss rule is never applied to them.
+  assert.equal(seas(hexes, ['FakePort'], abyssAnchor).BeginningPort, undefined);
+});
+
+test('who hears talk: a port gives a Sailor\'s Rumour, a town a Tavern Tale; on the Abyss its camp and fisherman too', () => {
+  const isTrade = (x) => Array.isArray(x.f) && x.f.some((f) => ['city', 'capital', 'port', 'market'].includes(f));
+  assert.equal(talkOf([{ f: ['port'] }, { f: [] }], isTrade), 'sailor');
+  assert.equal(talkOf([{ f: ['city'] }, undefined], isTrade), 'tavern');
+  assert.equal(talkOf([{ f: ['forest'] }], isTrade), undefined);
+  assert.equal(talkOf([{ f: ['city'], cloud: true }], isTrade), undefined, 'cloud hears nothing');
+  assert.equal(talkOf([{ f: ['camp'] }], isTrade), undefined, 'a camp at home is no trading place');
+  assert.equal(talkOf([{ f: ['camp'] }], isTrade, true), 'tavern');
+  assert.equal(talkOf([{ f: ['fisherman'] }, { f: ['city'] }], isTrade, true), 'sailor');
+  assert.ok(ABYSS_TALK.includes('fisherman'));
+});
+
+test('distances across maps: a hex of the Abyss is never near a world hex', () => {
+  assert.equal(rumourTarget({ q: 3, r: 0, m: 'abyss' }, [{ q: 3, r: 0 }, { q: 9, r: 9, m: 'abyss' }]).q, 9);
+  assert.equal(seaAt({ A: [{ q: 0, r: 0 }] }, { q: 0, r: 0, m: 'abyss' }), undefined);
 });

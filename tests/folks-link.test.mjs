@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { folksApi, folkDoing, FOLKS_API_MIN, COURIER_JOB } from '../src/folks-link.mjs';
+import { folksApi, folkDoing, FOLKS_API_MIN, COURIER_JOB, FOLKS_MAP_API, folksMapOk } from '../src/folks-link.mjs';
 import { COURIER_JOB as MODEL_COURIER_JOB } from '../src/courier-model.mjs';
 
 test('Worker Folks API: used only when present and new enough; an older one is named once (build .314)', () => {
@@ -46,4 +46,15 @@ test('runtime modules have no static relative imports: the game skips a mod whos
     const text = readFileSync(f, 'utf8');
     assert.doesNotMatch(text, /^\s*(import\s[^;]*?from\s*|import\s*|export\s[^;]*?from\s*)['"]\.{1,2}\//m, String(f));
   }
+});
+
+test('Folks on the Abyss: only a Worker Folks API that keeps a place\'s map (v17) lets them live there', () => {
+  assert.equal(FOLKS_MAP_API, 17);
+  assert.equal(folksMapOk(undefined), false);
+  assert.equal(folksMapOk(null), false);
+  assert.equal(folksMapOk({}), false);
+  assert.equal(folksMapOk({ version: 16 }), false);
+  assert.equal(folksMapOk({ version: '17' }), false, 'a version that is not a number is not read');
+  assert.equal(folksMapOk({ version: 17 }), true);
+  assert.equal(folksMapOk({ version: 18 }), true);
 });

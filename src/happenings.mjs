@@ -6,6 +6,10 @@
 //
 // The knowledge rule: you are told only of happenings at markets you know, and only once the news has reached you
 // (half an hour of game time a hex from where you stand). Standing at a market you see its happening at once.
+//
+// Two maps (Into the Abyss): the Crimson Village has shortages of abyssal goods (those sold for Abyssal Pieces) once
+// you know its market; news crosses the portal (counted as a step). The Abyss has no seasons, so no festival there,
+// and its seas are no chart seas, so no blockade.
 
 /** How long the live happenings read for the prices are kept (the bank asks a price per item it draws). */
 const VIEW_MS = 500;
@@ -51,17 +55,24 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
     const out = [];
     for (const [id, [kind]] of M().goods()) {
       const item = game.items.getObjectByID(id);
-      if (!M().pressable(item)) continue;
+      // Its coin: GP goods for the world's markets, abyssal goods (Abyssal Pieces) for the Abyss's.
+      const coin = M().coinOf?.(item) ?? 'gp';
+      if (!M().pressable(item, { coin })) continue;
       let had = (game.bank.items.get(item)?.quantity ?? 0) > 0;
       // ⚠ to see in game: the game's own count of an item found.
       if (!had) { try { had = game.stats.itemFindCount(item) > 0; } catch {} }
-      if (had) out.push({ id, kind, value: item.sellsFor?.quantity ?? 0 });
+      if (had) out.push({ id, kind, value: item.sellsFor?.quantity ?? 0, coin });
     }
     return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   };
+  /** The markets a slot may roll at: the world's, and an Abyss market once you know it (it never takes a world slot before). */
+  const rollMarkets = () => {
+    const known = new Set((M().known?.() ?? []).map((m) => m.id));
+    return M().all().filter((m) => m.m !== 'abyss' || known.has(m.id));
+  };
   const rollCtx = () => ({
     seed: seedOf(),
-    markets: M().all().map((m) => ({ id: m.id, depth: M().depth(m), cheap: Object.entries(m.prices).filter(([, p]) => p < 100).map(([c]) => c) })),
+    markets: rollMarkets().map((m) => ({ id: m.id, depth: M().depth(m), cheap: Object.entries(m.prices).filter(([, p]) => p < 100).map(([c]) => c), ...(m.coin === undefined ? {} : { coin: m.coin }) })),
     items: owned(),
     seas: Object.entries(R()?.SEA_TIER ?? {}).map(([id, tier]) => ({ id, tier, weight: hexesOn(id) })),
     bands: (() => { try { return state.encounters?.E?.bandsOf?.('sea') ?? []; } catch { return []; } })(),
@@ -83,7 +94,8 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
   };
 
   // ---- festivals --------------------------------------------------------------------------------------------------
-  const cities = () => M().all().filter((m) => ['city', 'capital'].includes(M().sizeOf(m))).map((m) => m.id).sort();
+  // The Abyss has no seasons: its town holds no season's festival.
+  const cities = () => M().all().filter((m) => m.m !== 'abyss' && ['city', 'capital'].includes(M().sizeOf(m))).map((m) => m.id).sort();
   /** The season festivals follow now: Township's (its start kept in the save), else the mod's own. */
   const seasonNow = (d, now) => {
     let w;
@@ -163,7 +175,7 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
    * pressure): { pct, kind } or undefined when nothing is on there for the item.
    */
   const adjust = (m, item, qty, pct) => {
-    if (!M().pressable(item)) return undefined;
+    if (!M().pressable(item, m)) return undefined;
     const fest = festivalAt(m.id, item);
     const base = fest === undefined ? pct : pct * H.FESTIVAL_MULT;
     const sh = shortageAt(m.id, item.id);
@@ -200,7 +212,7 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
 
   /** The Sell block's lines for an item at the market here (HTML): a shortage, a festival. */
   const sellLines = (m, item) => {
-    if (!on() || !M().pressable(item)) return [];
+    if (!on() || !M().pressable(item, m)) return [];
     const { now } = current();
     const out = [];
     const sh = shortageAt(m.id, item.id);
@@ -213,7 +225,16 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
 
   // ---- the news ---------------------------------------------------------------------------------------------------
   const marketById = (id) => M().all().find((m) => m.id === id);
-  const away = (m) => { const pos = state.position?.(); const d = pos === undefined || m === undefined ? undefined : terrainMod.hexDistance(pos, m); return Number.isFinite(d) ? d : undefined; };
+  // News crosses the portal, the step through counted as a hex (a market keeps its map in `m`). The sea under you on
+  // the Abyss is no chart sea, though its numbers match one.
+  const away = (m) => {
+    const pos = state.position?.();
+    if (pos === undefined || m === undefined) return undefined;
+    const d = state.abyss?.crossDist !== undefined ? state.abyss.crossDist(pos, m) : (terrainMod.mapDist ?? terrainMod.hexDistance)(pos, m);
+    return Number.isFinite(d) ? d : undefined;
+  };
+  const seaUnder = () => { if (state.onAbyss?.() === true) return undefined; try { return state.charts?.seaAt?.(state.position?.()); } catch { return undefined; } };
+  const worldMap = () => { try { return game.cartography.worldMaps?.getObjectByID(state.terrain?.for?.(undefined)?.meta?.mapId ?? state.terrain?.meta?.mapId) ?? game.cartography.activeMap; } catch { return undefined; } };
   /**
    * What you have heard of now: [{ h, m, hexes }] at the markets you know, once the news reached where you stand (the
    * market you stand at, at once), the shortest time left first.
@@ -232,8 +253,7 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
       out.push({ h, m, hexes });
     }
     // A blockade: only on a sea you sailed (it rolls nowhere else), told from its port; on that sea, at once.
-    let seaHere;
-    try { seaHere = state.charts?.seaAt?.(state.position?.()); } catch {}
+    const seaHere = seaUnder();
     for (const h of live.filter((x) => x.kind === 'blockade')) {
       const m = marketById(h.sea);
       const hexes = seaHere === h.sea || hereId === h.sea || m === undefined ? 0 : away(m);
@@ -256,7 +276,7 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
     const wanted = [...live.filter((x) => x.kind === 'shortage'), ...(fest === undefined ? [] : [fest])].sort((a, b) => a.end - b.end);
     for (const h of wanted) {
       const m = marketById(h.market);
-      const p = m === undefined ? undefined : unfound.find((x) => M().marketAt?.(x.q, x.r)?.id === m.id);
+      const p = m === undefined ? undefined : unfound.find((x) => M().marketAt?.(x.q, x.r, x.m)?.id === m.id);
       if (p === undefined) continue;
       const w = wordsOf({ h, m }, now);
       return { ...p, words: t('MOD_VOY_HAPPEN_WORDS', { title: w.title, line: w.line }) };
@@ -285,7 +305,7 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
     if (h.kind === 'festival') return festMedia();
     if (h.kind === 'blockade') {
       const m = marketById(h.sea);
-      try { return (m === undefined ? undefined : game.cartography.activeMap?.getHex(new HexCoords(m.q, m.r))?.pointOfInterest?.media) || ctx.getResourceUrl('assets/icon.webp'); } catch { return ctx.getResourceUrl('assets/icon.webp'); }
+      try { return (m === undefined ? undefined : worldMap()?.getHex(new HexCoords(m.q, m.r))?.pointOfInterest?.media) || ctx.getResourceUrl('assets/icon.webp'); } catch { return ctx.getResourceUrl('assets/icon.webp'); }
     }
     return itemOf(h.item)?.media ?? '';
   };
@@ -353,8 +373,7 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
   const panelHtml = () => {
     try {
       if (!on()) return '';
-      let seaHere;
-      try { seaHere = state.charts?.seaAt?.(state.position?.()); } catch {}
+      const seaHere = seaUnder();
       const hereId = M().here?.()?.id;
       const h = current().live.find((x) => x.kind === 'blockade' && (x.sea === seaHere || x.sea === hereId));
       if (h === undefined) return '';
@@ -369,9 +388,9 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
   };
 
   /** The Places card's mark on a port's row: the happening heard there in words, or undefined. */
-  const markAt = (q, r) => {
+  const markAt = (q, r, mapM) => {
     try {
-      const m = M().marketAt?.(q, r);
+      const m = M().marketAt?.(q, r, mapM);
       if (m === undefined) return undefined;
       const x = heard().filter((y) => y.m?.id === m.id);
       if (x.length === 0) return undefined;

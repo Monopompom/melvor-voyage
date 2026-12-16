@@ -13,6 +13,11 @@
 // Adrift replaces, at sea only, the sea hunger floor (ship.mjs `adrift` steps), the homeward rule's instant free moves
 // (travel is refused while Adrift) and the trader's sea crossing (stores.mjs). It applies only with the rules and timed
 // travel on; otherwise phase 4's floors stand and the state clears.
+//
+// The Abyss: Adrift works there as at home. The drift needs only the sea and its coast, which the Abyss's table has;
+// every read here goes to the map shown (its table, its hexes, its ports: none there, so a rescue's tow gives way to
+// the shove toward the coast). A spell keeps the map it began on (`m`) and holds, neither drifting nor refusing
+// anything, while another map is shown (stepping through the portal next to it); it goes on when you are back.
 
 const SWAL_CLASS = { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1', denyButton: 'btn btn-outline-info m-1' };
 const FISHING_ID = 'melvorD:Fishing';
@@ -36,7 +41,7 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
   const map = () => cart()?.activeMap;
   const hexAt = (q, r) => { try { return map()?.getHex(new HexCoords(q, r)); } catch { return undefined; } };
   const recOf = (hex) => (hex == null ? undefined : state.terrain?.get?.(hex.q, hex.r));
-  const keyOf = (h) => terrainMod.hexKey(h.q, h.r);
+  const keyOf = (h) => terrainMod.hexKeyOf(h);
   const neighbours = (rec) => state.terrain?.neighbours?.(rec.q, rec.r) ?? [];
   const duration = (ms) => state.clock?.duration?.(ms) ?? `${Math.round(ms / 60000)}m`;
   const clockAt = (ms) => state.clock?.clockAt?.(ms) ?? '';
@@ -65,6 +70,10 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
     return s.record.adrift;
   };
   const setCur = (a) => { const s = skill(); if (s === undefined) return; s.record.adrift = a; seen = a; };
+  /** The spell is on the map shown now (a spell held on the other map changes nothing here). */
+  const onItsMap = (a) => (a.m === 'abyss' ? 'abyss' : undefined) === state.mapM?.();
+  /** The spell when it is on the map shown, else null: what refuses starts and travel. */
+  const shown = () => { const a = cur(); return a !== null && onItsMap(a) ? a : null; };
   const lastEnd = () => { const s = skill(); return s === undefined ? null : A.cleanAdriftEnd(s.record.adriftEnd); };
   const setEnd = (e) => { const s = skill(); if (s !== undefined) s.record.adriftEnd = e; };
 
@@ -98,8 +107,13 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
   };
   /** The drift's next hex from `rec` for hull tier `tier` (a terrain record), or undefined next to the coast. */
   const driftNext = (rec, tier) => A.driftTarget(rec, neighbours(rec).filter(shipModel.isSea), driftLeft(tier), shipModel.isPlace);
-  /** GP the game charges for a path (Cartography.getTravelCosts, the cuts included), destination first. */
+  /**
+   * GP the game charges for a path (Cartography.getTravelCosts, the cuts included), destination first: on the Abyss
+   * what is left for GP once the pieces on hand have paid what they cover (land.mjs travelPrice).
+   */
   const gpOf = (path) => {
+    const p = state.travelPrice?.(path);
+    if (p !== undefined) return p.gp;
     try { return cart().getTravelCosts(path).getCurrencyQuantityArray().reduce((sum, { currency, quantity }) => sum + (currency === game.gp ? quantity : 0), 0); } catch { return 0; }
   };
 
@@ -108,6 +122,8 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
     if (!on()) return undefined;
     const at = aboardAtSea();
     if (at === undefined || !(homeOf(at.rec, at.tier) > 1)) return undefined;
+    // On the Abyss only where the ship's chart of that sea knows the way to its coast: no drift that could never end.
+    if (state.mapM?.() === 'abyss' && !Number.isFinite(homeOf(at.rec, at.tier))) return undefined;
     const next = driftNext(at.rec, at.tier);
     const nextHex = next === undefined ? undefined : hexAt(next.q, next.r);
     const st = state.stores;
@@ -120,7 +136,8 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
       stepGp: nextHex === undefined ? 0 : gpOf([nextHex, at.hex]),
     });
   };
-  const isAdrift = () => cur() !== null;
+  /** Adrift where you are (a spell held on the other map is not). */
+  const isAdrift = () => shown() !== null;
   const towing = () => state.clock?.towing?.() === true;
 
   // ---- free moves: the drift and the sea folk ------------------------------------------------------------------------
@@ -177,7 +194,7 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
         if (away.drifted > 0) lines.splice(Math.min(lines.length > 0 ? 1 : 0, away.endAt ?? Infinity), 0, icon() + t('MOD_VOY_ADRIFT_OFFLINE_DRIFTED', { hexes: pos(hexes(away.drifted)) }));
         // A rescue's tow that docked while away: the game asked only the action the catch-up began on (Fishing).
         if (lines.length > 0) lines.push(...(state.clock?.offlineMessages?.({ endingOnly: true }) ?? []));
-        const a = cur();
+        const a = shown();
         if (a !== null) lines.push(icon() + t('MOD_VOY_ADRIFT_OFFLINE_STILL', { why: warn(whyWords(a.why)), left: pos(hexes(leftHexes())) }));
         away = { lines: [], drifted: 0 };
         if (lines.length === 0 || this.messageContainer == null) return;
@@ -212,7 +229,7 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
     const at = aboardAtSea();
     if (at === undefined || cur() !== null) return;
     const of = C.ticksOf(A.DRIFT_MS);
-    setCur(A.cleanAdrift({ q: at.hex.q, r: at.hex.r, why, since: state.clockNow?.() ?? Date.now(), left: of, of, drifted: 0, fishMs: 0, caught: {}, name, pending: '' }));
+    setCur(A.cleanAdrift({ q: at.hex.q, r: at.hex.r, m: state.mOf?.(at.hex), why, since: state.clockNow?.() ?? Date.now(), left: of, of, drifted: 0, fishMs: 0, caught: {}, name, pending: '' }));
     setEnd(null);
     try {
       const act = game.activeAction;
@@ -257,6 +274,8 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
       if (why !== undefined) begin(why);
       return;
     }
+    // Off its map: held. A spell of the Abyss with Into the Abyss gone (no Abyss to go back to) ends instead.
+    if (!onItsMap(a)) { if (a.m === 'abyss' && state.abyss === undefined && n % 20 === 0) finish('clear'); return; }
     if (game.activeAction === game.fishing) a.fishMs += C.TICK_MS;
     if (a.pending !== '') { const id = a.pending; a.pending = ''; play(id); return; }
     if (n % (offlineNow() ? 200 : 20) === 0) {
@@ -324,14 +343,36 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
   const portName = (rec) => { try { const poi = hexAt(rec.q, rec.r)?.pointOfInterest; return poi?.name ?? rec.poi; } catch { return rec.poi; } };
   // The paid tow, priced once per hex and purse (the way is a breadth-first search of the sea).
   let towMemo;
+  const apc = () => state.apCurrency?.();
+  /**
+   * `{ gp, ap }` of a tow along `path`: half again the way's price. On the Abyss each hex's price is marked up first and
+   * paid as travel is, Abyssal Pieces while they cover it, else GP; on the world map the way's GP, as always.
+   */
+  const towCost = (path, abyss) => {
+    const p = abyss ? state.travelPrice?.(path, { markup: A.TOW_MARKUP }) : undefined;
+    return p !== undefined ? { gp: p.gp, ap: p.ap } : { gp: A.towPrice(gpOf(path)), ap: 0 };
+  };
+  /** The tow's price can't be paid now (GP, or the pieces on the Abyss). */
+  const towShort = (tow) => game.gp.amount < tow.gp || (tow.ap > 0 && (apc()?.amount ?? 0) < tow.ap);
+  /** The price as marked words (icon and figure per coin); the GP mark alone on the world map. */
+  const towMark = (tow) => (tow.ap > 0 && apc() !== undefined
+    ? `${mark.gp(apc().media, shortNumber(tow.ap), apc().amount < tow.ap)}${tow.gp > 0 ? `${esc(t('MOD_VOY_PRICE_PLUS'))}${gpMark(tow.gp)}` : ''}` : gpMark(tow.gp));
+  /** The price in plain words ("1,500 Abyssal Pieces + 2M GP"). */
+  const towText = (tow) => state.clock?.priceText?.(tow) ?? t('MOD_VOY_PRICE_COIN', { n: shortNumber(tow.gp), coin: game.gp.name });
+  /** Why the tow can't be paid, in the coins it costs. */
+  const towShortText = (tow) => (tow.ap > 0
+    ? t('MOD_VOY_ADRIFT_TOW_SHORT_PRICE', { price: towText(tow), have: towText({ gp: game.gp.amount, ap: apc()?.amount ?? 0 }) })
+    : t('MOD_VOY_ADRIFT_TOW_SHORT', { gp: shortNumber(tow.gp), have: shortNumber(game.gp.amount) }));
   const paidTow = () => {
     const a = cur();
     if (a === null) return undefined;
     const here = map()?.playerPosition;
-    const key = `${here?.q},${here?.r}|${map()?.discoveredPOIs?.length ?? 0}`;
+    const abyss = state.mapM?.() === 'abyss';
+    // On the Abyss the price splits by the pieces on hand, so it is priced again when they change.
+    const key = `${here?.q},${here?.r}|${map()?.discoveredPOIs?.length ?? 0}|${abyss ? apc()?.amount ?? 0 : ''}`;
     if (towMemo?.key !== key) {
       const way = wayTo('known');
-      towMemo = { key, value: way === undefined ? null : { ...way, gp: A.towPrice(gpOf(way.path)), ms: way.hexes * A.TOW_MS } };
+      towMemo = { key, value: way === undefined ? null : { ...way, ...towCost(way.path, abyss), ms: way.hexes * A.TOW_MS } };
     }
     return towMemo.value ?? undefined;
   };
@@ -358,26 +399,31 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
   const offerTow = () => {
     const tow = paidTow();
     if (tow === undefined || cur() === null) return;
-    if (game.gp.amount < tow.gp) { notify(t('MOD_VOY_ADRIFT_TOW_SHORT', { gp: shortNumber(tow.gp), have: shortNumber(game.gp.amount) }), 'danger'); return; }
+    if (towShort(tow)) { notify(towShortText(tow), 'danger'); return; }
     const name = portName(tow.port);
     swal({
       title: t('MOD_VOY_ADRIFT_TOW_TITLE'),
       html: helpLayout.msgHtml([
-        marked(t, 'MOD_VOY_ADRIFT_TOW_ASK', { hexes: hexes(tow.hexes) }, { name: mark.name(name), time: mark.time(duration(tow.ms)), gp: gpMark(tow.gp) }),
+        tow.ap > 0
+          ? marked(t, 'MOD_VOY_ADRIFT_TOW_ASK_PRICE', { hexes: hexes(tow.hexes) }, { name: mark.name(name), time: mark.time(duration(tow.ms)), price: towMark(tow) })
+          : marked(t, 'MOD_VOY_ADRIFT_TOW_ASK', { hexes: hexes(tow.hexes) }, { name: mark.name(name), time: mark.time(duration(tow.ms)), gp: gpMark(tow.gp) }),
         esc(t('MOD_VOY_ADRIFT_TOW_RULES')),
       ]),
       imageUrl: hullArt(),
       ...helpLayout.MSG_IMAGE,
       showCancelButton: true,
-      confirmButtonText: t('MOD_VOY_ADRIFT_TOW_PAY', { gp: shortNumber(tow.gp) }),
+      confirmButtonText: tow.ap > 0 ? t('MOD_VOY_ADRIFT_TOW_PAY_BTN') : t('MOD_VOY_ADRIFT_TOW_PAY', { gp: shortNumber(tow.gp) }),
       cancelButtonText: t('MOD_VOY_ADRIFT_NOT_NOW'),
     }).then((r) => {
       if (!r.isConfirmed || cur() === null) return;
       const now = paidTow();
-      if (now === undefined || game.gp.amount < now.gp) { notify(t('MOD_VOY_ADRIFT_TOW_SHORT', { gp: shortNumber(now?.gp ?? tow.gp), have: shortNumber(game.gp.amount) }), 'danger'); return; }
+      if (now === undefined || towShort(now)) { notify(towShortText(now ?? tow), 'danger'); return; }
+      const pieces = now.ap > 0 ? apc() : undefined;
+      if (now.ap > 0 && pieces === undefined) { notify(t('MOD_VOY_ADRIFT_TOW_FAILED'), 'danger'); return; }
       game.gp.remove(now.gp);
-      if (!startTow('pay', now, now.gp)) { game.gp.add(now.gp); notify(t('MOD_VOY_ADRIFT_TOW_FAILED'), 'danger'); return; }
-      notify(t('MOD_VOY_ADRIFT_TOW_STARTED', { name: portName(now.port), gp: shortNumber(now.gp) }));
+      pieces?.remove(now.ap);
+      if (!startTow('pay', now, now.gp)) { game.gp.add(now.gp); pieces?.add(now.ap); notify(t('MOD_VOY_ADRIFT_TOW_FAILED'), 'danger'); return; }
+      notify(now.ap > 0 ? t('MOD_VOY_ADRIFT_TOW_STARTED_PRICE', { name: portName(now.port), price: towText(now) }) : t('MOD_VOY_ADRIFT_TOW_STARTED', { name: portName(now.port), gp: shortNumber(now.gp) }));
     });
   };
 
@@ -480,7 +526,7 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
     // The three ways as the block's "Ways out" band (build .386; one thing drawn one way): icon, bold lead, the rest.
     const ways = helpLayout.waysHtml(t('MOD_VOY_ADRIFT_WAYS_HEAD'), [
       { icon: 'fa-water', lead: t('MOD_VOY_ADRIFT_WAY_DRIFT_HEAD'), html: marked(t, 'MOD_VOY_ADRIFT_WAY_DRIFT', { hexes: hexes(left) }, { time: mark.time(duration(Math.max(0, left - 1) * A.DRIFT_MS + a.left * C.TICK_MS)) }) },
-      { icon: 'fa-anchor', lead: t('MOD_VOY_ADRIFT_WAY_TOW_HEAD'), html: tow === undefined ? esc(t('MOD_VOY_ADRIFT_WAY_TOW_NONE')) : marked(t, 'MOD_VOY_ADRIFT_WAY_TOW', {}, { name: mark.name(portName(tow.port)), gp: gpMark(tow.gp) }), cls: tow === undefined ? 'text-warning' : '' },
+      { icon: 'fa-anchor', lead: t('MOD_VOY_ADRIFT_WAY_TOW_HEAD'), html: tow === undefined ? esc(t('MOD_VOY_ADRIFT_WAY_TOW_NONE')) : (tow.ap > 0 ? marked(t, 'MOD_VOY_ADRIFT_WAY_TOW_PRICE', {}, { name: mark.name(portName(tow.port)), price: towMark(tow) }) : marked(t, 'MOD_VOY_ADRIFT_WAY_TOW', {}, { name: mark.name(portName(tow.port)), gp: gpMark(tow.gp) })), cls: tow === undefined ? 'text-warning' : '' },
       { icon: 'fa-fish', lead: t('MOD_VOY_ADRIFT_WAY_FISH_HEAD'), html: `${esc(t('MOD_VOY_ADRIFT_WAY_FISH'))}${fishLevelWords()}` },
     ]);
     swal({
@@ -531,7 +577,7 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
     try {
       const s = skill();
       if (this.isGolbinRaid || s === undefined || action === s) return original(action);
-      if (cur() !== null && action !== game.fishing) {
+      if (shown() !== null && action !== game.fishing) {
         // Adrift holds the player, not a Folk's start, whichever mod loaded first.
         if (state.startGoesToFolk?.(action) === true) return original(action);
         if (typeof action?.id === 'string' && state.skillLockedHere?.(action.id)) return original(action);
@@ -543,12 +589,12 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
   });
   // Travel while Adrift: refused with the popup (the map's Travel and the game's own moves; free moves pass).
   ctx.patch(Cartography, 'travelOnClick').replace(function (original) {
-    try { if (cur() !== null && !this.game.isGolbinRaid) { explain(); return; } } catch (e) { log('adrift travel check failed', e); }
+    try { if (shown() !== null && !this.game.isGolbinRaid) { explain(); return; } } catch (e) { log('adrift travel check failed', e); }
     return original();
   });
   ctx.patch(Cartography, 'movePlayer').replace(function (original, path, ignoreCosts, ...rest) {
     let refuse = false;
-    try { refuse = !ignoreCosts && !moving && cur() !== null && state.clock?.stepping?.() !== true; } catch (e) { log('adrift move check failed open', e); }
+    try { refuse = !ignoreCosts && !moving && shown() !== null && state.clock?.stepping?.() !== true; } catch (e) { log('adrift move check failed open', e); }
     if (refuse) {
       log('adrift: a move refused');
       try { if (!offlineNow()) explain(); } catch (e) { log('adrift notice failed', e); }
@@ -565,14 +611,15 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
   };
   /** What the page block shows changed when this does. */
   const sig = () => {
-    const a = cur();
-    if (a !== null) return `a|${a.why}|${a.drifted}|${map()?.playerPosition?.q},${map()?.playerPosition?.r}|${game.gp.amount >= (paidTow()?.gp ?? Infinity)}|${game.activeAction === game.fishing}`;
+    const a = shown();
+    if (a !== null) return `a|${a.why}|${a.drifted}|${map()?.playerPosition?.q},${map()?.playerPosition?.r}|${(() => { const tw = paidTow(); return tw === undefined ? 'none' : towShort(tw); })()}|${game.activeAction === game.fishing}`;
     const e = lastEnd();
     return e === null || e.closed ? '' : `e|${e.at}`;
   };
   const pct = (x) => `${Math.max(0, Math.min(100, Math.round(x * 1000) / 10))}%`;
   /** The Adrift block (amber; the Under way block's layout) or the last spell's note, or ''. */
   const blockHtml = () => {
+    if (cur() !== null && shown() === null) return '';
     const a = cur();
     if (a === null) {
       const e = lastEnd();
@@ -600,12 +647,13 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
       ? `<div class="text-warning voyage-adrift-way"><i class="fa fa-fw fa-anchor" aria-hidden="true"></i>${esc(t('MOD_VOY_ADRIFT_WAY_TOW_NONE'))}</div>`
       // The price after the GP icon, amber as a cost and red when the coin on hand won't cover it (the
       // user, 19 Oct 2026: "add GP icon and color the price").
-      : `<div class="voyage-adrift-way"><i class="fa fa-fw fa-anchor text-muted" aria-hidden="true"></i><span>${esc(t('MOD_VOY_ADRIFT_TOW_LINE', { name: portName(tow.port), hexes: hexes(tow.hexes), time: '\u0001', gp: '\u0000' }))
-        .replace('\u0001', timeHtml(tow.ms)).replace('\u0000', `<img class="voyage-skill-name-icon" src="${esc(game.gp.media)}" alt=""><b class="${game.gp.amount < tow.gp ? 'text-danger' : 'text-warning'}">${shortNumber(tow.gp)}</b>`)}</span></div>`;
-    const short = tow !== undefined && game.gp.amount < tow.gp;
+      // On the Abyss the price names its coins (the pieces first, GP for what they don't cover).
+      : `<div class="voyage-adrift-way"><i class="fa fa-fw fa-anchor text-muted" aria-hidden="true"></i><span>${esc(t(tow.ap > 0 ? 'MOD_VOY_ADRIFT_TOW_LINE_PRICE' : 'MOD_VOY_ADRIFT_TOW_LINE', { name: portName(tow.port), hexes: hexes(tow.hexes), time: '\u0001', gp: '\u0000', price: '\u0000' }))
+        .replace('\u0001', timeHtml(tow.ms)).replace('\u0000', towMark(tow))}</span></div>`;
+    const short = tow !== undefined && towShort(tow);
     const payBtn = tow === undefined ? ''
       : short
-        ? `<button type="button" class="btn btn-outline-secondary disabled" aria-disabled="true" data-voyage-adrift-do="tow-short" data-why="${esc(t('MOD_VOY_ADRIFT_TOW_SHORT', { gp: shortNumber(tow.gp), have: shortNumber(game.gp.amount) }))}" title="${esc(t('MOD_VOY_ADRIFT_TOW_SHORT', { gp: shortNumber(tow.gp), have: shortNumber(game.gp.amount) }))}">${esc(t('MOD_VOY_ADRIFT_TOW_PAY_BTN'))}</button>`
+        ? `<button type="button" class="btn btn-outline-secondary disabled" aria-disabled="true" data-voyage-adrift-do="tow-short" data-why="${esc(towShortText(tow))}" title="${esc(towShortText(tow))}">${esc(t('MOD_VOY_ADRIFT_TOW_PAY_BTN'))}</button>`
         : `<button type="button" class="btn btn-success" data-voyage-adrift-do="tow">${esc(t('MOD_VOY_ADRIFT_TOW_PAY_BTN'))}</button>`; // the price is on the Tow line above (main buttons have one width)
     return `<div class="voyage-clock-top"><img class="voyage-clock-pic" src="${esc(hullArt())}" alt="">`
       + `<div><h5 class="font-w600 mb-0 text-warning"><i class="fa fa-water mr-1" aria-hidden="true"></i>${esc(t('MOD_VOY_ADRIFT_TITLE'))}</h5>`
@@ -621,7 +669,7 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
       + `<div class="voyage-adrift-way"><i class="fa fa-fw fa-fish text-muted" aria-hidden="true"></i>${esc(t('MOD_VOY_ADRIFT_FISH_LINE'))}</div></div>`
       + '<div class="voyage-plan-buttons">'
       + `<button type="button" class="btn btn-outline-info" data-voyage-adrift-do="fish">${esc(t('MOD_VOY_ADRIFT_GO_FISHING'))}</button>${payBtn}</div>`
-      + (short ? `<div class="text-muted voyage-clock-note text-right">${esc(t('MOD_VOY_ADRIFT_TOW_SHORT', { gp: shortNumber(tow.gp), have: shortNumber(game.gp.amount) }))}</div>` : '');
+      + (short ? `<div class="text-muted voyage-clock-note text-right">${esc(towShortText(tow))}</div>` : '');
   };
   /** Moves the block's bars (every frame while the page is open). */
   const renderBars = (el) => {
@@ -646,7 +694,7 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
   });
   /** The Here panel's amber row and chip while Adrift: { text, tip } or undefined. */
   const chip = () => {
-    const a = cur();
+    const a = shown();
     if (a === null) return undefined;
     const left = leftHexes();
     const ms = Math.max(0, left - 1) * A.DRIFT_MS + a.left * C.TICK_MS;
@@ -664,7 +712,7 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
     cause: causeHere,
     begin, finish, explain, offerTow, onDocked, towMs, refuseUnderTow, tick, sig, blockHtml, renderBars, chip,
     /** The trader's sea crossing gives way to the drift (stores.mjs rescue). */
-    here: () => cur() !== null || (on() && aboardAtSea() !== undefined && homeOf(aboardAtSea().rec, aboardAtSea().tier) > 1),
+    here: () => shown() !== null || (on() && aboardAtSea() !== undefined && homeOf(aboardAtSea().rec, aboardAtSea().tier) > 1),
     /** For the dev console: play a rescue now. */
     play: (id) => { if (cur() !== null) play(id); },
     paidTow,

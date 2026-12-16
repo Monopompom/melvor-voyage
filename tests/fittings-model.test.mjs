@@ -65,7 +65,7 @@ test('fittings: the save v36 gives every vessel its slots and keeps a change', (
   delete rec.swap;
   const { save } = loadSave(JSON.stringify(rec));
   assert.equal(save.v, SAVE_VERSION);
-  assert.equal(SAVE_VERSION, 36);
+  assert.ok(SAVE_VERSION >= 36, 'the slots came with save v36');
   assert.deepEqual(save.ship.fit, [null, null]);
   assert.deepEqual(save.boat.fit, [null]);
   assert.equal(save.swap, null);

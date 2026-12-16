@@ -106,9 +106,10 @@ export const isLive = (h, now) => h !== undefined && h.done === undefined && h.s
  * What slot `slot` rolls, or undefined. `ctx`:
  * - `seed`: the character's seed (any string or number);
  * - `live`: the happenings live at the slot's start (for the limits and so one market or sea is never doubled);
- * - `markets`: [{ id, depth, cheap: [kinds it pays little for] }];
- * - `items`: [{ id, kind, value }], the goods you have owned that a market could want (sold for GP, not the mod's own),
- *   `value` the GP one sells for (caps the want);
+ * - `markets`: [{ id, depth, cheap: [kinds it pays little for], coin? }];
+ * - `items`: [{ id, kind, value, coin? }], the goods you have owned that a market could want (not the mod's own),
+ *   `value` what one sells for in its coin (caps the want). A market wants only goods of its own coin (`coin`, 'gp'
+ *   when left out): the Crimson Village the abyssal goods, sold for Abyssal Pieces, and the world's markets the rest;
  * - `seas`: [{ id, tier, weight }], weight your hexes sailed there (0: never sailed, never blockaded);
  * - `bands`: the sea bands a blockade can be.
  */
@@ -124,7 +125,8 @@ export function rollSlot(slot, ctx) {
   const taken = new Set(shortages.map((h) => h.market));
   const short = new Set(shortages.map((h) => h.item));
   const items = (ctx.items ?? []).filter((it) => !short.has(it.id));
-  const markets = shortages.length >= MAX_SHORTAGES ? [] : (ctx.markets ?? []).filter((m) => !taken.has(m.id) && m.depth > 0 && items.some((it) => !(m.cheap ?? []).includes(it.kind)));
+  const wants = (m, it) => !(m.cheap ?? []).includes(it.kind) && (it.coin ?? 'gp') === (m.coin ?? 'gp');
+  const markets = shortages.length >= MAX_SHORTAGES ? [] : (ctx.markets ?? []).filter((m) => !taken.has(m.id) && m.depth > 0 && items.some((it) => wants(m, it)));
   const held = new Set(blockades.map((h) => h.sea));
   const bands = ctx.bands ?? [];
   const seas = blockades.length >= MAX_BLOCKADES || bands.length === 0 ? [] : (ctx.seas ?? []).filter((s) => BLOCKADE_TIERS.includes(s.tier) && s.weight > 0 && !held.has(s.id));
@@ -132,7 +134,7 @@ export function rollSlot(slot, ctx) {
   const kind = pickWeighted(kinds, (k) => WEIGHTS[k], r);
   if (kind === 'shortage') {
     const m = pickOne(markets, r);
-    const it = pickOne(items.filter((x) => !(m.cheap ?? []).includes(x.kind)), r);
+    const it = pickOne(items.filter((x) => wants(m, x)), r);
     return { id: `${slot}:shortage`, kind, slot, start, end: start + SHORTAGE_MS, market: m.id, item: it.id, want: shortageWant(m.depth, it.value), sold: 0 };
   }
   if (kind === 'blockade') {

@@ -31,23 +31,39 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
   const now = () => { try { return state.gameNow?.() ?? state.clockNow?.() ?? Date.now(); } catch { return Date.now(); } };
   const duration = (ms) => state.clock?.duration?.(ms) ?? `${Math.ceil(ms / 60000)} min`;
 
-  /** Terrain record of a game hex; hexes outside the table count as land unless the game marks them water. */
-  const recOf = (hex) => state.recordAt(hex) ?? { q: hex.q, r: hex.r, t: hex.isWater ? 'water' : 'grasslands' };
+  /** The map a game hex, record or vessel is on: undefined (the world map) or 'abyss'. */
+  const mapOf = (x) => shipModel.mapOfHex(x);
+  const mapPart = (m) => (m === 'abyss' ? { m: 'abyss' } : {});
+  /**
+   * Terrain record of a game hex; hexes outside the table count as land unless the game marks them water. A hex of the
+   * Abyss outside its table keeps the map, so it never reads as its world-map twin.
+   */
+  const recOf = (hex) => state.recordAt(hex) ?? { q: hex.q, r: hex.r, ...mapPart(mapOf(hex)), t: hex.isWater ? 'water' : 'grasslands' };
   const player = () => state.position();
+  /** One map's terrain (the world map's when there is no Abyss). */
+  const terrainFor = (m) => (typeof state.terrain?.for === 'function' ? state.terrain.for(m) : state.terrain);
+  /** The game's map object of a map: the world map or the Abyss. */
+  const gameMapOf = (m) => { try { return m === 'abyss' ? state.abyss?.map : game.cartography.worldMaps.getObjectByID('melvorAoD:Melvor'); } catch { return undefined; } };
   /**
    * Map facts for the step rule (ship-model.mjs seaIndex): island tiers and the sailing distance to a coast each hull
-   * may land on. Rebuilt when the terrain is (every character load). Undefined before a character is loaded.
+   * may land on, one set per map (the world map's and the Abyss's), each rebuilt when its terrain is (every character
+   * load, the winter ice). Undefined before a character is loaded. `m` the map; the one shown by default.
    */
-  let geo;
-  let geoFor;
-  let geoVersion;
-  const geoNow = () => {
+  const geos = new Map();
+  const geoNow = (m = state.mapM?.()) => {
     if (state.terrain === undefined) return undefined;
+    const terrain = terrainFor(m);
+    if (terrain === undefined) return undefined;
     // The winter ice (phase 5c) changes which hexes are sea: the distances to a coast are counted again.
-    const ver = state.terrain.version ?? 0;
-    if (geoFor !== state.terrain || geoVersion !== ver) { geo = shipModel.seaIndex(state.terrain); geoFor = state.terrain; geoVersion = ver; }
+    const ver = terrain.version ?? 0;
+    const kept = geos.get(m);
+    if (kept !== undefined && kept.for === terrain && kept.version === ver) return kept.geo;
+    const geo = shipModel.seaIndex(terrain);
+    geos.set(m, { geo, for: terrain, version: ver });
     return geo;
   };
+  /** The geo of the map a game WorldMap object is. */
+  const geoOfMap = (worldMap) => geoNow(mapOf({ map: worldMap }));
   /** The vessel you are in: 'ship' on the big ship's hex, 'boat' on the small boat's, undefined ashore. */
   const inVessel = () => {
     const p = player();
@@ -60,17 +76,34 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
   };
   const aboard = () => inVessel() !== undefined;
 
+  /** A vessel record on map `m`: `m: 'abyss'` on the Abyss, no `m` on the world map (as every save before the Abyss). */
+  const onMap = (v, m) => {
+    if (v == null) return v;
+    if (m === 'abyss') return v.m === 'abyss' ? v : { ...v, m: 'abyss' };
+    if (v.m === undefined) return v;
+    const { m: _gone, ...rest } = v;
+    return rest;
+  };
   /**
    * Every change to a vessel goes through here: page, markers and the selected path follow. `kind` 'boat' (the small
    * boat, `record.boat`) or 'ship' (the big ship, `record.ship`). The boat aboard follows the big ship's hex.
+   * The vessel keeps the map it is on: a vessel that stays on its hex keeps its own, one that moved is on the map
+   * shown (every move is made there; the player and the vessels are always on one map), unless `opts.m` says which
+   * (the portal, a save loaded on the other map).
    */
-  const setVessel = (kind, next, why) => {
+  const setVessel = (kind, next, why, opts = {}) => {
     const s = skill();
     if (s === undefined || s.futureRaw !== undefined) return;
+    const prev = kind === 'ship' ? s.record.ship : s.record.boat;
+    if (next != null) {
+      const stays = prev != null && prev.q === next.q && prev.r === next.r;
+      const m = Object.prototype.hasOwnProperty.call(opts, 'm') ? opts.m : stays ? mapOf(prev) : state.mapM?.();
+      next = onMap(next, m);
+    }
     if (kind === 'ship') {
       s.record.ship = next;
       const b = s.record.boat;
-      if (b?.aboard === true) s.record.boat = next == null ? { ...b, aboard: false } : { ...b, q: next.q, r: next.r };
+      if (b?.aboard === true) s.record.boat = next == null ? { ...b, aboard: false } : onMap({ ...b, q: next.q, r: next.r }, mapOf(next));
     } else s.record.boat = next;
     s.renderQueue.page = true;
     try { game.cartography.renderQueue.hexPath = true; } catch {}
@@ -88,7 +121,7 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
       if (rawNeighbours || !Array.isArray(result) || !enabled()) return result;
       const from = recOf(hex);
       const s = ship();
-      const g = geoNow();
+      const g = geoOfMap(this);
       if (g === undefined) return result;
       // Fast travel between ports is sailing (3c): the hop needs the ship at this port's quay.
       return result.filter(([n]) => (isHop(hex, n) ? g.afloat?.(s) !== false && shipModel.canHop(from, recOf(n), s, dockOf(n), g) : shipModel.canStep(from, recOf(n), s, g)));
@@ -106,7 +139,12 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
       if (planned !== undefined) return planned;
     } catch (e) { log('planned route failed; the game\'s route', e); }
     let g;
-    try { if (enabled() && big() != null) g = geoNow(); } catch (e) { log('ship route check failed open', e); }
+    try {
+      // The portage (the Abyss): the game's memoryless step rule can't tell a hauled vessel from a walk over the same
+      // road, so a map with one takes the route search for the small boat too.
+      if (enabled() && big() != null) g = geoOfMap(this);
+      else if (enabled() && ship() != null) { const pg = geoOfMap(this); if (pg?.portage !== undefined) g = pg; }
+    } catch (e) { log('ship route check failed open', e); }
     if (g === undefined) return original(start, goal);
     try {
       const costModifier = this.cartography.travelCostMultiplier;
@@ -135,7 +173,7 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
    */
   const searchRoute = (map, start, goals, by) => {
     if (!enabled() || goals.length === 0) return undefined;
-    const g = geoNow();
+    const g = geoOfMap(map);
     if (g === undefined) return undefined;
     const pricer = by === 'fast' ? state.clock?.routePricer?.() : undefined;
     if (by === 'fast' && pricer === undefined) return undefined;
@@ -159,7 +197,7 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     } finally { rawNeighbours = false; }
     if (found === undefined || found.path.length < 2) return undefined;
     const path = [...found.path].reverse();
-    if (big() != null) path.voyageModes = [...found.modes].reverse();
+    if (big() != null || g.portage !== undefined) path.voyageModes = [...found.modes].reverse();
     return { dest: path[0], path };
   };
 
@@ -188,7 +226,7 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
    * getHexNeighboursAndCosts), so a boat put anywhere else could not be reached (user report, build .55).
    */
   const charted = (rec) => {
-    try { return game.cartography.activeMap?.getHex(new HexCoords(rec.q, rec.r))?.isFullySurveyed === true; } catch { return false; }
+    try { return gameMapOf(mapOf(rec))?.getHex(new HexCoords(rec.q, rec.r))?.isFullySurveyed === true; } catch { return false; }
   };
   /**
    * Where the ship docks at a port reached by a hop: the port hex itself for a port on the water, else a sea hex next
@@ -198,7 +236,7 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
   const dockOf = (hex) => {
     if (state.terrain === undefined) return undefined;
     const rec = recOf(hex);
-    const around = state.terrain.neighbours(rec.q, rec.r);
+    const around = terrainFor(mapOf(rec)).neighbours(rec.q, rec.r);
     return shipModel.dockSpot(rec, around.filter(charted)) ?? shipModel.dockSpot(rec, around);
   };
   /**
@@ -212,7 +250,7 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     const to = recs[j];
     const from = recs[j - 1];
     if (dockOf(to.hex) !== undefined) return;
-    const v = [after.ship, after.boat].find((x) => x != null && x.aboard !== true && terrainMod.hexDistance(from, x) <= 1);
+    const v = [after.ship, after.boat].find((x) => x != null && x.aboard !== true && shipModel.hexDist(from, x) <= 1);
     if (v === undefined) return;
     const frozen = shipModel.frozenQuay(to, state.terrain?.neighbours(to.q, to.r) ?? []);
     const port = to.hex?.pointOfInterest?.name ?? '';
@@ -221,7 +259,7 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
   };
   /** Sea steps from `rec` to a coast the hull `v` (the small boat by default) may land on (any coast with none); 0 on land. */
   const homeOf = (rec, v = ship()) => {
-    const g = geoNow();
+    const g = geoNow(mapOf(rec));
     if (g === undefined) return shipModel.isSea(rec) ? (rec.shore ?? 1) : 0;
     return g.home(rec, v == null ? 0 : shipModel.tierOf(v));
   };
@@ -234,10 +272,11 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
    * wear, 3d). `vessel` ('boat' or 'ship', build .150): what a sea step or hop is sailed in, from the path's
    * `voyageModes` (the small boat for a path without them); its reach, wear and condition apply. `adrift` (5b part
    * two): a sea step out of a hex where Adrift applies, so the hunger floor does not (stores-model planMove).
+   * `portage` (the Abyss): a land step in a vessel onto a road hex, hauled; it carries its `vessel` and is no sea step.
    */
   const stepsOf = (path) => {
     const modes = path.voyageModes;
-    const g = geoNow();
+    const g = geoNow(path.length > 0 ? mapOf(path[0]) : undefined);
     const sailing = enabled();
     const adriftOn = state.adrift?.applies?.() === true;
     const steps = [];
@@ -254,6 +293,8 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
       const free = (fastTravel && hop === 0) || shipModel.isFreeStep(rec, v, g);
       const homeward = sea && homeOf(rec, v) < homeOf(recOf(prev), v);
       const deep = sea && (Number.isInteger(rec.shore) ? rec.shore : 1) >= shipModel.DEEP_SHORE;
+      // The portage (the Abyss): a step in a vessel onto a road hex hauls it (its own time and fee, ship-model PORTAGE).
+      const portage = !sea && m !== undefined && m.hop === undefined && (m.m === 'boat' || m.m === 'ship') && g?.portage !== undefined && shipModel.onRoad(rec, g.portage);
       // Where Adrift applies (5b part two) the sea's hunger floor is gone: a step out of a hex more than one from the coast.
       const adrift = sea && adriftOn && homeOf(recOf(prev), v) > 1;
       // The weather on the hex entered (phase 5c, weather.mjs): its band's fuel, rations and time, Lemon's sea rations.
@@ -269,7 +310,7 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
       }
       // A sea step's axial offset (phase 5c-2): its heading meets the wind (weather-model headingOf); the hex entered
       // (5c-3): the schedule asks whether a storm is on it when you get there.
-      steps.push({ water: sea, sea, cls: rec.t, fastTravel, hop, free, homeward, deep, ...(adrift ? { adrift } : {}), ...(sea || hop > 0 ? { vessel: kind, dq: next.q - prev.q, dr: next.r - prev.r, q: next.q, r: next.r } : {}), ...(wx !== undefined ? { wx } : {}), ...(storm !== undefined ? { storm } : {}), ...(pilot < 1 ? { pilot } : {}), ...(fx !== undefined ? { fx } : {}) });
+      steps.push({ water: sea, sea, cls: rec.t, fastTravel, hop, free, homeward, deep, ...(adrift ? { adrift } : {}), ...(portage ? { portage, vessel: kind } : {}), ...(sea || hop > 0 ? { vessel: kind, dq: next.q - prev.q, dr: next.r - prev.r, q: next.q, r: next.r } : {}), ...(wx !== undefined ? { wx } : {}), ...(storm !== undefined ? { storm } : {}), ...(pilot < 1 ? { pilot } : {}), ...(fx !== undefined ? { fx } : {}) });
     }
     return steps;
   };
@@ -279,8 +320,9 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
    * for. Standing on the sea away from it (a move with the rules off) brings it over: on the sea you are aboard.
    */
   const afterMove = (path) => {
-    // Two vessels: replay the route's modes (build .150).
-    if (Array.isArray(path.voyageModes) && big() != null) {
+    // Two vessels: replay the route's modes (build .150). A map with a portage too: a hauled step moves the vessel
+    // over land, which only the modes tell.
+    if (Array.isArray(path.voyageModes) && (big() != null || (path.length > 0 && geoNow(mapOf(path[0]))?.portage !== undefined))) {
       const recs = path.map((hex) => ({ ...recOf(hex), hex })).reverse();
       const modes = shipModel.modesStartFirst(path.length, path.voyageModes);
       const after = shipModel.vesselsAfterRoute(recs, modes, ship(), big(), (rec) => dockOf(rec.hex));
@@ -338,7 +380,7 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     const rec = recOf(p);
     // Only water the player has surveyed: a boat launched into fog can't be reached (and building it would reveal
     // that the fog hides water).
-    return shipModel.launchSpot(rec, state.terrain.neighbours(rec.q, rec.r).filter(charted));
+    return shipModel.launchSpot(rec, terrainFor(mapOf(rec)).neighbours(rec.q, rec.r).filter(charted));
   };
   /** Why the dinghy can't be built right now, or undefined. */
   const buildBlocker = () => {
@@ -407,7 +449,7 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     if (p === undefined || state.terrain === undefined) return undefined;
     const rec = recOf(p);
     if (shipModel.isPort(rec)) return p;
-    const n = state.terrain.neighbours(rec.q, rec.r).find((x) => shipModel.isPort(x));
+    const n = terrainFor(mapOf(rec)).neighbours(rec.q, rec.r).find((x) => shipModel.isPort(x));
     try { return n === undefined ? undefined : game.cartography.activeMap?.getHex(new HexCoords(n.q, n.r)); } catch { return undefined; }
   };
   /** { id, hull, spec, quay, blocker } for buying the brig, or undefined once you have a big ship. */
@@ -473,9 +515,11 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     const s = vessel(kind);
     if (s == null) return 'port';
     const p = player();
-    if (kind === 'ship') return p !== undefined && shipModel.canRepair(recOf(p), s, recOf({ q: s.q, r: s.r, isWater: true }), atPort() && shipModel.hexDist(recOf(p), s) <= 1) ? '' : 'port';
+    // The vessel's own hex, read on its own map.
+    const at = recOf({ q: s.q, r: s.r, ...mapPart(mapOf(s)), isWater: true });
+    if (kind === 'ship') return p !== undefined && shipModel.canRepair(recOf(p), s, at, atPort() && shipModel.hexDist(recOf(p), s) <= 1) ? '' : 'port';
     if (s.aboard === true) return inVessel() === 'ship' ? '' : 'deck';
-    return p !== undefined && shipModel.canRepair(recOf(p), s, recOf({ q: s.q, r: s.r, isWater: true })) ? '' : 'beach';
+    return p !== undefined && shipModel.canRepair(recOf(p), s, at) ? '' : 'beach';
   };
   // ---- the carpenter's locker's patch (round 7) ----------------------------------------------------------------
   /** You are in the big ship, it carries a locker and is below the patch's 50%. */
@@ -562,7 +606,8 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
   /** The first sailed step of a move in a vessel hauled out to careen: { vessel, left }, or undefined. */
   const careenRefusal = (steps) => {
     for (const st of steps ?? []) {
-      const sailed = st?.fastTravel === true || st?.sea === true || shipModel.SEA_CLASSES.includes(st?.cls);
+      // A haul over the portage moves the vessel too.
+      const sailed = st?.fastTravel === true || st?.sea === true || st?.portage === true || shipModel.SEA_CLASSES.includes(st?.cls);
       if (!sailed) continue;
       const kind = st.vessel ?? 'boat';
       const s = vessel(kind);
@@ -626,7 +671,8 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     const s = skill();
     if (s === undefined || s.futureRaw !== undefined || s.record.shipChecked || state.mode !== 'strict') return;
     const p = player();
-    if (p === undefined) return;
+    // The gift is for the world map's islands and start; a character loaded on the Abyss is checked on a later load.
+    if (p === undefined || mapOf(p) !== undefined) return;
     s.record.shipChecked = true;
     if (s.record.boat !== null) return;
     const map = p.map;
@@ -648,7 +694,8 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     const s = skill();
     if (s === undefined || s.futureRaw !== undefined || s.record.boat !== null || state.mode !== 'strict') return false;
     const p = player();
-    const rec = p === undefined ? undefined : recOf(p);
+    if (p === undefined || mapOf(p) !== undefined) return false; // a Random start is on the world map only
+    const rec = recOf(p);
     if (rec === undefined || shipModel.isSea(rec)) return false;
     const spot = shipModel.freeBoatSpot(rec, p.map?.startingLocation, state.terrain, terrainMod.hexDistance);
     if (spot === undefined) return false;
@@ -662,13 +709,115 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
    * away from both vessels, the small boat comes over (the big ship when the boat rides on it).
    */
   const snapToPlayer = () => {
+    // Mid-portal the player is on the new map and the vessels not yet: the portal brings them (afterPortal).
+    if (state.portalSwitching !== undefined) return;
     const p = player();
     if (p === undefined) return;
     const rec = recOf(p);
     if (!shipModel.isSea(rec) || inVessel() !== undefined) return;
+    // Never across maps: only a vessel on the player's map comes over.
+    const here = mapOf(rec);
     const b = ship();
-    if (b != null && b.aboard !== true) setVessel('boat', { ...b, q: rec.q, r: rec.r }, 'snapped to the player');
-    else if (big() != null) setVessel('ship', { ...big(), q: rec.q, r: rec.r }, 'snapped to the player');
+    if (b != null && b.aboard !== true && mapOf(b) === here) setVessel('boat', { ...b, q: rec.q, r: rec.r }, 'snapped to the player', { m: here });
+    else if (big() != null && mapOf(big()) === here) setVessel('ship', { ...big(), q: rec.q, r: rec.r }, 'snapped to the player', { m: here });
+  };
+
+  // ---- the portage (the Abyss: Crimson Village's road between its two seas) ---------------------------------------
+  /** The portage of the map the player is on and the player's record there, or undefined off its road. */
+  const roadHere = () => {
+    const p = player();
+    if (p === undefined) return undefined;
+    const rec = recOf(p);
+    const P = geoNow(mapOf(rec))?.portage;
+    return P !== undefined && shipModel.onRoad(rec, P) ? { rec, P } : undefined;
+  };
+  /** The vessel being hauled with you over the portage ('boat' or 'ship'): you stand on a road hex in it. */
+  const hauled = () => (roadHere() === undefined ? undefined : inVessel());
+  /**
+   * A vessel is never left on the road (it is hauled, not afloat): one there with you when no voyage runs (stopped
+   * mid-haul, a save loaded there) is moored on the nearer end's water, you stay on the road. `ahead` (a { q, r } the
+   * voyage was heading for) breaks a tie. True when one moved.
+   */
+  const settlePortage = (ahead) => {
+    const here = roadHere();
+    if (here === undefined) return false;
+    const kind = inVessel();
+    if (kind === undefined) return false;
+    const end = shipModel.portageMooring(here.rec, here.P, ahead == null ? undefined : { q: ahead.q, r: ahead.r, ...mapPart(mapOf(here.rec)) });
+    if (end === undefined) return false;
+    const m = mapOf(here.rec);
+    setVessel(kind, { ...vessel(kind), q: end.q, r: end.r }, 'moored at the end of the portage', { m });
+    // Two vessels share a hex only with the boat on the big ship's deck.
+    const b = ship();
+    const s = big();
+    if (b != null && s != null && b.aboard !== true && shipModel.sameHex(b, s)) setVessel('boat', { ...b, aboard: true }, 'taken aboard at the portage', { m });
+    return true;
+  };
+
+  // ---- the portal to the Abyss and back --------------------------------------------------------------------------
+  /**
+   * Where the vessels tie up on arriving at `p` (a game hex): on it when it is open sea, else a sea hex next to it (a
+   * surveyed one first, so it can be boarded), else the arrival hex itself.
+   */
+  const arrivalSpot = (p) => {
+    const rec = recOf(p);
+    const m = mapOf(rec);
+    if (shipModel.isSea(rec) && rec.cloud !== true) return { q: rec.q, r: rec.r, ...mapPart(m) };
+    const around = terrainFor(m).neighbours(rec.q, rec.r);
+    const spot = shipModel.launchSpot(rec, around.filter(charted)) ?? shipModel.launchSpot(rec, around);
+    return spot !== undefined ? { q: spot.q, r: spot.r, ...mapPart(m) } : { q: rec.q, r: rec.r, ...mapPart(m) };
+  };
+  /**
+   * Brings the vessels of `kinds` to the player on the map shown, by arrivalSpot: the big ship there with the boat on
+   * its deck, or the boat alone. Nothing is ever dropped. True when one moved.
+   */
+  const carryToPlayer = (kinds, why) => {
+    const p = player();
+    if (p === undefined) return false;
+    const m = mapOf(p);
+    const spot = arrivalSpot(p);
+    const s = big();
+    const b = ship();
+    let moved = false;
+    if (kinds.includes('ship') && s != null) { setVessel('ship', { ...s, q: spot.q, r: spot.r }, why, { m }); moved = true; }
+    const ship2 = big();
+    if (kinds.includes('boat') && b != null && b.aboard !== true) {
+      // Two vessels share a hex only with the boat on the big ship's deck.
+      const onDeck = ship2 != null && shipModel.sameHex(ship2, spot);
+      setVessel('boat', { ...b, q: spot.q, r: spot.r, aboard: onDeck }, why, { m });
+      moved = true;
+    }
+    return moved;
+  };
+  let portalCarry;
+  /** Before the portal's switch: every vessel will come along (the player and the vessels are always on one map). */
+  const beforePortal = (dir) => { portalCarry = { to: dir === 'in' ? 'abyss' : undefined }; };
+  /** After it: the vessels tie up by the arrival hex on the new map. A switch that did not happen moves nothing. */
+  const afterPortal = () => {
+    const c = portalCarry;
+    portalCarry = undefined;
+    if (c === undefined || state.mapM?.() !== c.to) return;
+    try { carryToPlayer(['ship', 'boat'], c.to === 'abyss' ? 'came through to the Abyss' : 'came back through the portal'); } catch (e) { log('vessels through the portal failed', e); }
+    listeners.forEach((fn) => { try { fn(); } catch (e) { log('ship listener failed', e); } });
+  };
+  /** Why the vessels can't come through the portal now, as a language key, or undefined. */
+  const portalRefusal = () => {
+    for (const kind of ['ship', 'boat']) {
+      const v = vessel(kind);
+      if (v == null) continue;
+      if (careenHolds(v)) return 'MOD_VOY_ABYSS_BLOCKED_CAREEN';
+      if (state.fittings?.swapLeft?.(kind) > 0) return 'MOD_VOY_ABYSS_BLOCKED_FITTING';
+    }
+    return undefined;
+  };
+  /**
+   * On load: a vessel saved on another map than the one you load on (a save from before a portal step was finished,
+   * or Into the Abyss turned off with the vessels there) comes to you. Never deleted.
+   */
+  const bringStrays = () => {
+    const here = state.mapM?.();
+    const stray = ['ship', 'boat'].filter((k) => { const v = vessel(k); return v != null && !(k === 'boat' && v.aboard === true) && mapOf(v) !== here; });
+    if (stray.length > 0 && carryToPlayer(stray, 'was on the other map: brought to you')) log(`vessels moved to the map you are on: ${stray.join(', ')}`);
   };
 
   // ---- hex overview: why there is no path ------------------------------------------------------------------------
@@ -715,7 +864,8 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
   const whereIs = (s, short = false) => {
     const p = player();
     if (p === undefined) return t('MOD_VOY_SHIP_WHERE_UNKNOWN');
-    const d = terrainMod.hexDistance(p, s);
+    const d = terrainMod.mapDist(p, s);
+    if (!Number.isFinite(d)) return t('MOD_VOY_SHIP_WHERE_UNKNOWN');
     if (d === 0) return t('MOD_VOY_SHIP_WHERE_HERE');
     const distance = t(d === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${d}` });
     return t('MOD_VOY_SHIP_WHERE_AWAY', { distance, dir: t(`MOD_VOY_DIR_${short ? 'SHORT_' : ''}${terrainMod.directionLabel(p, s)}`) });
@@ -765,8 +915,32 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
       if (g === undefined) return true;
       const from = recOf(fromHex);
       const to = recOf(toHex);
-      return shipModel.canStep(from, to, ship(), g) || (big() != null && shipModel.canStep(from, to, big(), g));
+      if (shipModel.canStep(from, to, ship(), g) || (big() != null && shipModel.canStep(from, to, big(), g))) return true;
+      // The portage (the Abyss): a vessel on its map is hauled along the road, onto the far end's water too.
+      const pg = geoNow(mapOf(from));
+      return pg?.portage !== undefined && shipModel.portageLink(from, to, pg.portage) && [ship(), big()].some((v) => v != null && mapOf(v) === mapOf(from));
     },
+    /** The vessel ('boat' or 'ship') being hauled with you over the portage now, or undefined. */
+    hauled,
+    /** True for a road hex of its map's portage (a game hex, a record or { q, r, m? }). */
+    onRoad(x) {
+      if (x == null) return false;
+      const rec = state.recordAt?.(x) ?? x;
+      const P = geoNow(mapOf(rec))?.portage;
+      return P !== undefined && shipModel.onRoad(rec, P);
+    },
+    /**
+     * The vessel hauled on step `i` of a game path (the step into path[i], destination first, as path.voyageModes
+     * has it): 'boat' or 'ship' for a step in a vessel onto a road hex of the portage, else undefined.
+     */
+    portageKind(path, i) {
+      const mode = path?.voyageModes?.[i];
+      if (mode == null || mode.hop !== undefined || (mode.m !== 'boat' && mode.m !== 'ship')) return undefined;
+      const rec = recOf(path[i]);
+      const g = geoNow(mapOf(rec));
+      return g?.portage !== undefined && shipModel.onRoad(rec, g.portage) ? mode.m : undefined;
+    },
+    settlePortage,
     /**
      * Centres the map on a hex the way the game's own location search does (animateMoveToHex). Not moveToHex: that
      * sets the view without the viewport's 'moved' event, so the game never loads the artwork tiles there and
@@ -793,9 +967,24 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
       cartographyMap.animateMoveToHex(hex, scale);
     },
     /** The game hex of a vessel ('boat' by default, or 'ship') on the active map, or undefined. */
-    hex: (kind = 'boat') => { const s = vessel(kind); try { return s ? game.cartography.activeMap?.getHex(new HexCoords(s.q, s.r)) : undefined; } catch { return undefined; } },
+    hex: (kind = 'boat') => {
+      const s = vessel(kind);
+      try {
+        const active = game.cartography.activeMap;
+        // Only on its own map: the two maps share coordinates.
+        return s && mapOf({ map: active }) === mapOf(s) ? active?.getHex(new HexCoords(s.q, s.r)) : undefined;
+      } catch { return undefined; }
+    },
+    /** The map a vessel is on: undefined (the world map) or 'abyss'. */
+    mapOf: (kind = 'boat') => mapOf(vessel(kind)),
+    beforePortal,
+    afterPortal,
+    portalRefusal,
     loaded() {
+      try { bringStrays(); } catch (e) { console.error('[Voyage] vessels on the other map not moved', e); }
       try { firstLoad(); snapToPlayer(); } catch (e) { console.error('[Voyage] ship load failed', e); }
+      // A voyage under way goes on hauling; with none, a vessel on the portage's road is moored at its nearer end.
+      try { if (state.clock?.running?.() !== true) settlePortage(); } catch (e) { console.error('[Voyage] portage mooring failed', e); }
       listeners.forEach((fn) => { try { fn(); } catch (e) { log('ship listener failed', e); } });
     },
     /**

@@ -68,7 +68,9 @@ export function install(ctx, { state, C, log }) {
       if (now - routeAt >= READ_MS) { routeAt = now; routeRead = state.clock?.route?.() ?? null; }
       const route = routeRead;
       const map = game.cartography?.activeMap;
-      if (route == null || map === undefined || cartographyMap.lastDrawnMap !== map) { clear(); return; }
+      // A route is drawn on its own map only (the clock's route says which: `m: 'abyss'`, none on the world map).
+      const routeM = route?.m === 'abyss' ? 'abyss' : undefined;
+      if (route == null || map === undefined || cartographyMap.lastDrawnMap !== map || routeM !== state.mOf?.({ map })) { clear(); return; }
       const vp = cartographyMap.viewport;
       const key = `${map.id}|${vp.scaled}|${route.behind.length}|${route.ahead.length}|${route.ahead[route.ahead.length - 1].q},${route.ahead[route.ahead.length - 1].r}`;
       if (key !== drawnKey) {

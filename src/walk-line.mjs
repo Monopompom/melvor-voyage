@@ -82,9 +82,14 @@ export function install(ctx, { state, C, log }) {
         listRead = [...(state.walks?.routes?.() ?? []), ...(state.couriers?.routes?.() ?? [])];
         editRead = state.routeEditor?.line?.();
       }
-      const list = listRead;
-      const edit = editRead;
       const map = game.cartography?.activeMap;
+      // Only what stands on the drawn map: each walk's and courier's hex carries its map (none: the world map), so a
+      // road of one map is never drawn at the same numbers on the other.
+      const drawnM = map === undefined ? undefined : state.mOf?.({ map });
+      const onMap = (h) => h != null && state.mOf?.(h) === drawnM;
+      const list = listRead.filter((w) => onMap(w.at));
+      // The route being edited: on its courier's map (`m`, none for the world map).
+      const edit = editRead !== undefined && (editRead.m === 'abyss' ? 'abyss' : undefined) === drawnM ? editRead : undefined;
       if ((list.length === 0 && edit === undefined) || map === undefined || cartographyMap.lastDrawnMap !== map) { clear(); return; }
       const vp = cartographyMap.viewport;
       const key = `${map.id}|${vp.scaled}|${list.map((w) => `${w.id}:${w.at.q},${w.at.r}:${w.ahead.length}`).join(';')}|${edit?.key ?? ''}`;

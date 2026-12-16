@@ -124,14 +124,15 @@ export function loadingAt(rec, neighbours = []) {
 
 /**
  * Every loading place in reach (local supply, 4 Nov 2026): the hex itself first, then its neighbours, each
- * { key: "q,r", place, food, fuel } at its own rates. Each has a stock of its own (supply-model.mjs).
+ * { key: "q,r", place, food, fuel } at its own rates. Each has a stock of its own (supply-model.mjs). A place on the
+ * Abyss (its record's `m`) is keyed "a:q,r": the two maps share coordinates, never their stocks.
  */
 export function loadingList(rec, neighbours = []) {
   const out = [];
   for (const r of [rec, ...neighbours]) {
     const p = placeOf(r);
     if (p === undefined || !Number.isInteger(r.q) || !Number.isInteger(r.r)) continue;
-    out.push({ key: `${r.q},${r.r}`, place: p.id, food: p.food, fuel: p.fuel });
+    out.push({ key: `${r.m === 'abyss' ? 'a:' : ''}${r.q},${r.r}`, place: p.id, food: p.food, fuel: p.fuel });
   }
   return out;
 }
@@ -323,6 +324,21 @@ export function hungrySurcharge(gp, steps, hungry, left = Infinity) {
 export function hungryRouteGp(stepGp, hungry) {
   if (typeof stepGp !== 'function' || !Array.isArray(hungry)) return 0;
   return [...new Set(hungry)].reduce((sum, i) => sum + hungrySurcharge(stepGp(i), 1, 1), 0);
+}
+/**
+ * hungryRouteGp on both coins (the Abyss, where a hex is paid in Abyssal Pieces while they last): `stepCost(i)` step
+ * `i`'s `{ gp, ap }` as the whole path is priced (land.mjs travelPrice `steps`), so each hungry step pays its share in
+ * the coin it was paid in. `{ gp, ap }`; on the world map `ap` is 0 and `gp` is hungryRouteGp's.
+ */
+export function hungryRouteCost(stepCost, hungry) {
+  const out = { gp: 0, ap: 0 };
+  if (typeof stepCost !== 'function' || !Array.isArray(hungry)) return out;
+  for (const i of new Set(hungry)) {
+    const c = stepCost(i) ?? {};
+    out.gp += hungrySurcharge(c.gp, 1, 1);
+    out.ap += hungrySurcharge(c.ap, 1, 1);
+  }
+  return out;
 }
 /**
  * The surcharge of one move that took `gp` in all (an instant move can be many steps): the hungry steps' own share of

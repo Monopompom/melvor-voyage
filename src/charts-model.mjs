@@ -39,13 +39,35 @@ export function seaAt(seaMap, pos) {
 }
 /** The rumours: item local ids in the voyage namespace. A Sailor's Rumour is heard by a port and points at the sea. */
 export const RUMOURS = { tavern: 'Tavern_Tale', sailor: 'Sailors_Rumour' };
+/** The Abyss has one town; its camp and its fisherman's hut hear talk too. */
+export const ABYSS_TALK = ['camp', 'fisherman'];
+/**
+ * The rumour heard among `around` (the hex worked on and its neighbours, as records): 'sailor' by a port (on the
+ * Abyss, by the fisherman's hut), 'tavern' by any other trading place, undefined with none. `isTrade` is the rules' test.
+ */
+export function talkOf(around, isTrade, abyss = false) {
+  const lived = (x) => abyss && Array.isArray(x.f) && x.f.some((f) => ABYSS_TALK.includes(f));
+  const talk = around.filter((x) => x != null && x.cloud !== true && (isTrade(x) || lived(x)));
+  if (talk.length === 0) return undefined;
+  return talk.some((x) => x.f.includes('port') || (abyss && x.f.includes('fisherman'))) ? 'sailor' : 'tavern';
+}
 
-export const hexDist = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.q + a.r - b.q - b.r) + Math.abs(a.r - b.r)) / 2;
+// Each map has its own seas, places and fog; a hex with `m: 'abyss'` is on the Abyss, at no distance from the world's.
+export const hexDist = (a, b) => ((a?.m === 'abyss') !== (b?.m === 'abyss') ? Infinity : (Math.abs(a.q - b.q) + Math.abs(a.q + a.r - b.q - b.r) + Math.abs(a.r - b.r)) / 2);
 const key = (h) => `${h.q},${h.r}`;
 const NEIGHBOURS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 const isSea = (rec) => rec !== undefined && rec.cloud !== true && (rec.t === 'water' || rec.t === 'shoal');
 const isPort = (rec) => rec !== undefined && rec.cloud !== true && Array.isArray(rec.f) && rec.f.includes('port');
 const near = (h) => NEIGHBOURS.map(([dq, dr]) => ({ q: h.q + dq, r: h.r + dr }));
+/** The world's seas are each port's: the port's POI id, or undefined for a hex that is no port. */
+export const portAnchor = (h) => (isPort(h) ? h.poi : undefined);
+/** The prefix of an Abyss sea's key, so it never meets a world port's id. */
+export const ABYSS_SEA = 'a:';
+/**
+ * The Abyss has no ports: its waters are named after the places on their shores, each place's POI id with the prefix.
+ * The Depths lie deep inland and are left out (their waters go to the nearest other place).
+ */
+export const abyssAnchor = (h) => (h === undefined || h.cloud === true || typeof h.poi !== 'string' || /^Depth\d/.test(h.poi) ? undefined : `${ABYSS_SEA}${h.poi}`);
 
 /**
  * The chance of a drop on one completed action that took `intervalMs`, so fast and slow actions pay out the same per
@@ -57,12 +79,15 @@ export const perAction = (intervalMs, hours) => (Number.isFinite(intervalMs) && 
  * Each port's sea: the sea hexes nearer to it than to any other port, counted in steps over the sea (a tie goes to
  * the port first by name), plus the land hexes on its shore (a shore hex touching two seas goes to the one it touches
  * most). Cloud is never in a sea. A port with no sea next to it (Moonlit Pier, inland) and the ports in `skip` (the
- * Fake Port) have none. Returns { [poi]: [{ q, r }] }, the port's own hex first.
+ * Fake Port) have none. Returns { [poi]: [{ q, r }] }, the port's own hex first. `anchorOf` names the hexes a sea
+ * belongs to (the world's ports by default; abyssAnchor for the Abyss's shore places).
  */
-export function seas(hexes, skip = []) {
+export function seas(hexes, skip = [], anchorOf = portAnchor) {
   const byKey = new Map(hexes.map((h) => [key(h), h]));
   const owner = new Map();
-  const ports = hexes.filter((h) => isPort(h) && !skip.includes(h.poi) && near(h).some((n) => isSea(byKey.get(key(n)))))
+  const ports = hexes.map((h) => ({ h, poi: anchorOf(h) }))
+    .filter(({ h, poi }) => typeof poi === 'string' && !skip.includes(poi) && near(h).some((n) => isSea(byKey.get(key(n)))))
+    .map(({ h, poi }) => ({ q: h.q, r: h.r, poi }))
     .sort((a, b) => (a.poi < b.poi ? -1 : 1));
   let frontier = [];
   for (const p of ports) { owner.set(key(p), p.poi); frontier.push({ q: p.q, r: p.r, poi: p.poi }); }

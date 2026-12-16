@@ -352,6 +352,31 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
   traveller) and asks you what to do; left unanswered it costs a little time or road food, never a load or a life.
   Back from offline, Worker Folks' popup and Voyage's bands share one window: Next leads from one to the other.
 
+## The Abyss (with Into the Abyss)
+
+With the Into the Abyss expansion, the Swirling Abyss becomes a portal to **The Abyss**, a map of its own: 588 hexes
+in five areas, from the Gate waters to the Void's edge, fogged until you survey them with Cartography.
+
+- **The way through.** Stand on the Swirling Abyss or next to it and the map offers to take you through; you come out
+  at the Swirling Gate, and stepping back brings you out where you went in. The step is free. Your vessels, their
+  holds and crew come with you, and the game turns to the Abyssal realm once it is open to you. The portal stays shut during Golbin raids, while you are under way, and while a vessel
+  of yours is being careened or fitted.
+- **One realm per map.** Abyssal work (Abyssium, abyssal trees, fish, crops, thieving targets, Harvesting, abyssal
+  constellations, the Abyss's combat areas, strongholds and depths) is done on the Abyss, under the same rules as at
+  home: terrain, workshops, zones and the one-hex grace. Melvor's work is done on the world map. A skill set to the
+  other realm is refused with the way to the portal, and work still running when you step through stops.
+- **Paying the way.** Abyss hexes are paid in Abyssal Pieces, hex by hex; a hex they don't cover is paid in GP at its
+  own price. The deeper the area, the dearer the hex. Boots and mounts cut only the GP of a land hex.
+- **Harbours and the portage.** Six harbours on two seas. Once the Abyssal realm is open, their boards post cargo runs
+  among themselves and through the portal to the ports at home. At Crimson Village your vessel is hauled over a
+  two-hex road between the seas.
+- **Skies, not seasons.** The Abyss has its own skies (gloom, ash fall, void squalls, still air) and void storms; the
+  **Abyss weather** setting turns them off.
+- **Folks** (needs a Worker Folks newer than 1.15.0) come through with you, and can live and work on the Abyss. Walking alone, courier routes and supply
+  lines there need the Abyssal Walking Orders, Courier's Licence and Supply Contracts from the Shop, bought with
+  Abyssal Pieces. No road crosses the portal.
+- The Captain's Journal has a chapter on the Abyss. Without the expansion nothing of this shows.
+
 ## Settings (Mod Settings, under Voyage: Rules, Travel, Display and Keys)
 
 - **Voyage rules**: off, nothing is locked by location.
@@ -383,7 +408,9 @@ is still the way to move or keep your progress for good.
 The game drops a mod's skill, items and shop purchases the first time it saves without the mod: turned off, removed,
 or failing to load after a game update. **Back up Voyage**, at the foot of the Voyage page, gives you a code to copy or
 download as a text file. It holds your level, the map you have charted, the journal, your vessels with their holds
-and cargo, your Voyage items and shop purchases, and your settings. With Worker Folks loaded, the same code holds all
+and cargo, your Voyage items and shop purchases, and your settings. With Into the Abyss it also holds the Abyss map
+as the game keeps it: the hexes you have surveyed there, the places you found and your hex on it (the game forgets
+that map too when it saves without the mod). A restore never takes survey or places away. With Worker Folks loaded, the same code holds all
 of Worker Folks too: its Folks, gear, wages and purchases, where they stand, how they travel and the travel traits
 they learned. One code brings both mods back. (A Worker Folks too old to back itself up gives only where its Folks
 stand, how they travel and their travel traits.)

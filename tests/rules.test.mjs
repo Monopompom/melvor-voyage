@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SKILL_RULES, gatedSkillIds, isGated, allowedAt, rateAt, appliesUnder, ruleNoun, ruleLabel, ruleTerms, combatAllowedAt, tradeAllowedAt, TRADE_FEATURES, FOLK_NEVER, folkNever, ARCHAEOLOGY_ID, digAllowedAt } from '../src/rules.mjs';
 import { createTerrain, hexDistance } from '../src/terrain.mjs';
+import * as rules from '../src/rules.mjs';
 
 const WC = 'melvorD:Woodcutting';
 const MINING = 'melvorD:Mining';
@@ -177,6 +178,31 @@ test('Harvesting works on the Abyss hex and next to it, at sea under cloud; nowh
   assert.equal(rateAt(H, cloudSea, { neighbours: () => [cloudSea] }), 0);
   assert.equal(rateAt(H, { t: 'grasslands', f: ['forest'] }, { neighbours: () => [{ t: 'grasslands' }] }), 0);
   assert.equal(rateAt(MINING, { t: 'mountain', cloud: true }), 0, 'other rules still stop under cloud');
+});
+
+test('Harvesting on the Abyss map follows its veins: a mine, rocks at half speed, one hex out; the world map as before', () => {
+  const H = 'melvorItA:Harvesting';
+  const vein = { q: 8, r: 2, t: 'mountain', f: ['cliff', 'rocky', 'mine', 'magic'], m: 'abyss' };
+  const rocks = { q: 1, r: 12, t: 'grasslands', f: ['rock'], m: 'abyss' };
+  const bare = { q: 5, r: 5, t: 'grasslands', m: 'abyss' };
+  assert.equal(rateAt(H, vein), 1);
+  assert.equal(rateAt(H, rocks), 0.5);
+  assert.equal(rateAt(H, bare, { neighbours: () => [vein] }), 1, 'one hex out from a mine');
+  assert.equal(rateAt(H, bare, { neighbours: () => [rocks] }), 0, 'rocks give no grace');
+  assert.equal(rateAt(H, { ...vein, cloud: true }), 0, 'no vein works under cloud on the Abyss');
+  assert.equal(rateAt(H, { t: 'water', m: 'abyss', area: 'IntoTheAbyss' }), 0, 'the world rule does not hold there');
+  // The same features on the world map still do nothing: there Harvesting stays at the Swirling Abyss.
+  assert.equal(rateAt(H, { t: 'mountain', f: ['mine'] }), 0);
+  assert.equal(rateAt(H, { t: 'shoal', cloud: true, area: 'IntoTheAbyss' }), 1);
+  assert.deepEqual(rules.graceFrom(H, bare, { neighbours: () => [vein, rocks] }), [vein]);
+  assert.deepEqual(ruleTerms(H, 'abyss'), { classes: [], features: ['mine', 'rock'], pois: [], areas: [], land: false });
+  assert.deepEqual(ruleTerms(H), { classes: [], features: [], pois: [], areas: ['IntoTheAbyss'], land: false });
+  assert.equal(ruleNoun(H), 'the Abyss');
+  assert.equal(ruleNoun(H, 'abyss'), 'a mine or rocks');
+  assert.equal(rules.ruleNounKey(H), 'MOD_VOY_RULE_NOUN_Harvesting');
+  assert.equal(rules.ruleNounKey(H, 'abyss'), 'MOD_VOY_RULE_NOUN_Harvesting_ABYSS');
+  assert.equal(rules.ruleNounKey(WC, 'abyss'), 'MOD_VOY_RULE_NOUN_Woodcutting', 'a rule with no map of its own keeps its noun');
+  assert.equal(rateAt(MINING, { t: 'grasslands', f: ['rock'], m: 'abyss' }), 0.5, 'other skills read Abyss records by their one rule');
 });
 
 test('Cartography is yours alone: no Folk holds it while Voyage runs (the user, 22 Oct 2026)', () => {

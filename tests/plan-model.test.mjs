@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as S from '../src/stores-model.mjs';
-import { NAVIGATOR, navigatorBlocker, simulateLoad, splitLegs, legPath, worthLoading, travelHandover, addDrawn, routeChoices, routeByNow, pickRoute } from '../src/plan-model.mjs';
+import { NAVIGATOR, navigatorBlocker, simulateLoad, splitLegs, legPath, worthLoading, travelHandover, addDrawn, routeChoices, routeByNow, pickRoute,
+  portalRing, crossingFor, vesselsAt, addQuantities, addCounts, crossNext } from '../src/plan-model.mjs';
 import { planLoad } from '../src/supply-model.mjs';
 
 test('Navigator\'s Charts: owned, level, port, cost, then buyable', () => {
@@ -95,6 +96,23 @@ test('legs: cut at the farthest loading place reached, refilled there', () => {
   assert.equal(r.have.food, 2);
 });
 
+test('legs: a nearly empty far place is passed for a nearer full one (build .792)', () => {
+  // Each step costs 1 food. Hex 3 refills to 9; hex 6 has only 1 left. Starting with 7 food, the far place is
+  // reached first and leaves too little for the last 5 steps: the nearer place gives the way.
+  const price = (have, from, to) => (have.food >= to - from ? { ok: true, food: have.food - (to - from), fuel: 0 } : { ok: false, why: 'food', at: have.food });
+  const loadAt = (i, have, bank) => (i === 3 && have.food < 9 ? { stores: { food: 9, fuel: 0 }, bank, used: [{ id: 'x', n: 1, added: 9 - have.food }], place: 'farm' }
+    : i === 6 ? { stores: { food: have.food + 1, fuel: 0 }, bank, used: [{ id: 'x', n: 1, added: 1 }], place: 'farm' } : undefined);
+  const r = splitLegs(11, { food: 7, fuel: 0 }, 9, price, loadAt);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.legs.map((l) => [l.from, l.to]), [[0, 3], [3, 11]]);
+  assert.equal(r.have.food, 1);
+  // With no way at all, the refusal is the farthest-first one: its stop and where it ran short.
+  const bad = splitLegs(14, { food: 7, fuel: 0 }, 9, price, loadAt);
+  assert.equal(bad.ok, false);
+  assert.deepEqual(bad.legs.map((l) => [l.from, l.to]), [[0, 6]]);
+  assert.equal(bad.why, 'food');
+});
+
 test('legs: loading where you stand first; refused with no place to load', () => {
   const { price, loadAt } = toy([0, 5]);
   const r = splitLegs(8, { food: 1, fuel: 0 }, 9, price, loadAt);
@@ -110,11 +128,11 @@ test('legs: loading where you stand first; refused with no place to load', () =>
 });
 
 test('save v9: Navigator\'s Charts start unbought and stay bought', async () => {
-  const { loadSave, serializeSave, defaultSave } = await import('../src/voyage-model.mjs');
+  const { loadSave, serializeSave, defaultSave, SAVE_VERSION } = await import('../src/voyage-model.mjs');
   const old = { ...defaultSave(), v: 8 };
   delete old.navigator;
   const { save, report } = loadSave(JSON.stringify(old));
-  assert.deepEqual(report.applied, [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
+  assert.deepEqual(report.applied, Array.from({ length: SAVE_VERSION - 8 }, (_, i) => 8 + i));
   assert.equal(save.navigator, false);
   const bought = loadSave(serializeSave({ ...save, navigator: true })).save;
   assert.equal(bought.navigator, true);
@@ -181,4 +199,73 @@ test('the chosen route replaces the cheapest only when it really beats it', () =
   assert.deepEqual(pickRoute(cheap, tied, byMs), { ...cheap, same: true });
   assert.deepEqual(pickRoute(cheap, slower, byMs), { ...cheap, same: true });
   assert.deepEqual(pickRoute(cheap, undefined, byMs), { ...cheap, same: true });
+});
+
+test('the map\'s Travel takes the plan only on the plan\'s own map', () => {
+  const path = [{ q: 2, r: 2 }, { q: 1, r: 2 }];
+  assert.equal(travelHandover([{ q: 2, r: 2 }], path, path), 'route');
+  assert.equal(travelHandover([{ q: 2, r: 2, m: 'abyss' }], path, path), 'none');
+  assert.equal(travelHandover([{ q: 2, r: 2, m: 'abyss' }], path, path, 'abyss'), 'route');
+  assert.equal(travelHandover([{ q: 2, r: 2 }], path, path, 'abyss'), 'none');
+});
+
+test('the portal is used from its hex and the six around it, on its own map', () => {
+  const world = portalRing({ q: 2, r: 26 });
+  assert.equal(world.length, 7);
+  assert.deepEqual(world[0], { q: 2, r: 26 });
+  assert.ok(world.every((h) => h.m === undefined && Math.max(Math.abs(h.q - 2), Math.abs(h.r - 26), Math.abs(h.q - 2 + h.r - 26)) <= 1));
+  const abyss = portalRing({ q: 3, r: 0 }, 'abyss');
+  assert.ok(abyss.every((h) => h.m === 'abyss'));
+  assert.equal(new Set(abyss.map((h) => `${h.q},${h.r}`)).size, 7);
+});
+
+test('a crossing only for a target wholly on the other map, and only with the portal there', () => {
+  const abyssHex = { q: 5, r: 2, m: 'abyss' };
+  const worldHex = { q: 10, r: 10 };
+  assert.deepEqual(crossingFor([abyssHex], undefined, true), { dir: 'in', to: 'abyss', hexes: [abyssHex] });
+  assert.deepEqual(crossingFor([worldHex], 'abyss', true), { dir: 'out', to: undefined, hexes: [worldHex] });
+  assert.equal(crossingFor([abyssHex, worldHex], undefined, true), undefined, 'a hex on this map: the plan stays here');
+  assert.equal(crossingFor([abyssHex], 'abyss', true), undefined);
+  assert.equal(crossingFor([abyssHex], undefined, false), undefined, 'no Into the Abyss: no crossing');
+  assert.equal(crossingFor([], undefined, true), undefined);
+});
+
+test('the vessels on the far side: the ship on the spot with the boat on deck, or the boat alone', () => {
+  const spot = { q: 4, r: 0, m: 'abyss' };
+  const boat = { q: 1, r: 25, hull: 2, cond: 80 };
+  const ship = { q: 3, r: 24, hull: 1, cond: 60 };
+  const both = vesselsAt(boat, ship, spot);
+  assert.deepEqual(both.ship, { q: 4, r: 0, m: 'abyss', hull: 1, cond: 60 });
+  assert.deepEqual(both.boat, { q: 4, r: 0, m: 'abyss', hull: 2, cond: 80, aboard: true });
+  assert.deepEqual(boat, { q: 1, r: 25, hull: 2, cond: 80 }, 'the saved boat is not changed');
+  assert.deepEqual(vesselsAt(boat, null, spot), { boat: { q: 4, r: 0, m: 'abyss', hull: 2, cond: 80, aboard: false }, ship: null });
+  const home = vesselsAt({ ...boat, m: 'abyss', aboard: true }, { ...ship, m: 'abyss' }, { q: 2, r: 27 });
+  assert.equal(home.ship.m, undefined, 'back on the world map the map mark goes');
+  assert.equal(home.boat.aboard, true);
+  assert.deepEqual(vesselsAt(undefined, undefined, spot), { boat: undefined, ship: undefined });
+});
+
+test('two legs add up: costs by currency or item, counts and wear by vessel', () => {
+  const gp = { id: 'gp' };
+  const ap = { id: 'ap' };
+  const a = [{ currency: gp, quantity: 100 }];
+  const b = [{ currency: ap, quantity: 750 }, { currency: gp, quantity: 50 }];
+  const sum = addQuantities(a, b, 'currency');
+  assert.deepEqual(sum.map((x) => [x.currency.id, x.quantity]), [['gp', 150], ['ap', 750]]);
+  assert.equal(a[0].quantity, 100, 'the lists handed in are not changed');
+  assert.deepEqual(addQuantities(undefined, [], 'item'), []);
+  const c = addCounts({ land: 2, sea: 3, hops: 0, wear: 4, wears: { boat: 4, ship: 0 } }, { land: 1, sea: 0, hops: 1, wear: 2, wears: { boat: 0, ship: 2 } });
+  assert.deepEqual(c, { land: 3, sea: 3, hops: 1, wear: 6, wears: { boat: 4, ship: 2 } });
+  assert.deepEqual(addCounts(undefined, { land: 1, sea: 0, hops: 0, wear: 0, wears: { boat: 0, ship: 0 } }).land, 1);
+});
+
+test('a crossing under way: wait while sailing, step at the portal, plan on once across, else give up', () => {
+  const pending = { dir: 'in', to: 'abyss' };
+  assert.equal(crossNext({ pending, running: true, m: undefined, near: true }), 'wait');
+  assert.equal(crossNext({ pending, offline: true, m: undefined, near: true }), 'wait');
+  assert.equal(crossNext({ pending, m: undefined, near: true }), 'step');
+  assert.equal(crossNext({ pending, m: undefined, near: false }), 'drop', 'stopped short of the portal');
+  assert.equal(crossNext({ pending, m: 'abyss', near: false }), 'on');
+  assert.equal(crossNext({ pending: { dir: 'out', to: undefined }, m: 'abyss', near: true }), 'step');
+  assert.equal(crossNext({ pending: undefined, m: undefined, near: true }), 'drop');
 });

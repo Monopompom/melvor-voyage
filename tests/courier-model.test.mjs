@@ -4,7 +4,7 @@ import {
   COURIERS_MAX, STOPS_MAX, LOOK_MS, STANDING_MS, ROADS_KEPT, ROAD_MAX, keptReport, advance, afterStop, atLegEnd, cleanCourier, cleanCouriers, cleanStop, hexOf, nearestBank, newCourier, nextLive, retire,
   roadToStop, routeProblem, sameStop, startLeg, walkOn, addStop, moveStop, previewRoute, removeStop, stopsAt,
   PACKET_HEX_MS, packetFare, land, sail, crossingAt, crossingAhead, stretchSteps,
-  routeOf, routeServes, couriersServing, carrierOf, inputStops, loadFull, INPUT_BANK_SHARE, capInputs,
+  routeOf, routeServes, couriersServing, carrierOf, carriersOf, LICENCE_ID, CONTRACTS_ID, ABYSS_LICENCE_ID, ABYSS_CONTRACTS_ID, licencesFor, contractsFor, inputStops, loadFull, INPUT_BANK_SHARE, capInputs,
   folkKey, depotKey, noteStop, roundTime, roundFare, routeParts, folkPart, faresPerHour, SHEET_SWIPE_MIN, sheetSwipe,
   BANK_HEAL, ROAD_HEAL, ROAD_HEAL_FOOD, bankHeal, roadHealHexes, roadHeal, stretchParts, stretchFits,
 } from '../src/courier-model.mjs';
@@ -283,7 +283,8 @@ test('a deleted route: it unloads at the bank stop and is done', () => {
 
 test('save v33: no courier yet after the migration, and a route survives a reload', () => {
   const { save, report } = loadSave(JSON.stringify({ ...defaultSave(), v: 32, couriers: undefined }));
-  assert.deepEqual(report.applied, [32, 33, 34, 35]);
+  // Every step from 32 on runs; later versions add their own steps after these.
+  assert.deepEqual(report.applied, Array.from({ length: SAVE_VERSION - 32 }, (_, i) => 32 + i));
   assert.equal(save.v, SAVE_VERSION);
   assert.deepEqual(save.couriers, {});
   const c = newCourier(route(), { q: 1, r: 1 });
@@ -824,3 +825,54 @@ test('on a hex it can load on, the courier tops its pack up; short, it waits the
   assert.equal(on.courier.pack.food, 8, 'topped up to 9, then a hex eaten');
 });
 
+
+test('the Abyss: bank stops keep their map, a route never crosses the portal, and the courier keeps its map', async () => {
+  const { mapOf, routeMap } = await import('../src/courier-model.mjs');
+  const bankA = { kind: 'bank', q: 3, r: 4, m: 'abyss' };
+  const bankW = { kind: 'bank', q: 3, r: 4 };
+  assert.deepEqual(cleanStop(bankA), bankA);
+  assert.deepEqual(cleanStop({ ...bankW, m: 'moon' }), bankW, 'only the Abyss is another map');
+  assert.equal(sameStop(bankA, bankW), false, 'the same numbers on the two maps are two places');
+  assert.equal(sameStop(bankA, { ...bankA }), true);
+  const folkStop = { kind: 'folk', id: 'f1' };
+  assert.equal(routeProblem([bankA, folkStop]), undefined);
+  assert.equal(routeProblem([bankA, folkStop, bankW, folkStop]), 'maps');
+  assert.equal(routeMap([folkStop, bankA]), 'abyss');
+  assert.equal(routeMap([folkStop, bankW]), undefined);
+  assert.equal(mapOf({ m: 'abyss' }), 'abyss');
+  const c = newCourier([bankA, folkStop], { q: 1, r: 1, m: 'abyss' }, 'abyss');
+  assert.equal(c.m, 'abyss');
+  assert.deepEqual(c.from, { q: 1, r: 1 });
+  assert.equal(cleanCourier(c).m, 'abyss');
+  assert.equal(cleanCourier(newCourier([bankW, folkStop], { q: 1, r: 1 })).m, undefined, 'a world courier, as every one saved before');
+  assert.equal(cleanCourier({ ...c, m: 'moon' }).m, undefined);
+});
+
+test('the Abyss: a tapped hex offers only what stands on its own map', () => {
+  const folks = [{ id: 'a', travel: 'idle', place: { q: 2, r: 2 } }, { id: 'b', travel: 'idle', place: { q: 2, r: 2, m: 'abyss' } }];
+  const tents = [{ key: '2,2', q: 2, r: 2 }, { key: '2,2,abyss', q: 2, r: 2, m: 'abyss' }];
+  const onAbyss = stopsAt({ q: 2, r: 2, m: 'abyss' }, { folks, tents, isBank: () => true });
+  assert.deepEqual(onAbyss, [{ kind: 'folk', id: 'b' }, { kind: 'depot', key: '2,2,abyss' }, { kind: 'bank', q: 2, r: 2, m: 'abyss' }]);
+  const onWorld = stopsAt({ q: 2, r: 2 }, { folks, tents, isBank: () => true });
+  assert.deepEqual(onWorld, [{ kind: 'folk', id: 'a' }, { kind: 'depot', key: '2,2' }, { kind: 'bank', q: 2, r: 2 }]);
+});
+
+test('the Abyss needs its own Licence and Supply Contracts beside the world ones; the world map only the world ones', () => {
+  assert.deepEqual(licencesFor(undefined), [LICENCE_ID]);
+  assert.deepEqual(licencesFor('abyss'), [LICENCE_ID, ABYSS_LICENCE_ID]);
+  assert.deepEqual(contractsFor(undefined), [CONTRACTS_ID]);
+  assert.deepEqual(contractsFor('abyss'), [CONTRACTS_ID, ABYSS_CONTRACTS_ID]);
+});
+
+test('carriersOf lists every courier serving both Folks (one per map, say); carrierOf the first', () => {
+  const none = () => undefined;
+  const list = {
+    w: { stops: [bank(), folk('a'), folk('b')] },
+    x: { stops: [{ ...bank(), m: 'abyss' }, folk('a'), folk('b')], m: 'abyss' },
+    y: { stops: [bank(), folk('a')] },
+    a: { stops: [bank(), folk('a'), folk('b')] },
+  };
+  assert.deepEqual(carriersOf(list, 'a', 'b', none), ['w', 'x']);
+  assert.equal(carrierOf(list, 'a', 'b', none), 'w');
+  assert.deepEqual(carriersOf(undefined, 'a', 'b', none), []);
+});

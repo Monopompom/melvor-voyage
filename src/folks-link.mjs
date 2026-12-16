@@ -8,6 +8,15 @@ export const COURIER_JOB = 'voyage:Courier';
 /** The lowest Worker Folks API version Voyage drives (6a: guards, places, events; 6b: workerOf, location text; 6c: skills, assign, hurt). */
 export const FOLKS_API_MIN = 3;
 
+/**
+ * The Worker Folks API that keeps a Folk's map with its place (v17: `{ q, r, m: 'abyss' }` on the Abyss). Below it a
+ * Folk's place is always a world-map hex, so no Folk is put down, walked or routed on the Abyss. The one number every
+ * module reads, through folksMapOk.
+ */
+export const FOLKS_MAP_API = 17;
+/** True when this Worker Folks API keeps a place's map: Folks may live and work on the Abyss. */
+export const folksMapOk = (api) => api !== undefined && api !== null && typeof api.version === 'number' && api.version >= FOLKS_MAP_API;
+
 /** The API when it is there and new enough, else undefined. `warn` is told once why an older one is skipped. */
 // The game declares `mod` with a top-level let: a global name, but not a property of globalThis (build .314 check).
 const gameMods = () => (typeof mod === 'undefined' ? undefined : mod);

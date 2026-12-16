@@ -81,49 +81,61 @@ export function addDrawn(a, b) {
  *  - `loadAt(i, have, bank, taken)` loads at hex i: undefined where nothing can be loaded, else simulateLoad's result
  *    plus `place` (the loading place's id). `taken`: what the stops before it drew from each place (addDrawn of their
  *    `drawn`), so two stops in reach of one place share its stock instead of both counting all of it.
- * Greedy: the whole rest of the way when it can be paid, else the farthest loading place it reaches, where the stores
- * are refilled. Loading where you stand comes first when the way can't be paid without it. Returns
+ * The whole rest of the way when it can be paid, else the farthest loading place it reaches, where the stores are
+ * refilled. When the way can't go on from there (the place had little left), the nearer places are tried in turn
+ * (build .792: with more food to start, the plan ran past a full farm to a nearly empty one and said nowhere could
+ * load; with less it found the way). A route tries at most `budget` stops; a stop already failed from the same hex
+ * with as much in the stores is not tried again. Loading where you stand comes first when the way can't be paid
+ * without it. Returns
  * { ok, legs: [{ from, to, load? }], have (what is left at the end), why, at } with `load` the stop's loading at
  * hex `to`, and `depart` the loading at hex 0 when there is one; on failure `why`/`at` come from the leg that failed.
  */
 /** A loading worth a stop: at least one whole unit of food or fuel goes in (build .386; "Stock up (+0.06 fuel)" at a nearly full tank). */
 export const worthLoading = (l) => l !== undefined && l.used.some((u) => (u.added ?? u.n ?? 0) >= 1);
-export function splitLegs(n, have, bank, price, loadAt) {
-  const legs = [];
-  let from = 0;
+export function splitLegs(n, have, bank, price, loadAt, budget = 32) {
   let cur = have;
   let stock = bank;
   let taken = {};
   let depart;
-  if (n <= 0) return { ok: true, legs, have: cur };
+  if (n <= 0) return { ok: true, legs: [], have: cur };
   if (!price(cur, 0, n).ok) {
     const l = loadAt(0, cur, stock, taken);
     if (worthLoading(l)) { depart = l; cur = { ...cur, ...l.stores }; stock = l.bank; taken = addDrawn(taken, l.drawn); }
   }
-  while (from < n) {
-    const all = price(cur, from, n);
-    if (all.ok) {
-      legs.push({ from, to: n });
-      return { ok: true, legs, depart, have: { ...cur, food: all.food, fuel: all.fuel, ...(all.cond === undefined ? {} : { cond: all.cond }), ...(all.conds === undefined ? {} : { conds: all.conds }) } };
+  const spent = (base, p) => ({ ...base, food: p.food, fuel: p.fuel, ...(p.cond === undefined ? {} : { cond: p.cond }), ...(p.conds === undefined ? {} : { conds: p.conds }) });
+  // The first dead end met is the one the farthest-first way reaches: its legs, stores and reason are what a refused
+  // plan shows, as before the nearer places were tried.
+  let first;
+  const failed = new Map();
+  const dominated = (from, c) => (failed.get(from) ?? []).some((f) => (c.food ?? 0) <= f.food && (c.fuel ?? 0) <= f.fuel);
+  let nodes = 0;
+  const solve = (from, c, stk, tk, legs) => {
+    nodes++;
+    const all = price(c, from, n);
+    if (all.ok) return { legs: [...legs, { from, to: n }], have: spent(c, all) };
+    let tried = false;
+    if (!dominated(from, c)) {
+      for (let to = n - 1; to > from; to--) {
+        if (nodes >= budget && first !== undefined) break;
+        const p = price(c, from, to);
+        if (!p.ok) continue;
+        const after = spent(c, p);
+        const l = loadAt(to, after, stk, tk);
+        if (!worthLoading(l)) continue;
+        tried = true;
+        const done = solve(to, { ...after, ...l.stores }, l.bank, addDrawn(tk, l.drawn), [...legs, { from, to, load: l }]);
+        if (done !== undefined) return done;
+      }
+      if (failed.has(from)) failed.get(from).push({ food: c.food ?? 0, fuel: c.fuel ?? 0 });
+      else failed.set(from, [{ food: c.food ?? 0, fuel: c.fuel ?? 0 }]);
     }
-    let stop;
-    for (let to = n - 1; to > from; to--) {
-      const p = price(cur, from, to);
-      if (!p.ok) continue;
-      const after = { ...cur, food: p.food, fuel: p.fuel, ...(p.cond === undefined ? {} : { cond: p.cond }), ...(p.conds === undefined ? {} : { conds: p.conds }) };
-      const l = loadAt(to, after, stock, taken);
-      if (!worthLoading(l)) continue;
-      stop = { to, load: l, after };
-      break;
-    }
-    if (stop === undefined) return { ok: false, legs, depart, have: cur, why: all.why, at: from + (all.at ?? 0) };
-    legs.push({ from, to: stop.to, load: stop.load });
-    cur = { ...stop.after, ...stop.load.stores };
-    stock = stop.load.bank;
-    taken = addDrawn(taken, stop.load.drawn);
-    from = stop.to;
-  }
-  return { ok: true, legs, depart, have: cur };
+    if (first === undefined && !tried) first = { legs, have: c, why: all.why, at: from + (all.at ?? 0) };
+    return undefined;
+  };
+  const done = solve(0, cur, stock, taken, []);
+  if (done !== undefined) return { ok: true, legs: done.legs, depart, have: done.have };
+  const f = first ?? { legs: [], have: cur, why: price(cur, 0, n).why, at: 0 };
+  return { ok: false, legs: f.legs, depart, have: f.have, why: f.why, at: f.at };
 }
 
 /**
@@ -161,12 +173,92 @@ export function pickRoute(cheap, other, measure) {
 /**
  * What a trip set off with the map's Travel takes from the plan (build .420, the user: "inherit those actions"):
  * 'none' when it doesn't end on one of the plan's hexes, 'route' when it is the plan's own route (its stops apply
- * too), else 'pick' (the On arrival pick only). `planHexes` [{ q, r }]; `path` and `planPath` in the game's order,
- * destination first, each hex with q and r.
+ * too), else 'pick' (the On arrival pick only). `planHexes` [{ q, r }] ({ q, r, m: 'abyss' } on the Abyss); `path`
+ * and `planPath` in the game's order, destination first, each hex with q and r; `m` the map `path` is on ('abyss', or
+ * undefined for the world map): a plan hex on the other map is never its end, whatever its numbers.
  */
-export function travelHandover(planHexes, path, planPath) {
+export function travelHandover(planHexes, path, planPath, m) {
   const dest = Array.isArray(path) ? path[0] : undefined;
-  if (dest === undefined || !planHexes.some((h) => h.q === dest.q && h.r === dest.r)) return 'none';
+  const onMap = (h) => (h.m === 'abyss' ? 'abyss' : undefined) === (m === 'abyss' ? 'abyss' : undefined);
+  if (dest === undefined || !planHexes.some((h) => h.q === dest.q && h.r === dest.r && onMap(h))) return 'none';
   const same = Array.isArray(planPath) && planPath.length === path.length && planPath.every((h, i) => h.q === path[i].q && h.r === path[i].r);
   return same ? 'route' : 'pick';
+}
+
+// ---- routes through the portal (the Abyss, 16 Dec 2026) ------------------------------------------------------------
+// The user: "if i build route for the task from Melvor to Abyss - it counts route till the portal to Abyss and then on
+// the other side up untill task location in the Abyss". A plan whose target lies only on the other map runs in two
+// legs: this map's way to its portal (on it or next to it, as the portal is used), the step through, then the other
+// map's way from where the step puts you. Maps are 'abyss' or undefined (the world map), as saved hexes carry them.
+
+const mapKey = (m) => (m === 'abyss' ? 'abyss' : undefined);
+const partOf = (m) => (m === 'abyss' ? { m: 'abyss' } : {});
+const SIX = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+
+/** The hexes the portal at `c` is used from: `c` and its six neighbours, on map `m` (saved form). */
+export function portalRing(c, m) {
+  return [{ q: c.q, r: c.r, ...partOf(m) }, ...SIX.map(([dq, dr]) => ({ q: c.q + dq, r: c.r + dr, ...partOf(m) }))];
+}
+
+/**
+ * The way across for a target's hexes seen from map `m`, or undefined: none when some of them are on `m` (the plan
+ * stays on this map) or the portal isn't there (`portal` false: no Into the Abyss). Else { dir ('in' from the world
+ * map, 'out' from the Abyss), to (the other map), hexes (the target's hexes there) }.
+ */
+export function crossingFor(hexes, m, portal) {
+  if (portal !== true || !Array.isArray(hexes) || hexes.length === 0) return undefined;
+  const here = mapKey(m);
+  if (hexes.some((h) => mapKey(h?.m) === here)) return undefined;
+  const there = hexes.filter((h) => h != null && mapKey(h.m) !== here);
+  if (there.length === 0) return undefined;
+  return { dir: here === 'abyss' ? 'out' : 'in', to: here === 'abyss' ? undefined : 'abyss', hexes: there };
+}
+
+/**
+ * Where the vessels stand once through the portal, as the portal carries them: the big ship on `spot` with the boat on
+ * its deck, or the boat alone on `spot`. A boat already on the deck goes with the ship. `spot` { q, r, m? }; a vessel
+ * missing (null or undefined) stays missing. New objects: the ones handed in are not changed.
+ */
+export function vesselsAt(boat, ship, spot) {
+  const strip = (v) => { const { m, ...rest } = v; return rest; };
+  const place = (v) => ({ ...strip(v), q: spot.q, r: spot.r, ...partOf(spot.m) });
+  const nextShip = ship == null ? ship : place(ship);
+  let nextBoat = boat;
+  if (boat != null) nextBoat = boat.aboard === true && nextShip == null ? place({ ...boat, aboard: false }) : boat.aboard === true ? place(boat) : { ...place(boat), aboard: nextShip != null };
+  return { boat: nextBoat, ship: nextShip };
+}
+
+/** Two lists of `{ [key], quantity }` added up by `key` (the first list's order, then the second's new ones). */
+export function addQuantities(a, b, key) {
+  const out = [];
+  for (const x of [...(a ?? []), ...(b ?? [])]) {
+    const k = x?.[key];
+    if (k === undefined) continue;
+    const kept = out.find((y) => y[key] === k);
+    if (kept !== undefined) kept.quantity += x.quantity ?? 0;
+    else out.push({ ...x, quantity: x.quantity ?? 0 });
+  }
+  return out;
+}
+
+/** A leg's counts ({ land, sea, hops, wear, wears: { boat, ship } }) added to another's. */
+export function addCounts(a, b) {
+  const z = { land: 0, sea: 0, hops: 0, wear: 0, wears: { boat: 0, ship: 0 } };
+  const x = a ?? z;
+  const y = b ?? z;
+  return { land: x.land + y.land, sea: x.sea + y.sea, hops: x.hops + y.hops, wear: x.wear + y.wear,
+    wears: { boat: (x.wears?.boat ?? 0) + (y.wears?.boat ?? 0), ship: (x.wears?.ship ?? 0) + (y.wears?.ship ?? 0) } };
+}
+
+/**
+ * What a crossing under way does next, asked when nothing sails: 'wait' (a voyage still running, or the game is
+ * catching up time away), 'step' (on the portal's map within a hex of it: step through), 'on' (already on the other
+ * map: plan the rest), 'drop' (stopped short somewhere else: the crossing is given up). `pending` { dir, to }; `m` the
+ * map shown; `near` true within a hex of this map's portal.
+ */
+export function crossNext({ pending, running, offline, m, near }) {
+  if (pending == null) return 'drop';
+  if (running === true || offline === true) return 'wait';
+  if (mapKey(m) === mapKey(pending.to)) return 'on';
+  return near === true ? 'step' : 'drop';
 }

@@ -6,8 +6,41 @@
 export function install(ctx, { state, M, W, H, N, rules, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const distance = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
-  const same = (a, b) => a != null && b != null && a.q === b.q && a.r === b.r;
+  // A courier walks one map, the world map or the Abyss (`m` on its record, its bank stops carrying the same): its own
+  // hexes (where it stands, its road, a packet's sea) are bare numbers on that map, read on that map's table whichever
+  // is shown, and a route never crosses the portal. A Folk's place, a tent and you carry a map, so `distance` and `same`
+  // keep the maps apart; `flat` measures within one route's map. Without a Worker Folks that keeps a place's map
+  // (state.folksMapOk) every courier is on the world map and none is set or started from the Abyss.
+  const mapOf = (h) => state.mOf?.(h);
+  const distance = (a, b) => (mapOf(a) !== mapOf(b) ? Infinity : (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2);
+  const flat = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
+  const same = (a, b) => a != null && b != null && a.q === b.q && a.r === b.r && mapOf(a) === mapOf(b);
+  const mapsOk = () => state.folksMapOk?.() === true;
+  /** A bare hex of a route as a place on its map: { q, r }, plus `m` on the Abyss. */
+  const tag = (h, m) => (h == null ? h : m === 'abyss' ? { q: h.q, r: h.r, m } : { q: h.q, r: h.r });
+  /** One map's terrain ('abyss', or undefined for the world map), wherever you are. */
+  const tableOf = (m) => state.terrain?.for?.(m) ?? state.terrain;
+  /** One map's game WorldMap, for its places' names and the game's travel prices. */
+  const gameMapOf = (m) => {
+    try {
+      const cart = game.cartography;
+      return cart?.worldMaps?.getObjectByID(tableOf(m)?.meta?.mapId ?? (m === 'abyss' ? 'voyage:Abyss' : 'melvorAoD:Melvor')) ?? cart?.activeMap;
+    } catch { return undefined; }
+  };
+  /** The map a courier walks: its record's, else where the Folk is (your map while it is with you). */
+  const courierMap = (id) => {
+    const c = couriers()?.[id];
+    if (c !== undefined) return M.mapOf(c);
+    const f = folksApi()?.folkById(id);
+    if (f === undefined) return undefined;
+    return f.travel === 'with' ? state.mapM?.() : mapOf(f.place);
+  };
+  /** The map of a route being set: its bank stops', or before it has one, its courier's. */
+  const mapFor = (id, stops) => ((stops ?? []).some((x) => x?.kind === 'bank') ? M.routeMap(stops) : courierMap(id));
+  /** Why no route is set or started from the Abyss (a Worker Folks that keeps no map there). */
+  const abyssText = () => t('MOD_VOY_COURIER_ABYSS', { home: state.abyss?.names?.().home ?? 'Melvor' });
+  /** Why a courier can't work a route on the other map than where it stands. */
+  const otherMapText = (name) => t('MOD_VOY_COURIER_OTHER_MAP', { name });
   const now = () => state.gameNow?.() ?? state.clockNow?.() ?? Date.now();
 
   /** Worker Folks with the carry calls, whether or not Voyage's guards are on yet. */
@@ -25,40 +58,56 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     if (!cleaned.has(r)) { r.couriers = M.cleanCouriers(r.couriers); cleaned.add(r); }
     return r.couriers;
   };
-  const licence = () => { try { return game.shop.purchases.getObjectByID(M.LICENCE_ID); } catch { return undefined; } };
-  const owned = () => { const p = licence(); try { return p !== undefined && game.shop.getPurchaseCount(p) > 0; } catch { return false; } };
+  const purchaseOf = (id) => { try { return game.shop.purchases.getObjectByID(id); } catch { return undefined; } };
+  const bought = (id) => { const p = purchaseOf(id); try { return p !== undefined && game.shop.getPurchaseCount(p) > 0; } catch { return false; } };
+  const licence = () => purchaseOf(M.LICENCE_ID);
+  const owned = () => bought(M.LICENCE_ID);
+  /**
+   * The Licence for map `m`: the world's, and on the Abyss the Abyssal Courier's Licence too (the user, 16 Dec 2026).
+   * Asked when a route is set and when a Folk takes the job; a courier already on its round goes on without it.
+   */
+  const licensedOn = (m) => M.licencesFor(m).every(bought);
+  /** Why a route on the Abyss can't be set or started: the purchase it needs, by name. */
+  const abyssLicenceText = () => t('MOD_VOY_COURIER_ABYSS_LICENCE', { name: purchaseOf(M.ABYSS_LICENCE_ID)?.name ?? "Abyssal Courier's Licence" });
+  /** Why this route (its stops, or before it has a bank stop, its courier's map) can't be saved: the Licence it lacks. */
+  const licenceRefusal = (id, stops) => (licensedOn(mapFor(id, stops)) ? undefined : abyssLicenceText());
   /** The job is open: the Licence bought, the rules on and Folks holding what they make. */
   const usable = () => api() !== undefined && state.active?.() === true && state.settings.haul?.() !== false && owned();
   const holds = (folk) => folk?.job === M.COURIER_JOB;
   const hasRoute = (id) => couriers()?.[id] !== undefined;
-  const hasContracts = () => {
-    try {
-      const c = game.shop.purchases.getObjectByID(M.CONTRACTS_ID);
-      return c !== undefined && game.shop.getPurchaseCount(c) > 0;
-    } catch { return false; }
-  };
+  /** Supply Contracts for map `m`: on the Abyss the Abyssal Supply Contracts too. */
+  const hasContracts = (m) => M.contractsFor(m).every(bought);
   const hiringLevel = () => { try { return game.skills.getObjectByID('worker_folks:Hiring')?.level ?? 0; } catch { return 0; } };
-  /** Far supply lines ride with couriers: Supply Contracts and Hiring 60. */
-  const carriesLinks = () => usable() && hasContracts() && hiringLevel() >= M.CARRIED_LINK_HIRING;
+  /** Far supply lines ride with couriers on map `m`: that map's Supply Contracts and Hiring 60. */
+  const carriesLinks = (m) => usable() && hasContracts(m) && hiringLevel() >= M.CARRIED_LINK_HIRING;
 
   // ---- where a stop is, and what is done there ---------------------------------------------------------------------
   const tents = () => { try { return state.outposts?.list?.() ?? []; } catch { return []; } };
-  /** A stop's hex now; undefined while it is away (a Folk on its way, a tent struck). A bank stop is always there. */
-  const stopHex = (stop) => {
-    if (stop.kind === 'bank') return { q: stop.q, r: stop.r };
+  /**
+   * A stop's hex now, as bare numbers on the route's map `m`; undefined while it is away (a Folk on its way or on the
+   * other map, a tent struck). A bank stop is always there.
+   */
+  const stopHexOn = (m) => (stop) => {
+    if (stop.kind === 'bank') return M.mapOf(stop) === m ? { q: stop.q, r: stop.r } : undefined;
     if (stop.kind === 'folk') {
       const f = api()?.folkById(stop.id);
-      return f !== undefined && f.travel === 'idle' && f.place != null ? f.place : undefined;
+      return f !== undefined && f.travel === 'idle' && f.place != null && mapOf(f.place) === m ? { q: f.place.q, r: f.place.r } : undefined;
     }
     const tent = tents().find((x) => x.key === stop.key);
-    return tent === undefined ? undefined : { q: tent.q, r: tent.r };
+    return tent === undefined || mapOf(tent) !== m ? undefined : { q: tent.q, r: tent.r };
+  };
+  /** A stop's place now with its map, wherever it is (the editor's marks); undefined while it is away. */
+  const stopPlace = (stop) => {
+    if (stop.kind === 'bank') return tag(stop, M.mapOf(stop));
+    if (stop.kind === 'folk') { const f = api()?.folkById(stop.id); return f !== undefined && f.travel === 'idle' && f.place != null ? f.place : undefined; }
+    return tents().find((x) => x.key === stop.key);
   };
   const stopName = (stop) => {
     if (stop.kind === 'folk') return api()?.folkById(stop.id)?.name ?? '';
     if (stop.kind === 'depot') return tents().find((x) => x.key === stop.key)?.name ?? t('MOD_VOY_ROUTE_TENT_GONE');
-    // A bank stop by its place's name (the port, the city), else the land it is on.
+    // A bank stop by its place's name (the port, the city), else the land it is on, on its own map.
     try {
-      const poi = game.cartography?.activeMap?.getHex?.(new HexCoords(stop.q, stop.r))?.pointOfInterest;
+      const poi = gameMapOf(M.mapOf(stop))?.getHex?.(new HexCoords(stop.q, stop.r))?.pointOfInterest;
       if (typeof poi?.name === 'string' && poi.name !== '') return poi.name;
     } catch {}
     return state.landWords?.(stop)?.text ?? '';
@@ -70,7 +119,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   };
   /** A supplier's linked goods ride on the stock side when this courier's route also serves the receiver. */
   const takeOptions = (a, id, supplierId) => {
-    if (!carriesLinks()) return {};
+    if (!carriesLinks(M.mapOf(couriers()?.[id]))) return {};
     const link = a.supplyLinks?.().find((l) => l.supplierId === supplierId);
     return link !== undefined && M.routeServes(couriers()?.[id], link.receiverId, depotOf) ? { forReceiver: link.receiverId } : {};
   };
@@ -86,7 +135,8 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   };
   /** At a bank stop: loads what the route's Folks use. A deleted route's leftovers go home. */
   const loadInputs = (a, id) => {
-    if (!hasContracts()) return;
+    if (!hasContracts(M.mapOf(couriers()?.[id]))) return;
+    const stopHex = stopHexOn(M.mapOf(couriers()?.[id]));
     const stops = M.inputStops(M.routeOf(couriers()?.[id]) ?? [], { self: id, isLive: (s) => stopHex(s) !== undefined });
     const plan = a.carryInputsPlan(id, stops);
     if (plan === undefined) return;
@@ -108,47 +158,64 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     const was = awayTally.get(id) ?? { trips: 0, items: 0, fares: 0 };
     awayTally.set(id, { ...was, fares: was.fares + gp });
   };
-  const visit = (a, id, stop, offline) => {
+  /**
+   * The same, for a courier on the map you are not on (online): told on your way back through the portal (walks.mjs
+   * shows the box). Folk id → { m, trips, items, fares }. Not saved.
+   */
+  const elsewhereTally = new Map();
+  const awayFrom = (m) => state.abyss !== undefined && m !== state.mapM?.();
+  const tallyElsewhere = (id, m, got, gp = 0) => {
+    const items = (got?.items ?? []).reduce((sum, x) => sum + (x.qty ?? 0), 0);
+    if (items <= 0 && !(gp > 0)) return;
+    const was = elsewhereTally.get(id) ?? { m, trips: 0, items: 0, fares: 0 };
+    elsewhereTally.set(id, { m, trips: was.trips + (items > 0 ? 1 : 0), items: was.items + items, fares: was.fares + gp });
+  };
+  const visit = (a, id, stop, offline, m) => {
     const carried = [];
     if (stop.kind === 'bank') {
       a.carryToTown?.(id);
       const got = a.carryToBank(id);
       if (offline) tallyAway(id, got);
+      else if (awayFrom(m)) tallyElsewhere(id, m, got);
       loadInputs(a, id);
     } else if (stop.kind === 'folk') {
-      const gave = hasContracts() ? a.carryGive(id, { folk: stop.id }, {}) : undefined;
+      const gave = hasContracts(m) ? a.carryGive(id, { folk: stop.id }, {}) : undefined;
       const took = a.carryTake(id, { folk: stop.id }, takeOptions(a, id, stop.id));
       carried.push({ key: M.folkKey(stop.id), ms: (gave?.ms ?? 0) + (took?.ms ?? 0) });
     } else {
-      const gave = hasContracts() ? a.carryGive(id, { depot: stop.key }, {}) : undefined;
+      const gave = hasContracts(m) ? a.carryGive(id, { depot: stop.key }, {}) : undefined;
       carried.push({ key: M.depotKey(stop.key), ms: gave?.ms ?? 0 }, ...takeFromDepot(a, id, stop.key));
     }
     return { full: M.loadFull(a.room(id)), carried };
   };
 
   // ---- the job ------------------------------------------------------------------------------------------------------
-  const standOn = (a, id, hex) => {
-    if (!same(a.folkById(id)?.place, hex)) a.setPlace(id, { q: hex.q, r: hex.r });
+  /** Its place on the route's map `m`: a bare hex of the route tagged with the map. */
+  const standOn = (a, id, hex, m) => {
+    const place = tag(hex, m);
+    if (!same(a.folkById(id)?.place, place)) a.setPlace(id, place);
   };
   /** Roads on foot, whoever walks them. A search over the map is dear and the map fills in slowly: kept ten game minutes. */
   const ROAD_KEEP_MS = 600000;
   const roadMemo = new Map();
   let roadsSince = 0;
-  const knownRoad = (from, hex) => {
+  /** The ground a courier may walk on map `m` (walks.mjs), the world map's with a walks module from before the Abyss. */
+  const groundOf = (m) => state.walks?.groundOn?.(m) ?? (m === 'abyss' ? () => undefined : state.walks?.ground);
+  const knownRoad = (from, hex, m) => {
     const at = now();
     if (at < roadsSince || at - roadsSince >= ROAD_KEEP_MS || roadMemo.size >= M.ROADS_KEPT) { forgetRoads(); roadsSince = at; }
-    const key = `${from.q},${from.r}|${hex.q},${hex.r}`;
+    const key = `${m ?? ''}|${from.q},${from.r}|${hex.q},${hex.r}`;
     if (roadMemo.has(key)) return roadMemo.get(key) ?? undefined;
     try {
-      const ground = state.walks.ground;
-      const road = M.roadToStop(from, hex, { ground, findAny: (x, ends) => W.findRoadToAny(x, ends, ground), distance, neighbours: W.NEIGHBOURS });
+      const ground = groundOf(m);
+      const road = M.roadToStop(from, hex, { ground, findAny: (x, ends) => W.findRoadToAny(x, ends, ground), distance: flat, neighbours: W.NEIGHBOURS });
       roadMemo.set(key, road ?? null);
       return road;
     } catch (e) { log('courier road failed', e); return undefined; }
   };
-  /** The road at this Folk's pace, its own copy: a kept road is shared. */
-  const roadFor = (f) => (from, hex) => {
-    const road = knownRoad(from, hex);
+  /** The road at this Folk's pace on map `m`, its own copy: a kept road is shared. */
+  const roadFor = (f, m) => (from, hex) => {
+    const road = knownRoad(from, hex, m);
     if (road === undefined || road.length === 0) return road;
     const paced = state.folkTraits?.pace?.(road, f, now());
     return paced === undefined || paced === road ? road.map((s) => ({ ...s })) : paced;
@@ -161,50 +228,61 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
 
   // ---- packets: where no road goes, between two ports you know --------------------------------------------------------
   const SEA = ['water', 'shoal'];
-  const known = (q, r) => {
-    const rec = state.terrain?.get(q, r);
+  const known = (q, r, m) => {
+    const rec = tableOf(m)?.get(q, r);
     return rec === undefined || rec.cloud === true || state.knowledge?.isKnown(rec) === false ? undefined : rec;
   };
-  const isPort = (h) => { const rec = known(h.q, h.r); return rec !== undefined && Array.isArray(rec.f) && rec.f.includes('port'); };
-  const seaClass = (q, r) => { const rec = known(q, r); return rec !== undefined && SEA.includes(rec.t) ? rec.t : undefined; };
-  /** What the game charges to sail from `start` over these hexes, in GP, every cut included. Its paths run destination first. */
-  const gameGp = (start, hexes) => {
+  const isPort = (h, m) => { const rec = known(h.q, h.r, m); return rec !== undefined && Array.isArray(rec.f) && rec.f.includes('port'); };
+  const seaClass = (q, r, m) => { const rec = known(q, r, m); return rec !== undefined && SEA.includes(rec.t) ? rec.t : undefined; };
+  /**
+   * What sailing from `start` over these hexes on map `m` costs, all in GP, every cut included. A courier carries none
+   * of your Abyssal Pieces, so on the Abyss every hex is priced at its GP price (`ap: 0`), never what the game charges
+   * there (pieces). Paths run destination first, as the game's.
+   */
+  const gameGp = (start, hexes, m) => {
     try {
       const cart = game.cartography;
-      const path = [...hexes].reverse().concat(start).map((h) => cart.activeMap.getHex(new HexCoords(h.q, h.r)));
-      return cart.getTravelCosts(path).getCurrencyQuantityArray().reduce((sum, { currency, quantity }) => sum + (currency === game.gp ? quantity : 0), 0);
+      const map = gameMapOf(m);
+      const path = [...hexes].reverse().concat(start).map((h) => map.getHex(new HexCoords(h.q, h.r)));
+      const priced = state.travelPrice?.(path, { ap: 0 })?.gp;
+      if (Number.isFinite(priced)) return priced;
+      // Without the price helper: the Abyss's records carry each hex's GP price; the world map is the game's own.
+      if (m === 'abyss') return hexes.reduce((n, h) => n + (Number(tableOf(m)?.get(h.q, h.r)?.gp) || 0), 0);
+      return cart.getTravelCosts(path).getCurrencyQuantityArray().reduce((n, { currency, quantity }) => n + (currency === game.gp ? quantity : 0), 0);
     } catch (e) { log('packet fare failed', e); return 0; }
   };
-  const findPacket = (from, hex) => {
-    if (!isPort(hex)) return undefined;
-    const to = landFor(hex);
+  const findPacket = (from, hex, m) => {
+    if (!isPort(hex, m)) return undefined;
+    const to = landFor(hex, m);
     if (to === undefined) return undefined;
     // The sea, and the far port's own hex, which may be land.
-    const sea = (q, r) => (q === hex.q && r === hex.r ? seaClass(q, r) ?? 'water' : seaClass(q, r));
+    const sea = (q, r) => (q === hex.q && r === hex.r ? seaClass(q, r, m) ?? 'water' : seaClass(q, r, m));
     let best;
     let boarding;
     for (const [dq, dr] of [[0, 0], ...W.NEIGHBOURS]) {
       const port = { q: from.q + dq, r: from.r + dr };
-      if (same(port, hex) || !isPort(port)) continue;
+      if ((port.q === hex.q && port.r === hex.r) || !isPort(port, m)) continue;
       const way = W.findRoad(port, hex, sea);
       if (way !== undefined && way.length > 0 && (best === undefined || way.length < best.length)) { best = way; boarding = port; }
     }
     if (best === undefined) return undefined;
     const hexes = best.map(({ q, r }) => ({ q, r }));
-    return { to, hexes, ms: hexes.length * M.PACKET_HEX_MS, fare: M.packetFare(gameGp(boarding, hexes)) };
+    return { to, hexes, ms: hexes.length * M.PACKET_HEX_MS, fare: M.packetFare(gameGp(boarding, hexes, m)) };
   };
   const packetMemo = new Map();
-  const packetFor = (from, hex) => {
-    const key = `${from.q},${from.r}|${hex.q},${hex.r}`;
-    if (!packetMemo.has(key)) packetMemo.set(key, findPacket(from, hex) ?? null);
+  /** The packet between two hexes of map `m`, kept: (from, hex) for the route model. */
+  const packetOn = (m) => (from, hex) => {
+    const key = `${m ?? ''}|${from.q},${from.r}|${hex.q},${hex.r}`;
+    if (!packetMemo.has(key)) packetMemo.set(key, findPacket(from, hex, m) ?? null);
     return packetMemo.get(key) ?? undefined;
   };
   /** Takes the fare from your GP; false when you are short. */
-  const payFare = (id, boat, offline) => {
+  const payFare = (id, boat, offline, m) => {
     if (boat.fare > 0) {
       if (game.gp.amount < boat.fare) return false;
       game.gp.remove(boat.fare);
       if (offline) tallyFare(id, boat.fare);
+      else if (awayFrom(m)) tallyElsewhere(id, m, undefined, boat.fare);
     }
     return true;
   };
@@ -215,6 +293,15 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     if (a === undefined || list === undefined || state.walks === undefined) return '';
     let c = list[f.id];
     if (c === undefined) return t('MOD_VOY_COURIER_NO_ROUTE');
+    const m = M.mapOf(c);
+    // A route on the Abyss with no Abyss loaded (Into the Abyss off) waits, as it stands, until the map is back.
+    if (m === 'abyss' && state.abyss === undefined) return otherMapText(f.name);
+    // One still with you has not set off: from the Abyss with a Worker Folks that keeps no map there, or with its route
+    // on the other map, nothing moves it onto its road.
+    if (f.travel === 'with' && state.onAbyss?.() === true && !mapsOk()) return abyssText();
+    if (f.travel === 'with' && m !== state.mapM?.()) return otherMapText(f.name);
+    // A courier whose place is on the other map than its route's (an older save, a restore) stands until given a new one.
+    if (f.travel !== 'with' && f.place != null && mapOf(f.place) !== m) return otherMapText(f.name);
     if (f.travel === 'idle') a.setTravel(f.id, 'walking');
     // Stopped by a band (round 5): it stands until the fight is answered. A hold no open fight answers any more (a
     // restored backup, say) lets it go.
@@ -253,17 +340,17 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
       try { state.folkTraits?.report?.(f.id, 'bankRest', 1); } catch (e) { log('courier rest count failed', e); }
     };
     const out = M.walkOn(c, ms, {
-      stopHex,
-      road: roadFor(f),
-      distance,
-      packet: packetFor,
-      board: (boat) => payFare(f.id, boat, offline),
+      stopHex: stopHexOn(m),
+      road: roadFor(f, m),
+      distance: flat,
+      packet: packetOn(m),
+      board: (boat) => payFare(f.id, boat, offline, m),
       pack: (cur) => {
         const got = packRoadFood(f, cur);
-        if (got.pack === undefined) shortOf = { need: got.min ?? got.need, hex: M.hexOf(cur), have: cur.pack };
+        if (got.pack === undefined) shortOf = { need: got.min ?? got.need, hex: tag(M.hexOf(cur), m), have: cur.pack };
         return got.pack;
       },
-      topUp: provisions ? (p, at) => topUpFood(f, p, at, (x) => { shortOf = x; }) : undefined,
+      topUp: provisions ? (p, at) => topUpFood(f, p, at, m, (x) => { shortOf = x; }) : undefined,
       eat: provisions ? (p, s) => {
         const cost = state.walks.stepCost(s, f);
         const h = canHeal ? M.roadHeal(p, cost, hp, f.maxHp) : { cost, heal: 0 };
@@ -271,10 +358,10 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
         fed += h.heal;
         return state.stores.packAfter(p, s, h.cost);
       } : undefined,
-      visit: (stop, here) => { standOn(a, f.id, here); if (stop.kind === 'bank') atBank(); return visit(a, f.id, stop, offline); },
+      visit: (stop, here) => { standOn(a, f.id, here, m); if (stop.kind === 'bank') atBank(); return visit(a, f.id, stop, offline, m); },
       // A band may stop it on a hex it enters, on land or on its packet's deep sea (round 5): online its walk holds
-      // there, offline it walks on.
-      meet: (step) => (state.encounters?.rollCourier?.(step, bandInfo(a, f, c)) === true ? now() : 0),
+      // there, offline it walks on. The hex goes with its map, so the bands are the map's own.
+      meet: (step) => (state.encounters?.rollCourier?.({ ...step, ...tag(step, m) }, bandInfo(a, f, c)) === true ? now() : 0),
     });
     // With Provisions off a hurt courier heals as it walks, with no food to count.
     if (canHeal && !provisions) for (const _s of out.entered) { const h = M.roadHeal(undefined, { food: 0, fuel: 0 }, hp, f.maxHp).heal; hp += h; fed += h; }
@@ -283,9 +370,9 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     else list[f.id] = out.courier;
     if (!out.done && out.courier.stops !== c.stops) loops.delete(f.id);
     // Its place never goes onto water: on a packet it is still the hex it boarded from.
-    if (!out.done) standOn(a, f.id, M.hexOf(out.courier));
+    if (!out.done) standOn(a, f.id, M.hexOf(out.courier), m);
     if (out.entered.length > 0) {
-      if (out.done) standOn(a, f.id, out.entered[out.entered.length - 1]);
+      if (out.done) standOn(a, f.id, out.entered[out.entered.length - 1], m);
       const at = now();
       const night = state.stores?.nightAt?.(state.realAt?.(at) ?? at) ?? null;
       try { state.folkTraits?.walked?.(f.id, out.entered.map((s) => ({ cls: s.cls, ms: s.ms, night }))); } catch (e) { log('courier trait count failed', e); }
@@ -362,9 +449,20 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     log(`courier ${id} goes on after the band (${done})`);
   };
 
-  /** Why this Folk can't set off now: only one with you, while you are under way or on the water. */
+  /**
+   * Why this Folk can't set off now: one with you while you are under way or on the water; one whose saved route is on
+   * the other map than where it stands (it would have to cross the portal alone).
+   */
   const refusal = (f) => {
+    const c = couriers()?.[f.id];
+    const here = f.travel === 'with' ? state.mapM?.() : f.place == null ? undefined : mapOf(f.place);
+    if (c !== undefined && c.retired !== true && (f.travel === 'with' || f.place != null) && M.mapOf(c) !== here) return otherMapText(f.name);
+    // Taking the job on the Abyss (where it stands, or its route) needs the Abyss's own Licence.
+    // (With a Worker Folks that keeps no map, the reason below says why nobody works the Abyss at all.)
+    if (mapsOk() && (f.travel === 'with' || f.place != null) && !licensedOn(here)) return abyssLicenceText();
     if (f.travel !== 'with') return '';
+    // It would step off on your hex, and an older Worker Folks keeps no place on the Abyss.
+    if (state.onAbyss?.() === true && !mapsOk()) return abyssText();
     const busy = state.crew?.busy?.();
     if (busy !== undefined) return busy;
     return state.crew?.ashoreRefusal?.() !== undefined ? t('MOD_VOY_WALK_AT_SEA') : '';
@@ -379,9 +477,9 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   };
 
   // ---- the route as the editor and the card read it --------------------------------------------------------------
-  /** The land hex a courier stands on for a stop: the hex itself, else land next to it (a port's own hex is often water). */
-  const landFor = (hex) => {
-    const ground = state.walks?.ground;
+  /** The land hex a courier stands on for a stop on map `m`: the hex itself, else land next to it (a port's own hex is often water). */
+  const landFor = (hex, m) => {
+    const ground = groundOf(m);
     if (ground === undefined) return undefined;
     for (const [dq, dr] of [[0, 0], ...W.NEIGHBOURS]) {
       if (ground(hex.q + dq, hex.r + dr) !== undefined) return { q: hex.q + dq, r: hex.r + dr };
@@ -394,18 +492,18 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
    * while, as the roads are: the places you know grow as the map fills in.
    */
   const supplyMemo = new Map();
-  const isSupply = (hex) => {
-    const key = `${hex.q},${hex.r}`;
+  const isSupply = (hex, m) => {
+    const key = `${m ?? ''}|${hex.q},${hex.r}`;
     const was = supplyMemo.get(key);
     const at = Date.now();
     if (was !== undefined && at - was.at < LOOP_MS) return was.on;
     let on = false;
-    try { on = (state.stores?.sourcesAt?.(hex) ?? []).length > 0; } catch {}
+    try { on = (state.stores?.sourcesAt?.(tag(hex, m)) ?? []).length > 0; } catch {}
     if (supplyMemo.size > 4096) supplyMemo.clear();
     supplyMemo.set(key, { on, at });
     return on;
   };
-  const stretchOpts = (f) => ({ stopHex, road: roadFor(f), packet: packetFor, distance });
+  const stretchOpts = (f, m) => ({ stopHex: stopHexOn(m), road: roadFor(f, m), packet: packetOn(m), distance: flat });
   /**
    * Whether a route's road food can ever be packed (round 5, the .711 check: Milo stood at its bank stop for good): for
    * each bank stop, the way to the next one split where it can top up, against what the places there hold when full.
@@ -415,24 +513,29 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     if (state.stores?.enabled?.() !== true || !Array.isArray(stops) || stops.length < 2) return undefined;
     const f = folksApi()?.folkById(id);
     if (f === undefined) return undefined;
+    const m = mapFor(id, stops);
+    const stopHex = stopHexOn(m);
+    const supply = (h) => isSupply(h, m);
     for (let i = 0; i < stops.length; i++) {
       if (stops[i].kind !== 'bank') continue;
       const hex = stopHex(stops[i]);
       if (hex === undefined) continue;
-      const from = landFor(hex) ?? hex;
-      const steps = M.stretchSteps({ stops, next: (i + 1) % stops.length, from, road: [], reached: 0, into: 0 }, stretchOpts(f));
+      const from = landFor(hex, m) ?? hex;
+      const steps = M.stretchSteps({ stops, next: (i + 1) % stops.length, from, road: [], reached: 0, into: 0 }, stretchOpts(f, m));
       if (steps.length === 0) continue;
-      const parts = M.stretchParts(steps, isSupply);
-      const points = parts.map((part, k) => ({ need: state.walks.packFor(part, f), stock: state.stores.fullStockAt(k === 0 ? from : parts[k - 1][parts[k - 1].length - 1]) }));
+      const parts = M.stretchParts(steps, supply);
+      const points = parts.map((part, k) => ({ need: state.walks.packFor(part, f), stock: state.stores.fullStockAt(tag(k === 0 ? from : parts[k - 1][parts[k - 1].length - 1], m)) }));
       const miss = M.stretchFits(points);
-      if (miss !== undefined) return { at: i, short: miss.short, hex: miss.at === 0 ? from : parts[miss.at - 1][parts[miss.at - 1].length - 1] };
+      if (miss !== undefined) return { at: i, short: miss.short, hex: tag(miss.at === 0 ? from : parts[miss.at - 1][parts[miss.at - 1].length - 1], m) };
     }
     return undefined;
   };
+  /** The route's legs as the editor shows them, on its bank stops' map. */
   const preview = (id, stops) => {
     const f = folksApi()?.folkById(id);
     if (f === undefined) return undefined;
-    return M.previewRoute(stops, { stopHex, standOn: landFor, road: roadFor(f), packet: packetFor });
+    const m = mapFor(id, stops);
+    return M.previewRoute(stops, { stopHex: stopHexOn(m), standOn: (h) => landFor(h, m), road: roadFor(f, m), packet: packetOn(m) });
   };
   /**
    * The road food for the way to its next bank stop, from the bank where it stands: { pack, need }, `pack` undefined when
@@ -441,11 +544,12 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   const packRoadFood = (f, c) => {
     const none = { food: 0, fuel: 0 };
     if (state.stores?.enabled?.() !== true) return { pack: c.pack ?? none, need: none };
-    const steps = M.stretchSteps(c, stretchOpts(f));
+    const m = M.mapOf(c);
+    const steps = M.stretchSteps(c, stretchOpts(f, m));
     const need = state.walks.packFor(steps, f);
     // As much as the bank and the places give for the whole way, but at least to the first hex where it can top up
     // (round 5: a stretch longer than the places here hold no longer keeps it at the bank for good).
-    const min = state.walks.packFor(M.stretchParts(steps, isSupply)[0], f);
+    const min = state.walks.packFor(M.stretchParts(steps, (h) => isSupply(h, m))[0], f);
     // Hurt, it packs the extra food its healing eats on the first hexes (round 5); a bank short of that packs the plain
     // road food, so healing never keeps it waiting.
     const a = api();
@@ -453,24 +557,24 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     const n = typeof a?.heal === 'function' && Array.isArray(steps) ? M.roadHealHexes(now.hp ?? now.maxHp, now.maxHp) : 0;
     if (n > 0) {
       const extra = state.walks.packFor(steps.slice(0, n), f);
-      const more = state.stores.packRoad(M.hexOf(c), { ...need, food: need.food + extra.food * (M.ROAD_HEAL_FOOD - 1) }, c.pack);
+      const more = state.stores.packRoad(tag(M.hexOf(c), m), { ...need, food: need.food + extra.food * (M.ROAD_HEAL_FOOD - 1) }, c.pack);
       if (more !== undefined) return { pack: more, need, min };
     }
-    return { pack: state.stores.packRoad(M.hexOf(c), need, c.pack, min), need, min };
+    return { pack: state.stores.packRoad(tag(M.hexOf(c), m), need, c.pack, min), need, min };
   };
   /**
    * On a hex where it can load (round 5), it tops its pack up to what the rest of the way to its next bank stop needs,
    * from the bank at the places' rates and stocks. Undefined when it can't get at least to the next such hex: it waits
    * there. `at` the courier standing on the hex.
    */
-  const topUpFood = (f, p, at, short) => {
-    const here = M.hexOf(at);
-    if (!isSupply(here)) return p;
-    const rest = [...at.road.slice(at.reached), ...M.stretchSteps({ ...at, reached: at.road.length, into: 0 }, stretchOpts(f))];
+  const topUpFood = (f, p, at, m, short) => {
+    const here = tag(M.hexOf(at), m);
+    if (!isSupply(here, m)) return p;
+    const rest = [...at.road.slice(at.reached), ...M.stretchSteps({ ...at, reached: at.road.length, into: 0 }, stretchOpts(f, m))];
     if (rest.length === 0) return p;
     const need = state.walks.packFor(rest, f);
     if (p.food >= need.food - 1e-6 && p.fuel >= need.fuel - 0.005) return p;
-    const min = state.walks.packFor(M.stretchParts(rest, isSupply)[0], f);
+    const min = state.walks.packFor(M.stretchParts(rest, (h) => isSupply(h, m))[0], f);
     const got = state.stores.packRoad(here, need, p, min);
     if (got === undefined) { short({ need: min, hex: here, have: p }); return undefined; }
     if (got.food > p.food + 0.5 || got.fuel > p.fuel + 0.005) log(`courier ${f.name} topped up its road food at (${here.q},${here.r}): ${Math.round(p.food)} -> ${Math.round(got.food)} food`);
@@ -483,7 +587,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   const loopOf = (f) => {
     const c = couriers()?.[f.id];
     if (c === undefined) return undefined;
-    const key = JSON.stringify([c.stops, c.stops.map(stopHex)]);
+    const key = JSON.stringify([c.stops, c.stops.map(stopHexOn(M.mapOf(c)))]);
     const was = loops.get(f.id);
     const at = Date.now();
     if (was?.key === key && at - was.at < LOOP_MS) return was.loop;
@@ -520,13 +624,14 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     const out = [];
     for (const [id, c] of Object.entries(list)) {
       if (!holds(a.folkById(id))) continue;
-      if (c.crossing !== undefined) out.push({ id, at: M.crossingAt(c), ahead: M.crossingAhead(c) });
-      else out.push({ id, at: M.hexOf(c), ahead: c.road.slice(c.reached).map((h) => ({ q: h.q, r: h.r })) });
+      // `at` with its map, so the map draws only the couriers of the map shown.
+      if (c.crossing !== undefined) out.push({ id, at: tag(M.crossingAt(c), M.mapOf(c)), ahead: M.crossingAhead(c) });
+      else out.push({ id, at: tag(M.hexOf(c), M.mapOf(c)), ahead: c.road.slice(c.reached).map((h) => ({ q: h.q, r: h.r })) });
     }
     return out;
   };
   const onPacket = (id) => couriers()?.[id]?.crossing !== undefined;
-  /** What a tapped hex offers this courier as a stop. A bank stop has to be a place you know. */
+  /** What a tapped hex (with its map) offers this courier as a stop. A bank stop has to be a place you know. */
   const stopsHere = (id, hex) => {
     const a = folksApi();
     if (a === undefined) return [];
@@ -540,52 +645,81 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   const editRefusal = (id) => {
     const f = folksApi()?.folkById(id);
     if (f === undefined) return '';
+    // With a Worker Folks that keeps no map, routes are world hexes: none is set from the Abyss (a tap there has no
+    // stop, a Folk with you no place to start).
+    if (state.onAbyss?.() === true && !mapsOk()) return abyssText();
     const pos = state.position();
     // On a packet it is out at sea, whatever hex it boarded from.
     if (f.travel === 'with' || (!onPacket(id) && pos != null && f.place != null && distance(pos, f.place) <= M.STOP_REACH)) return undefined;
     const rec = pos == null ? undefined : state.recordAt?.(pos);
-    if (rec !== undefined && H.isBankPlace(rec, state.terrain?.neighbours(rec.q, rec.r) ?? [], rules.isTradePlace)) return undefined;
+    // A bank place on the courier's own map: its route is set from there.
+    if (rec !== undefined && mapOf(pos) === courierMap(id) && H.isBankPlace(rec, tableOf(mapOf(pos))?.neighbours(rec.q, rec.r) ?? [], rules.isTradePlace)) return undefined;
     return t('MOD_VOY_ROUTE_TOO_FAR', { name: f.name });
   };
 
   // ---- Welcome Back: one line a courier, under the game's own -----------------------------------------------------
+  /** One courier's line, as html: its trips to the bank, the items, the fares. Undefined for a Folk that is gone. */
+  const tallyLine = (id, x) => {
+    const name = folksApi()?.folkById(id)?.name;
+    if (name === undefined) return undefined;
+    const media = esc(ctx.getResourceUrl('assets/couriers_licence.webp'));
+    const good = (s) => `<span class="text-success">${esc(s)}</span>`;
+    const who = `<span class="text-nowrap"><img class="skill-icon-xs" src="${media}" alt=""> ${esc(name)}</span>`;
+    const gp = good(N.shortNumber(x.fares));
+    return x.trips === 0 ? t('MOD_VOY_COURIER_OFFLINE_FARES_ONLY', { name: who, gp }) : t(x.fares > 0 ? 'MOD_VOY_COURIER_OFFLINE_FARES' : 'MOD_VOY_COURIER_OFFLINE', {
+      name: who,
+      trips: good(t(x.trips === 1 ? 'MOD_VOY_COURIER_TRIPS_ONE' : 'MOD_VOY_COURIER_TRIPS', { n: numberWithCommas(x.trips) })),
+      items: good(t(x.items === 1 ? 'MOD_VOY_COURIER_ITEMS_ONE' : 'MOD_VOY_COURIER_ITEMS', { n: numberWithCommas(x.items) })),
+      gp,
+    });
+  };
   try {
     ctx.patch(OfflineProgressElement, 'setMessages').after(function () {
       try {
         const lines = [...awayTally].slice(0, 12);
         awayTally.clear();
         if (lines.length === 0 || this.messageContainer == null) return;
-        const media = esc(ctx.getResourceUrl('assets/couriers_licence.webp'));
-        const good = (s) => `<span class="text-success">${esc(s)}</span>`;
         for (const [id, x] of lines) {
-          const name = folksApi()?.folkById(id)?.name;
-          if (name === undefined) continue;
+          const html = tallyLine(id, x);
+          if (html === undefined) continue;
           const h = document.createElement('h5');
           h.className = 'font-w600 mb-1';
-          const who = `<span class="text-nowrap"><img class="skill-icon-xs" src="${media}" alt=""> ${esc(name)}</span>`;
-          const gp = good(N.shortNumber(x.fares));
-          h.innerHTML = x.trips === 0 ? t('MOD_VOY_COURIER_OFFLINE_FARES_ONLY', { name: who, gp }) : t(x.fares > 0 ? 'MOD_VOY_COURIER_OFFLINE_FARES' : 'MOD_VOY_COURIER_OFFLINE', {
-            name: who,
-            trips: good(t(x.trips === 1 ? 'MOD_VOY_COURIER_TRIPS_ONE' : 'MOD_VOY_COURIER_TRIPS', { n: numberWithCommas(x.trips) })),
-            items: good(t(x.items === 1 ? 'MOD_VOY_COURIER_ITEMS_ONE' : 'MOD_VOY_COURIER_ITEMS', { n: numberWithCommas(x.items) })),
-            gp,
-          });
+          h.innerHTML = html;
           this.messageContainer.append(h);
         }
       } catch (e) { log('courier offline lines failed', e); }
     });
   } catch (e) { log('courier offline summary not patched', e); }
+  /** The lines of the couriers that worked map `to` while you were on the other one, taken (walks.mjs shows them). */
+  const elsewhereLines = (to) => {
+    const out = [];
+    for (const [id, x] of [...elsewhereTally]) {
+      if (x.m !== to) continue;
+      elsewhereTally.delete(id);
+      const html = tallyLine(id, x);
+      if (html !== undefined && out.length < 12) out.push(html);
+    }
+    return out;
+  };
 
   // ---- on and off the job --------------------------------------------------------------------------------------------
   const startDuty = (a, folk) => {
     const list = couriers();
     const was = list?.[folk.id];
-    // A packet it was on has come in meanwhile: it starts from the far shore.
-    const from = was?.crossing !== undefined ? was.crossing.to : folk.travel === 'with' ? state.position() : folk.place;
+    // A packet it was on has come in meanwhile: it starts from the far shore, on its route's map.
+    const from = was?.crossing !== undefined ? tag(was.crossing.to, M.mapOf(was)) : folk.travel === 'with' ? state.position() : folk.place;
     if (from == null) return;
-    standOn(a, folk.id, from);
+    const m = mapOf(from);
+    // Given the job on the Abyss with a Worker Folks that keeps no map there, or away from its route's map (its refusal
+    // should have stopped both): it stays as it is, off the job, and its place never crosses the portal.
+    if ((m === 'abyss' && !mapsOk()) || (was !== undefined && M.mapOf(was) !== m)) {
+      log(`courier ${folk.name}: not started (${m === 'abyss' && !mapsOk() ? 'on the Abyss' : 'its route is on the other map'})`);
+      queueMicrotask(() => { try { a.setJob(folk.id, null); } catch (e) { log('courier job not undone', e); } });
+      return;
+    }
+    standOn(a, folk.id, from, m);
     if (folk.travel !== 'walking') a.setTravel(folk.id, 'walking');
-    if (was !== undefined) list[folk.id] = M.startLeg(M.land(was), from, []);
+    if (was !== undefined) list[folk.id] = M.startLeg(M.land(was), { q: from.q, r: from.r }, []);
     held.delete(folk.id);
   };
   /** Off the job it stands on its hex; the route stays saved for when it takes the job again. */
@@ -596,7 +730,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
       // Off the job mid-crossing it lands at the far port at once: nothing moves it any more.
       const c = M.land(was);
       list[folk.id] = M.startLeg(c, M.hexOf(c), []);
-      if (was.crossing !== undefined) standOn(a, folk.id, M.hexOf(c));
+      if (was.crossing !== undefined) standOn(a, folk.id, M.hexOf(c), M.mapOf(c));
     }
     held.delete(folk.id);
     if (a.folkById(folk.id)?.travel === 'walking') a.setTravel(folk.id, 'idle');
@@ -608,6 +742,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     loops.delete(id);
     partsMemo.delete(id);
     awayTally.delete(id);
+    elsewhereTally.delete(id);
     linksChanged();
   };
 
@@ -620,7 +755,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
       if (!holds(f)) continue;
       try {
         // Ashore first: a Folk on a packet takes no orders.
-        if (list?.[f.id]?.crossing !== undefined) { list[f.id] = M.land(list[f.id]); standOn(a, f.id, M.hexOf(list[f.id])); }
+        if (list?.[f.id]?.crossing !== undefined) { list[f.id] = M.land(list[f.id]); standOn(a, f.id, M.hexOf(list[f.id]), M.mapOf(list[f.id])); }
         a.setJob(f.id, null);
       } catch (e) { log('courier stand-down failed', e); }
     }
@@ -632,7 +767,10 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     try { folksApi()?.refreshLinks?.(); state.haul?.checkLinks?.(); } catch (e) { log('courier links refresh failed', e); }
   };
   /** A far supply line this route can carry now. */
-  const carries = (supplierId, receiverId) => carriesLinks() && M.carrierOf(couriers(), supplierId, receiverId, depotOf) !== undefined;
+  const carries = (supplierId, receiverId) => {
+    const list = couriers();
+    return M.carriersOf(list, supplierId, receiverId, depotOf).some((id) => carriesLinks(M.mapOf(list[id])));
+  };
   /** One route serves both Folks, whether or not the line can ride with it yet. */
   const servesBoth = (supplierId, receiverId) => usable() && M.carrierOf(couriers(), supplierId, receiverId, depotOf) !== undefined;
   /** A courier's parts by Folk and tent, kept until its last round or its route changes. */
@@ -692,12 +830,19 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     if (problem !== undefined || f === undefined || list === undefined) return problem ?? 'unknown';
     const clean = stops.map(M.cleanStop);
     const c = list[id];
+    // A route stays on one map, the one its courier walks: its bank stops are there.
+    const routeM = M.routeMap(clean);
+    if (mapsOk() && !licensedOn(routeM)) return 'licence';
     if (c === undefined || c.retired === true) {
-      const from = f.travel === 'with' ? state.position() : f.place;
+      // A courier still on the packet of a deleted route lands on its route's map; else it starts where it stands.
+      const from = c?.crossing !== undefined ? tag(c.crossing.to, M.mapOf(c)) : f.travel === 'with' ? state.position() : f.place;
       if (from == null) return 'unknown';
+      if (mapOf(from) === 'abyss' && !mapsOk()) return 'abyss';
+      if (mapOf(from) !== routeM) return 'otherMap';
       // A courier still on the packet of a deleted route stays on it, and keeps its food.
-      list[id] = { ...M.newCourier(clean, from), ...(c?.crossing === undefined ? {} : { crossing: c.crossing }), ...(c?.pack === undefined ? {} : { pack: c.pack }) };
-    } else list[id] = { ...c, pending: clean };
+      list[id] = { ...M.newCourier(clean, { q: from.q, r: from.r }, routeM), ...(c?.crossing === undefined ? {} : { crossing: c.crossing }), ...(c?.pack === undefined ? {} : { pack: c.pack }) };
+    } else if (M.mapOf(c) !== routeM) return 'otherMap';
+    else list[id] = { ...c, pending: clean };
     held.delete(id);
     linksChanged();
     return undefined;
@@ -721,7 +866,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     const list = couriers();
     const c = list?.[id];
     if (c === undefined) return false;
-    if (holds(folksApi()?.folkById(id))) list[id] = M.retire(c, distance);
+    if (holds(folksApi()?.folkById(id))) list[id] = M.retire(c, flat);
     else delete list[id];
     linksChanged();
     return true;
@@ -783,10 +928,11 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   return {
     kept,
     holds, hasRoute, whereText, standDown, setRoute, setLent, deleteRoute, all: () => couriers(), usable,
-    rows, routes, stopName, stopsHere, editRefusal, preview, foodCheck, forgetRoads, onPacket, carries, servesBoth,
+    rows, routes, stopName, stopsHere, editRefusal, licenceRefusal, preview, foodCheck, forgetRoads, onPacket, carries, servesBoth,
+    courierMap, stopPlace, elsewhereLines,
     bandWound, bandDone, loadWorth: (id) => { const a = api(); return a === undefined ? 0 : loadWorth(a, id); },
     /** The sea hex a courier's packet is on (where a band holds it), or undefined ashore: where its cairn is left. */
-    seaHexOf: (id) => { const c = couriers()?.[id]; return c?.crossing === undefined ? undefined : M.crossingAt(c); },
+    seaHexOf: (id) => { const c = couriers()?.[id]; return c?.crossing === undefined ? undefined : tag(M.crossingAt(c), M.mapOf(c)); },
     /** A road moment's answer (round 5): `fn(courier)` gives the changed courier, kept when the save can read it. */
     edit: (id, fn) => {
       const all = couriers();

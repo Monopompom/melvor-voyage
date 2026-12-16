@@ -12,6 +12,7 @@
 //   near: { t, f, area, poi, r }   some hex within r steps (the hex itself included) matches t/f/area/poi
 //   lat: [min, max]   the hex's map row (the game's (col, row), 0 at the top) is in this range (max optional)
 //   not: [{ t, f, area, poi, r }]  no hex within r steps (default 0: the hex itself) matches any of these
+//   at: [[q, r], ...]  the hex is one of these (the Abyss map: its trees, ores and pools are placed hex by hex)
 // Cloud hexes never match (nothing is known about them).
 // Grace (rules.mjs): a hex that a skill works on only because it is next to a full-rate hex takes the zones of those
 // neighbours too (zoneAllowsWithGrace), so a thief next to the town finds the town's targets.
@@ -39,6 +40,8 @@ function plainMatch(term, rec) {
   if (term.f !== undefined && !hasAny(rec.f, term.f)) return false;
   if (term.area !== undefined && !term.area.includes(rec.area) && !term.area.includes(rec.dungeon)) return false;
   if (term.poi !== undefined && !term.poi.includes(rec.poi)) return false;
+  // Exact hexes are the Abyss map's (its numbers repeat on the world map).
+  if (term.at !== undefined && (rec.m !== 'abyss' || !term.at.some(([q, r]) => q === rec.q && r === rec.r))) return false;
   return true;
 }
 
@@ -51,6 +54,8 @@ export function termMatches(term, rec, neighbours) {
     if (!Number.isInteger(s) || s < term.shore[0] || (term.shore[1] !== undefined && s > term.shore[1])) return false;
   }
   if (term.lat !== undefined) {
+    // Rows count on the world map only: an Abyss hex is never in a world latitude band.
+    if (rec.m === 'abyss') return false;
     const row = rowOf(rec);
     if (row < term.lat[0] || (term.lat[1] !== undefined && row > term.lat[1])) return false;
   }
@@ -94,7 +99,7 @@ export function zoneFor(table, actionId) {
  * range named) and `away` (the features of every `not`).
  */
 export function zoneTerms(zone) {
-  const out = { classes: [], features: [], places: [], lat: undefined, away: [] };
+  const out = { classes: [], features: [], places: [], lat: undefined, away: [], hexes: [] };
   const add = (list, values) => { for (const v of values ?? []) if (!list.includes(v)) list.push(v); };
   for (const term of zone?.terms ?? []) {
     add(out.classes, term.t);
@@ -104,6 +109,7 @@ export function zoneTerms(zone) {
     if (term.near !== undefined) { add(out.classes, term.near.t); add(out.features, term.near.f); add(out.places, term.near.area); add(out.places, term.near.poi); }
     if (term.lat !== undefined && out.lat === undefined) out.lat = term.lat;
     for (const no of term.not ?? []) add(out.away, no.f);
+    for (const h of term.at ?? []) out.hexes.push({ q: h[0], r: h[1] });
   }
   return out;
 }

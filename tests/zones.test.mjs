@@ -89,9 +89,9 @@ test('zones: terms are ORed, a missing zone takes everything, lookups and displa
   assert.equal(zoneFor(table, 'x:B'), undefined);
   assert.equal(zoneFor(undefined, 'x:A'), undefined);
   assert.deepEqual(zoneTerms({ terms: [{ t: ['hills'], f: ['rock'] }, { near: { area: ['Graveyard'], t: ['swamp'] } }, { t: ['hills'] }] }),
-    { classes: ['hills', 'swamp'], features: ['rock'], places: ['Graveyard'], lat: undefined, away: [] });
+    { classes: ['hills', 'swamp'], features: ['rock'], places: ['Graveyard'], lat: undefined, away: [], hexes: [] });
   assert.deepEqual(zoneTerms({ terms: [{ lat: [0, 12], not: [{ f: ['city'], r: 1 }, { f: ['forest'] }] }, { lat: [20] }] }),
-    { classes: [], features: [], places: [], lat: [0, 12], away: ['city', 'forest'] });
+    { classes: [], features: [], places: [], lat: [0, 12], away: ['city', 'forest'], hexes: [] });
 });
 
 const KEYS = ['t', 'f', 'coast', 'shore', 'area', 'poi', 'near', 'lat', 'not'];
@@ -155,4 +155,20 @@ test('on the real map every zoned action has ground the dinghy reaches, and leve
       }
     }
   }
+});
+
+test('zones: an `at` term takes only its own hexes (the Abyss map)', () => {
+  const zone = { terms: [{ at: [[3, 0], [4, -1]] }] };
+  assert.ok(zoneAllows(zone, { q: 3, r: 0, t: 'grasslands', m: 'abyss' }));
+  assert.ok(zoneAllows(zone, { q: 4, r: -1, t: 'water', m: 'abyss' }));
+  assert.ok(!zoneAllows(zone, { q: 3, r: 1, t: 'grasslands', m: 'abyss' }));
+  // The same numbers on the world map are another hex.
+  assert.ok(!zoneAllows(zone, { q: 3, r: 0, t: 'grasslands' }));
+  assert.deepEqual(zoneTerms(zone).hexes, [{ q: 3, r: 0 }, { q: 4, r: -1 }]);
+});
+
+test('zones: a latitude term never takes an Abyss hex', () => {
+  const zone = { terms: [{ lat: [0, 40] }] };
+  assert.ok(zoneAllows(zone, { q: 3, r: 0, t: 'grasslands' }));
+  assert.ok(!zoneAllows(zone, { q: 3, r: 0, t: 'grasslands', m: 'abyss' }));
 });

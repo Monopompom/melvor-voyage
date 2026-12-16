@@ -99,6 +99,9 @@ export function install(ctx, { state, terrainMod, rules, model, journalModel: jm
       if (hex === undefined) return `no hex at (${col}, ${row})`;
       m.setPlayerPosition(hex);
       state.ship?.moved(); // on the sea you are aboard: the ship comes along (not loaded(): see ship.mjs)
+      // The pin, the vision range and the path redraw only when queued: without this the pin stayed on the old hex.
+      const rq = cartography().renderQueue;
+      if (rq !== undefined) { rq.playerMarker = true; rq.visionRange = true; rq.hexPath = true; }
       cartography().render();
       state.onSettingsChange();
       return `now at ${display(hex)} ${state.recordAt(hex)?.t ?? '?'}`;
@@ -141,6 +144,39 @@ export function install(ctx, { state, terrainMod, rules, model, journalModel: jm
     },
     /** Spends all GP (to test the trader). */
     broke() { const gp = game.gp.amount; if (gp > 0) game.gp.remove(gp); return `removed ${gp} GP`; },
+    /**
+     * Abyssal Pieces on hand set to `n` (no argument: what you have now). For the Abyss's travel price: the pieces go
+     * first, GP for the hexes they don't cover.
+     */
+    pieces(n) {
+      const c = state.apCurrency?.();
+      if (c === undefined) return 'no Abyssal Pieces (Into the Abyss off)';
+      if (Number.isFinite(n) && n >= 0) { const d = Math.floor(n) - c.amount; if (d > 0) c.add(d); else if (d < 0) c.remove(-d); }
+      return `${numberWithCommas(c.amount)} Abyssal Pieces`;
+    },
+    /**
+     * The price of the selected path (or `length` hexes east of you) as Voyage charges it (state.travelPrice), each
+     * step's coin, and the game's own Costs object beside it: they must agree.
+     */
+    price(length = 6) {
+      const cart = cartography(), m = map(), here = m?.playerPosition;
+      if (here === undefined) return 'no player position';
+      let path = m.selectedHexPath;
+      if (path === undefined) {
+        const line = [here];
+        for (let k = 1; k <= length; k++) { const h = m.getHex(new HexCoords(here.q + k, here.r)); if (h === undefined) break; line.push(h); }
+        path = [...line].reverse();
+      }
+      if (path.length < 2) return 'no path';
+      const p = state.travelPrice?.(path);
+      if (p === undefined) return 'land module not loaded';
+      const costs = cart.getTravelCosts(path);
+      const game_ = Object.fromEntries(costs.getCurrencyQuantityArray().map(({ currency, quantity }) => [currency.id, quantity]));
+      const apc = state.apCurrency?.();
+      const ok = (game_['melvorD:GP'] ?? 0) === p.gp && (apc === undefined ? p.ap === 0 : (game_[apc.id] ?? 0) === p.ap);
+      return { map: p.m ?? 'world', path: [...path].reverse().map(display).join(' '), gp: p.gp, ap: p.ap, topUp: p.topUp, steps: p.steps,
+        have: { gp: game.gp.amount, ap: apc?.amount ?? 0 }, allGp: state.travelPrice(path, { ap: 0 }).gp, game: game_, ok };
+    },
     /**
      * Prepares the Township trader check: Township level 15 (tier 2), and the GP and
      * Township resources for one Trading Post in the current town biome, plus 1,000 of each resource for conversions.
@@ -368,10 +404,11 @@ export function install(ctx, { state, terrainMod, rules, model, journalModel: jm
           let landGp = 0, seaGp = 0;
           for (let i = 0; i < path.length - 1; i++) {
             if (path[i + 1].canFastTravelTo(path[i])) continue;
-            const gp = cart.getTravelCosts([path[i], path[i + 1]])._currencies.get(game.gp) ?? 0;
+            // Priced in GP alone (on the Abyss: as if no pieces were on hand), so the cut shows on every hex.
+            const gp = state.travelPrice?.([path[i], path[i + 1]], { ap: 0 })?.gp ?? cart.getTravelCosts([path[i], path[i + 1]])._currencies.get(game.gp) ?? 0;
             if (L.isLand(path[i])) landGp += gp; else seaGp += gp;
           }
-          const total = cart.getTravelCosts(path)._currencies.get(game.gp) ?? 0;
+          const total = state.travelPrice?.(path, { ap: 0 })?.gp ?? cart.getTravelCosts(path)._currencies.get(game.gp) ?? 0;
           rows.push({ tier, mount: L.nameOf(M.mountAt(tier)), landGp, seaGp, total, speed: M.mountAt(tier).speed });
         }
       } finally {
@@ -593,7 +630,7 @@ export function install(ctx, { state, terrainMod, rules, model, journalModel: jm
       if (['food', 'gp', 'hull'].includes(cmd)) { if (s.record.adrift == null) ad.begin(cmd, ''); }
       else if (cmd === 'drift') { if (s.record.adrift != null) s.record.adrift.left = 1; }
       else if (cmd === 'clear') ad.finish('clear');
-      else if (cmd === 'tow') { const tow = ad.paidTow(); return tow === undefined ? 'no known port' : { port: tow.port.poi, hexes: tow.hexes, gp: tow.gp, min: tow.ms / 60000 }; }
+      else if (cmd === 'tow') { const tow = ad.paidTow(); return tow === undefined ? 'no known port' : { port: tow.port.poi, hexes: tow.hexes, gp: tow.gp, ap: tow.ap ?? 0, min: tow.ms / 60000 }; }
       else if (typeof cmd === 'string') ad.play(cmd);
       return { applies: ad.applies(), cause: ad.cause(), adrift: s.record.adrift, end: s.record.adriftEnd };
     },
@@ -642,6 +679,16 @@ export function install(ctx, { state, terrainMod, rules, model, journalModel: jm
       try { state.overlay?.drawStorms?.(); } catch {}
       const now = state.gameNow?.() ?? state.clockNow?.() ?? Date.now();
       return { storms: w.stormsAt(now), near: p === undefined ? [] : w.stormsNear(p.q, p.r, 3), on: w.stormsOn() };
+    },
+    /**
+     * The Abyss's sky (it has no seasons): forceSky(id) holds one of gloom, ash, squalls or still for this session,
+     * forceSky(null) lets the sky turn by itself again. Dev only.
+     */
+    forceSky(id) {
+      const w = state.weather;
+      if (w === undefined) return 'weather not loaded';
+      if (typeof w.forceSky !== 'function') return 'no sky hook in the weather module';
+      return w.forceSky(id) ?? (id === null || id === undefined ? 'sky turns by itself' : `sky held at ${id}`);
     },
     /**
      * voyageDev.event('stowaway'): the next voyage with enough sea hexes carries a stowaway. It fires once. (Bands:
@@ -745,7 +792,7 @@ export function install(ctx, { state, terrainMod, rules, model, journalModel: jm
       paceWrite(all);
     } catch (e) { log('pace counter failed', e); }
   };
-  log('voyageDev ready: watchdog(), reveal(radius, force), revealAll(force), teleport(col, row) in display coords, here(), nearest(skillId), saveCheck(), stranded(), broke(), townshipTrader(), landLadder(length), voyage(level), level(skill, level), ship(), giveShip(false?), giveBrig(false?), brigMaterials(), galleonMaterials(), galleon(hull?), shipMaterials(), resetShipCheck(), stores(food, fuel), resetKit(), hull(cond, kind), pitch(n, logs), pace(reset?), adrift(cmd?)');
+  log('voyageDev ready: watchdog(), reveal(radius, force), revealAll(force), teleport(col, row) in display coords, here(), nearest(skillId), saveCheck(), stranded(), broke(), pieces(n), price(length), forceSky(id), townshipTrader(), landLadder(length), voyage(level), level(skill, level), ship(), giveShip(false?), giveBrig(false?), brigMaterials(), galleonMaterials(), galleon(hull?), shipMaterials(), resetShipCheck(), stores(food, fuel), resetKit(), hull(cond, kind), pitch(n, logs), pace(reset?), adrift(cmd?)');
 }
 
 /**

@@ -715,6 +715,16 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
    */
   const statusItems = () => {
     const items = [];
+    // The realm you stand in (Abyss round 3, the user): its picture and the game's own name for it, first in the row,
+    // once there is a second map to be on (the Abyssal realm open, or you already across the portal).
+    try {
+      const abyss = state.abyss;
+      const across = abyss?.onAbyss?.() === true;
+      if (abyss !== undefined && (across || abyss.open?.() === true)) {
+        const realm = across ? game.realms.getObjectByID('melvorItA:Abyssal') : game.defaultRealm;
+        if (realm !== undefined) items.push(`<span class="voyage-status-item voyage-realm-chip"><img class="voyage-wx-icon mr-1" src="${esc(realm.media)}" alt="">${esc(realm.name)}</span>`);
+      }
+    } catch (e) { log('realm chip failed', e); }
     // Waiting out a storm (the flat mechanics): the voyage, the time left, Cancel; it may wrap on a phone.
     const ww = state.clock?.waitingStorm?.();
     if (ww !== undefined) {
@@ -759,7 +769,24 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const w = state.weather?.wind?.();
     const wind = w === undefined ? '' : `<div class="voyage-season-text voyage-season-mid" title="${esc(t('MOD_VOY_WX_WIND_HINT_SHORT'))}"><i class="fa fa-long-arrow-alt-up voyage-wind-arrow mr-2" style="transform:rotate(${w.toward * 60}deg)" aria-hidden="true"></i>`
       + `${esc(t('MOD_VOY_WX_WIND_FROM', { side: w.word }))} · <span class="text-muted voyage-keep">${helpLayout.withTime('MOD_VOY_WX_WIND_TURNS', { time: state.clock?.duration?.(w.msLeft) ?? '' })}</span></div>`;
-    return `<div class="voyage-season"><div class="voyage-season-year" title="${esc(tip)}">${cells}</div>${rare}${wind}</div>`;
+    // The Abyss (the user, 16 Dec 2026: "I don't really wanna hide Melvor seasons"): the year stays, named as the Melvor
+    // realm's calendar, and the Abyss's own sky (it has no seasons) sits above its wind, with when it changes.
+    let realmLabel = '';
+    let skyLine = '';
+    try {
+      // The label whenever the Abyss is shown; the sky line only with "Abyss weather" on (sky() is undefined off).
+      if (state.onAbyss?.() === true) {
+        const melvor = game.defaultRealm?.name ?? '';
+        if (melvor !== '') realmLabel = `<div class="voyage-season-text voyage-season-mid text-muted font-size-sm">${esc(t('MOD_VOY_WX_REALM_SEASONS', { realm: melvor }))}</div>`;
+      }
+      const sk = state.weather?.sky?.();
+      if (sk !== undefined) {
+        const next = state.weather.skyNextHtml?.(sk) ?? '';
+        skyLine = `<div class="voyage-season-text voyage-season-mid" title="${esc(sk.hint)}"><i class="fa ${esc(sk.icon)} fa-fw mr-2" aria-hidden="true"></i>`
+          + `<span class="font-w600">${esc(sk.name)}</span>${next === '' ? '' : ` · <span class="text-muted voyage-keep">${next}</span>`}</div>`;
+      }
+    } catch (e) { log('Abyss sky line failed', e); }
+    return `<div class="voyage-season">${realmLabel}<div class="voyage-season-year" title="${esc(tip)}">${cells}</div>${rare}${skyLine}${wind}</div>`;
   };
   /**
    * The Travels stats (build .146): read from what the save and the map already keep, so
@@ -787,8 +814,10 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const of = (n, all) => `${numberWithCommas(n)} <small class="text-muted font-w400">${esc(t('MOD_VOY_PAGE_STAT_OF_ALL', { all: numberWithCommas(all) }))}</small>`;
     // The balance pass: hexes ever entered (each paid discovery XP once) and the level's travel cut.
     try {
+      // The map shown (the world map or the Abyss): its open hexes against the hexes entered on it.
       const open = openCount();
-      const seen = model.visitedCount(rec.visited);
+      const m = state.mapM?.();
+      const seen = model.visitedCount(typeof model.visitedOn === 'function' ? model.visitedOn(rec, m) : m === undefined ? rec.visited : '');
       if (open > 0) row(img(game.cartography.media), 'MOD_VOY_PAGE_STAT_VISITED', of(seen, open), 'voyage-stat-sea', seen / open);
     } catch {}
     try {
@@ -936,7 +965,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
           t('MOD_VOY_HELP_REPAIR_WHERE'),
           t('MOD_VOY_HELP_CAREEN', { step: `${R.step}`, time: state.clock?.duration?.(shipModel.CAREEN_STEP_MS) ?? '' }),
           t('MOD_VOY_HELP_REPAIR_LOGS'),
-          t('MOD_VOY_HELP_PITCH', { chance: decimal(shipModel.pitchChance(1), 2) }),
+          t(state.abyss === undefined ? 'MOD_VOY_HELP_PITCH_NOITA' : 'MOD_VOY_HELP_PITCH', { chance: decimal(shipModel.pitchChance(1), 2) }),
         ] },
         // Bands at sea (4.33): the big ship on deep sea; the toll, or run. The fight itself is the Journal's.
         ...(state.encounters?.R === undefined ? [] : [(() => {
@@ -1014,7 +1043,10 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
           t('MOD_VOY_HELP_CREW_BLOCK'),
         ] },
         { head: t('MOD_VOY_HELP_HEAD_CREW_ASHORE'), body: [t('MOD_VOY_HELP_CREW_ASHORE'), t('MOD_VOY_HELP_CREW_FIXED'), ...yoursAlone()] },
-        { head: t('MOD_VOY_HELP_HEAD_CREW_WALK'), body: [t('MOD_VOY_HELP_CREW_WALK'), t('MOD_VOY_HELP_CREW_WALK_PACK'), t('MOD_VOY_HELP_CREW_WALK_ARRIVE'),
+        { head: t('MOD_VOY_HELP_HEAD_CREW_WALK'), body: [t('MOD_VOY_HELP_CREW_WALK'),
+          // With Into the Abyss and a Worker Folks that keeps a Folk's map: the walk there needs its own orders.
+          ...(state.abyss !== undefined && state.folksMapOk?.() === true ? [t('MOD_VOY_WALK_ABYSS_ORDERS', { name: game.shop.purchases.getObjectByID('voyage:Abyssal_Walking_Orders')?.name ?? '' })] : []),
+          t('MOD_VOY_HELP_CREW_WALK_PACK'), t('MOD_VOY_HELP_CREW_WALK_ARRIVE'),
           // Bands on its road (6c): only with the encounters module.
           ...(state.encounters === undefined ? [] : [t('MOD_VOY_HELP_CREW_WALK_BANDS', { wound: `${Math.round(state.encounters.R.FOLK_WOUND * 100)}` })])] },
         // The haul (Worker Folks API 10, setting on): what a Folk in the wild keeps, and how it reaches your bank.
@@ -1702,7 +1734,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const pitch = game.items.getObjectByID('voyage:Pitch');
     let allLogs = 0;
     try { game.firemaking.actions.forEach((a) => { if (a.log !== undefined) allLogs += game.bank.getQty(a.log); }); } catch {}
-    return `${held.length}:${held.reduce((n, e) => n + e.qty, 0)}|${sh?.q},${sh?.r},${sh?.cond},${sh?.aboard}|${bg?.q},${bg?.r},${bg?.cond}|${pitch === undefined ? 0 : game.bank.getQty(pitch)}|${allLogs}|${game.gp.amount}|${logs}|${p?.q},${p?.r}|${state.compass?.owned?.()}|${state.active()}|${st?.food},${st?.fuel}|${game.bank.items.size}|${pickedQty}|${skill()?.level}|${state.stores?.night?.()}|${state.planner?.signature?.()}|${state.land?.tier?.()}|${state.land?.signOwned?.()}|${state.land?.signPoi?.()?.id}|${state.land?.signAction?.()}|${state.cargo?.count?.()}`;
+    return `${held.length}:${held.reduce((n, e) => n + e.qty, 0)}|${sh?.q},${sh?.r},${sh?.m},${sh?.cond},${sh?.aboard}|${bg?.q},${bg?.r},${bg?.m},${bg?.cond}|${pitch === undefined ? 0 : game.bank.getQty(pitch)}|${allLogs}|${game.gp.amount}|${logs}|${p?.q},${p?.r},${p?.map?.id}|${state.compass?.owned?.()}|${state.active()}|${st?.food},${st?.fuel}|${game.bank.items.size}|${pickedQty}|${skill()?.level}|${state.stores?.night?.()}|${state.planner?.signature?.()}|${state.land?.tier?.()}|${state.land?.signOwned?.()}|${state.land?.signPoi?.()?.id}|${state.land?.signAction?.()}|${state.cargo?.count?.()}`;
   };
 
   return { render, signature, helpSections };

@@ -67,7 +67,11 @@ const fadeKey = (id) => `${id}.fade`;
  * bank stops rest Footsore, though it never stands on one hex).
  */
 const alsoKey = (id) => `${id}.rest`;
-const HEX_RE = /^-?\d{1,4},-?\d{1,4}$/;
+// "q,r" on the world map, "q,r,abyss" on the Abyss: a home saved before the Abyss reads as a world hex.
+const HEX_RE = /^-?\d{1,4},-?\d{1,4}(,abyss)?$/;
+/** Homebody's key for a hex { q, r, m? }: its numbers and, on the Abyss, the map. '' for no hex. */
+export const homeKey = (place) => (place === null || place === undefined || !Number.isInteger(place.q) || !Number.isInteger(place.r) ? ''
+  : `${place.q},${place.r}${place.m === 'abyss' ? ',abyss' : ''}`);
 
 /**
  * Adds `amount` of a progress source to one Folk's record: the learning count of each trait it lacks, the fade count
@@ -155,7 +159,7 @@ export function folksEffects(id, rec, place, { nearMarket = true } = {}) {
   // Haggler's wage only within a hex of a market (build .386; it was for ever, everywhere: a Trainee needed 120,000 GP/h
   // of sales to break even).
   if (def.folks.wage !== undefined && nearMarket) out.wage = def.folks.wage;
-  if (def.folks.homeXP !== undefined && place !== null && place !== undefined && rec?.home === `${place.q},${place.r}`) out.xp = def.folks.homeXP;
+  if (def.folks.homeXP !== undefined && place !== null && place !== undefined && rec?.home === homeKey(place)) out.xp = def.folks.homeXP;
   return out;
 }
 
@@ -220,7 +224,9 @@ export function pacedRoad(road, start, speedOf) {
   });
 }
 
-const hexDistance = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
+// Hexes as { q, r, m? }: `m` 'abyss' on the Abyss, none on the world map. Two maps are never near each other.
+const sameMap = (a, b) => (a.m === 'abyss') === (b.m === 'abyss');
+const hexDistance = (a, b) => (!sameMap(a, b) ? Infinity : (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2);
 const isHex = (h) => h !== null && typeof h === 'object' && Number.isInteger(h.q) && Number.isInteger(h.r);
 
 /**
@@ -238,7 +244,7 @@ export function outpostSale(outposts, folks) {
   let best;
   for (const o of outposts ?? []) {
     for (const f of folks ?? []) {
-      if (f?.travel !== 'idle' || !isHex(f.place) || f.place.q !== o.q || f.place.r !== o.r) continue;
+      if (f?.travel !== 'idle' || !isHex(f.place) || f.place.q !== o.q || f.place.r !== o.r || !sameMap(f.place, o)) continue;
       const rate = travelEffects(f.traits).sellAtOutpost;
       if (rate > 0 && (best === undefined || rate > best.rate)) best = { rate, folk: f, outpost: o };
     }

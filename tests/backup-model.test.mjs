@@ -244,3 +244,76 @@ test('a loaded file must start like a code, and an oversized or bomb code is ref
   assert.ok(code.length < B.MAX_CODE);
   assert.deepEqual(await B.decode(code, SAVE_VERSION), { why: 'broken' });
 });
+
+test('a copy made at sea on the Abyss: its voyage is read on its own map, and a vessel moved takes the map it goes to', () => {
+  const isSea = (h) => h.q > 0;
+  const opts = { isSea, coast: () => undefined };
+  const walk = [{ q: 0, r: 0 }, { q: 1, r: 0, m: { m: 'boat' } }, { q: 2, r: 0, m: { m: 'boat' } }, { q: 3, r: 0, m: { m: 'boat' } }];
+  const rec = { voyage: { walk, at: 1, m: 'abyss' }, boat: { hull: 'dinghy', q: 1, r: 0, m: 'abyss', aboard: false }, ship: null };
+  // On the Abyss, further along: the boat comes, still on the Abyss.
+  const ahead = B.settleAtSea(rec, { q: 3, r: 0, m: 'abyss' }, opts);
+  assert.deepEqual([ahead.boat.q, ahead.boat.m], [3, 'abyss']);
+  // Back on the world map's twin of the voyage's hex: not the same hex, and the boat comes to the world map.
+  const home = B.settleAtSea(rec, { q: 1, r: 0 }, opts);
+  assert.deepEqual([home.boat.q, home.boat.r, home.boat.m], [1, 0, undefined]);
+});
+
+// ---- the Abyss map (build .796) ------------------------------------------------------------------------------------
+const abyssPart = {
+  hexes: [[3, 0, 2400], [4, 0, 900.5], [5, 1, 120]],
+  pois: [['voyage:SwirlingGate', 1, 0, 1, 0], ['voyage:Shrine', 1, 1, 2, 3], ['voyage:Camp', 0, 2, 3, 0]],
+  bonuses: ['voyage:Abyss_Bonus_1'],
+  pos: [5, 1],
+};
+
+test('a backup keeps the Abyss map: survey, places, bonuses and your hex; none without it or in an old backup', () => {
+  const b = B.make({ record: '{"v":37}', xp: 10, abyss: abyssPart });
+  assert.deepEqual(b.abyss, abyssPart);
+  assert.equal(B.make({ record: '{"v":37}', xp: 10 }).abyss, null);
+  assert.equal(B.make({ record: '{"v":37}', xp: 10, abyss: 'junk' }).abyss, null);
+});
+
+test('the Abyss part drops junk and repeats', () => {
+  const a = B.cleanAbyss({
+    hexes: [[1, 2, 50], [1, 2, 99], [1.5, 2, 3], [1, 2, 0], 'x', [40000, 1, 5], [2, 2, -1]],
+    pois: [['a', 1, 9, -5, 300], ['a', 0, 0, 0, 0], ['', 1, 0, 0, 0], [7, 1, 0, 0, 0]],
+    bonuses: ['b', 'b', 3, ''],
+    pos: [1.5, 2],
+  });
+  assert.deepEqual(a, { hexes: [[1, 2, 50]], pois: [['a', 1, 0, -1, 0]], bonuses: ['b'], pos: null });
+});
+
+test('the Abyss part goes through the code and back', async () => {
+  const b = B.make({ record: serializeSave(defaultSave()), xp: 10, abyss: abyssPart });
+  const r = await B.decode(await B.encode(b), SAVE_VERSION);
+  assert.deepEqual(r.backup.abyss, abyssPart);
+});
+
+test('a restore after a save without the mod brings the whole Abyss map back', () => {
+  const now = { hexes: [[3, 0, 2400]], pois: [['voyage:SwirlingGate', 1, 0, 1, 0], ['voyage:Shrine', 0, 2, -1, 0], ['voyage:Camp', 0, 2, -1, 0]], bonuses: [], pos: [3, 0] };
+  const plan = B.abyssPlan(abyssPart, now);
+  assert.deepEqual(plan.hexes, [[4, 0, 900.5], [5, 1, 120]]);
+  assert.deepEqual(plan.pois, [['voyage:Shrine', 1, 1, 2, 3], ['voyage:Camp', 0, 2, 3, 0]]);
+  assert.deepEqual(plan.bonuses, ['voyage:Abyss_Bonus_1']);
+  assert.deepEqual(plan.pos, [5, 1]);
+  assert.deepEqual([plan.surveyed, plan.found], [3, 2]);
+});
+
+test('a restore never takes Abyss survey, places or bonuses away: what came since stays', () => {
+  const now = {
+    hexes: [[3, 0, 5000], [4, 0, 900.5], [5, 1, 10], [9, 9, 70]],
+    pois: [['voyage:SwirlingGate', 1, 0, 1, 0], ['voyage:Shrine', 1, 1, 2, 1], ['voyage:Camp', 1, 1, 4, 2]],
+    bonuses: ['voyage:Abyss_Bonus_1', 'voyage:Abyss_Bonus_2'],
+    pos: [5, 1],
+  };
+  const plan = B.abyssPlan(abyssPart, now);
+  assert.deepEqual(plan.hexes, [[5, 1, 120]], 'only the hex below the backup rises');
+  assert.deepEqual(plan.pois, [], 'found, unlocked and ordered places stay as they are now');
+  assert.deepEqual(plan.bonuses, []);
+  assert.equal(plan.pos, null, 'the same hex: nothing to move');
+});
+
+test('a backup without the Abyss part leaves the map alone', () => {
+  const plan = B.abyssPlan(null, { hexes: [[1, 1, 5]], pois: [], bonuses: [], pos: [1, 1] });
+  assert.deepEqual(plan, { hexes: [], pois: [], bonuses: [], pos: null, surveyed: 0, found: 0 });
+});

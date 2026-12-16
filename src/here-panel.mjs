@@ -134,7 +134,8 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
       if (rate > 0) { works.push(skillIcon(skill, worksTip(false), `<img class="skill-icon-xs" src="${skill.media}" alt=""><small class="text-warning">${pctOf(pct)}</small>`, 'voyage-skill-rate')); continue; }
       // Tooltip in sentences: "Fishing is locked here. Needs water. Nearest known: 1 hex SW." The compass reading only
       // shows when no place is known; a known one already gives distance and direction.
-      const noun = getLangString(rules.ruleNounKey(id));
+      // The Abyss may ask for other ground than the world map (Harvesting's veins): the noun of the map you stand on.
+      const noun = getLangString(rules.ruleNounKey(id, state.mOf?.(pos)));
       const sentences = [templateLangString('MOD_VOY_PANEL_NEEDS', { noun })];
       // The tooltip's rows, styled (build .282, the user: "needs styling"): locked in red with the skill's icon, the
       // need plain, none known dimmed, the compass with its icon and its warmth word in colour.
@@ -437,10 +438,15 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     const row = button === '' ? 'voyage-here-place' : 'voyage-here-ship voyage-folks-row';
     return `<div class="${row} voyage-here-folks"><span><span class="voyage-here-label">${esc(getLangString(label))}</span> ${body}</span>${button}</div>`;
   };
+  /**
+   * The same hex on the same map: a Folk's place or a tent with no map is on the world map, so on the Abyss a world hex
+   * with the same numbers is never "here".
+   */
+  const onHex = (a, b) => a != null && b != null && a.q === b.q && a.r === b.r && state.mOf?.(a) === state.mOf?.(b);
   /** The Folks standing on this hex (6b): with the place's lines. */
   const folksLine = (pos) => {
     if (!state.active() || !state.folksGuarded) return '';
-    const folks = (state.folksApi?.()?.folks() ?? []).filter((f) => f.travel !== 'with' && f.place !== null && f.place.q === pos.q && f.place.r === pos.r);
+    const folks = (state.folksApi?.()?.folks() ?? []).filter((f) => f.travel !== 'with' && f.place !== null && onHex(f.place, pos));
     if (folks.length === 0) return '';
     // Every Folk here already in the haul's rows (in the wild, each works from its room within reach): the row would
     // only repeat them, and their rank and work are in those rows' tooltips (the user, 6 Nov 2026). At a bank place,
@@ -576,6 +582,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
   // The wind's "turns in" moves on between redraws; a turn redraws the panel (phase 5c-2).
   let windSeen;
   let stormSeen;
+  let skySeen;
   setInterval(() => {
     try {
       const w = state.weather?.wind?.();
@@ -586,6 +593,10 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
       const sk = state.weather?.stormKey?.() ?? '';
       if (stormSeen !== undefined && sk !== stormSeen) { stormSeen = sk; render(); return; }
       stormSeen = sk;
+      // The Abyss's sky turns with the wind's turns: its line and chip follow.
+      const sky = state.weather?.sky?.()?.sky ?? '';
+      if (skySeen !== undefined && sky !== skySeen) { skySeen = sky; render(); return; }
+      skySeen = sky;
       if (w === undefined) return;
       const left = windLeft(w);
       document.querySelectorAll('[data-voyage-wind="left"]').forEach((x) => { if (x.dataset.left !== left) { x.dataset.left = left; x.innerHTML = windLeftHtml(w); } });
@@ -665,17 +676,17 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     if (state.active() && state.settings.trade() && !state.tradeLocked?.()) parts.push(getLangString('MOD_VOY_PANEL_PLACE_SUM_TRADE'));
     if (state.active() && state.settings.combat() && (state.combatHere?.() ?? []).length > 0) parts.push(getLangString('MOD_VOY_PANEL_PLACE_SUM_COMBAT'));
     const n = state.active() && state.folksGuarded
-      ? (state.folksApi?.()?.folks() ?? []).filter((f) => f.travel !== 'with' && f.place !== null && f.place.q === pos.q && f.place.r === pos.r).length : 0;
+      ? (state.folksApi?.()?.folks() ?? []).filter((f) => f.travel !== 'with' && f.place !== null && onHex(f.place, pos)).length : 0;
     if (n > 0) parts.push(n === 1 ? getLangString('MOD_VOY_PANEL_PLACE_SUM_FOLK') : templateLangString('MOD_VOY_PANEL_PLACE_SUM_FOLKS', { count: `${n}` }));
     if ((state.cairns?.near?.() ?? []).length > 0) parts.push(getLangString('MOD_VOY_PANEL_PLACE_SUM_CAIRN'));
-    if ((state.outposts?.list?.() ?? []).some((o) => o.q === pos.q && o.r === pos.r)) parts.push(getLangString('MOD_VOY_PANEL_PLACE_SUM_OUTPOST'));
+    if ((state.outposts?.list?.() ?? []).some((o) => onHex(o, pos))) parts.push(getLangString('MOD_VOY_PANEL_PLACE_SUM_OUTPOST'));
     if (state.planner?.homeHere?.() === 'home') parts.push(getLangString('MOD_VOY_PANEL_PLACE_SUM_HOME'));
     return parts.join(' · ');
   };
   const placeBox = (status, pos) => {
     let blockade = '';
     try { blockade = state.happenings?.panelHtml?.() ?? ''; } catch {}
-    const inner = tradeLine(status) + debtLine() + harbourLine() + fightLine() + blockade + folksLine(pos) + (state.cairns?.panelHtml?.() ?? '') + (state.treasure?.panelHtml?.() ?? '') + (state.haul?.panelHtml?.() ?? '') + signLine() + homeLine() + pilotLine(pos) + (state.outposts?.panelHtml?.() ?? '');
+    const inner = (state.abyss?.panelHtml?.() ?? '') + tradeLine(status) + debtLine() + harbourLine() + fightLine() + blockade + folksLine(pos) + (state.cairns?.panelHtml?.() ?? '') + (state.treasure?.panelHtml?.() ?? '') + (state.haul?.panelHtml?.() ?? '') + signLine() + homeLine() + pilotLine(pos) + (state.outposts?.panelHtml?.() ?? '');
     if (inner === '') return '';
     const toggle = `<button type="button" class="voyage-legend-toggle voyage-place-toggle" aria-expanded="${placeOpen}">` +
       `<i class="fa fa-caret-${placeOpen ? 'down' : 'right'} mr-1"></i>${esc(getLangString('MOD_VOY_PANEL_PLACE_TITLE'))}</button>`;
@@ -711,13 +722,44 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
    * stormsNear. Its words: "In a storm" on a stormy hex, else "A storm 2 hexes to the north-east, drifting south-east".
    */
   const stormNear = () => {
+    // The storms of the map you stand on: the world map's, or the Abyss's void squalls (weather.mjs asks the map shown).
     try { const p = game.cartography?.activeMap?.playerPosition; return p === undefined ? undefined : state.weather?.stormsNear?.(p.q, p.r, 3)?.[0]; } catch { return undefined; }
   };
-  const stormWords = (n) => (n.dist === 0 ? getLangString('MOD_VOY_STORM_HERE')
-    : templateLangString('MOD_VOY_STORM_NEAR', { hexes: templateLangString(n.dist === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${n.dist}` }), side: n.sideWord, drift: n.driftWord }));
-  const stormRow = (n) => (n === undefined ? '' : `<div class="voyage-wx-row voyage-storm-row" title="${esc(getLangString('MOD_VOY_STORM_HINT'))}"><span class="voyage-wx-icon voyage-wind-box"><i class="fa fa-bolt" aria-hidden="true"></i></span><span>${esc(stormWords(n))}</span></div>`);
+  /** On the Abyss the storms are void squalls: their own words. */
+  const sq = () => state.onAbyss?.() === true;
+  const stormHint = () => getLangString(sq() ? 'MOD_VOY_SQUALL_HINT' : 'MOD_VOY_STORM_HINT');
+  const stormWords = (n) => (n.dist === 0 ? getLangString(sq() ? 'MOD_VOY_SQUALL_HERE' : 'MOD_VOY_STORM_HERE')
+    : templateLangString(sq() ? 'MOD_VOY_SQUALL_NEAR' : 'MOD_VOY_STORM_NEAR', { hexes: templateLangString(n.dist === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${n.dist}` }), side: n.sideWord, drift: n.driftWord }));
+  const stormRow = (n) => (n === undefined ? '' : `<div class="voyage-wx-row voyage-storm-row" title="${esc(stormHint())}"><span class="voyage-wx-icon voyage-wind-box"><i class="fa fa-bolt" aria-hidden="true"></i></span><span>${esc(stormWords(n))}</span></div>`);
+  /** The Abyss's sky as the season's icon stands (a Font Awesome icon: the Abyss has no season art). */
+  const skyIcon = (k, cls = 'voyage-wx-icon voyage-wind-box') => `<span class="${cls}"><i class="fa ${esc(k.icon)}" aria-hidden="true"></i></span>`;
+  /**
+   * On the Abyss (no seasons, no degrees): the sky now and what it does on land, when it changes, then the wind (none in
+   * still air) and a void squall near, as the world's block. Folded: the sky's icon, the wind and a bolt.
+   */
+  const skyBlock = (rec, k) => {
+    const w = state.weather;
+    const d = rec === undefined ? undefined : w?.describe?.(rec);
+    const toggle = `<button type="button" class="voyage-legend-toggle voyage-weather-toggle" aria-expanded="${weatherOpen}">` +
+      `<i class="fa fa-caret-${weatherOpen ? 'down' : 'right'} mr-1"></i>${esc(getLangString('MOD_VOY_WX_PANEL_TITLE'))}</button>`;
+    const wind = w.wind?.();
+    const storm = stormNear();
+    const fx = d === undefined || d.sea ? '' : d.fx;
+    if (!weatherOpen) {
+      const tip = `${k.name}${d === undefined || d.sea || d.effect === '' ? '' : ` · ${d.effect}`}${wind === undefined ? '' : `\n${windTip(wind)}`}${storm === undefined ? '' : `\n${stormWords(storm)}.`}`;
+      const sum = `${skyIcon(k)}${wind === undefined ? '' : `<span class="voyage-wind-sum">${windArrow(wind)}${esc(wind.short)}</span>`}${storm === undefined ? '' : '<i class="fa fa-bolt voyage-storm-sum" aria-hidden="true"></i>'}`;
+      return `<div class="voyage-wx"><div class="voyage-wx-head">${toggle}<span class="voyage-wx-sum" title="${esc(tip)}">${sum}</span></div></div>`;
+    }
+    const next = w.skyNextHtml?.(k) ?? '';
+    return `<div class="voyage-wx"><div class="voyage-wx-head">${toggle}</div>` +
+      `<div class="voyage-wx-row" title="${esc(k.hint)}">${skyIcon(k)}<span><b>${esc(k.name)}</b>${fx === '' ? '' : ` · <span class="text-muted">${fx}</span>`}</span></div>` +
+      (next === '' || k.next === undefined ? '' : `<div class="voyage-wx-line voyage-wx-next text-muted">${skyIcon(k.next)}<span>${next}</span></div>`) +
+      windRow(wind) + stormRow(storm) + '</div>';
+  };
   const weatherBlock = (rec) => {
     const w = state.weather;
+    const k = w?.sky?.();
+    if (k !== undefined) return skyBlock(rec, k);
     const s = w?.season?.();
     const d = rec === undefined ? undefined : w?.describe?.(rec);
     if (s === undefined || d === undefined) return '';
@@ -744,6 +786,16 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
   /** The strip's weather chip: the season's icon and the degrees, no name (the user's comment); the rest in its tooltip. */
   const weatherChip = (rec) => {
     const w = state.weather;
+    // On the Abyss: the sky's icon and the wind, the sky's name and what it does in the tooltip.
+    const k = w?.sky?.();
+    if (k !== undefined) {
+      const d = rec === undefined ? undefined : w.describe?.(rec);
+      const wind = w.wind?.();
+      const windBit = wind === undefined ? '' : `<span class="voyage-wind-sum">${windArrow(wind)}${esc(wind.short)}</span>`;
+      const next = w.skyNextWords?.(k) ?? '';
+      const effect = d === undefined || d.sea || d.effect === '' ? '' : ` · ${d.effect}`;
+      return chip(`<i class="fa ${esc(k.icon)}${wind === undefined ? '' : ' mr-1'}" aria-hidden="true"></i>${windBit}`, `${k.name}${effect}.\n${k.hint}${wind === undefined ? '' : `\n${windTip(wind)}`}${next === '' ? '' : `\n${next}`}`, 'voyage-chip-plain', 'voyage-chip-tip');
+    }
     const s = w?.season?.();
     const d = rec === undefined ? undefined : w?.describe?.(rec);
     if (s === undefined || d === undefined) return undefined;
@@ -822,7 +874,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     // 3b. A storm within 3 hexes (phase 5c-3, the canvas's board 4: "a storm chip only when one is within 3 hexes").
     const near = stormNear();
     // A button like the other chips (.308, B-11), the distance with its unit (B-38).
-    if (near !== undefined) out.push(chip(`<i class="fa fa-bolt mr-1" aria-hidden="true"></i>${near.dist === 0 ? esc(getLangString('MOD_VOY_STORM_CHIP_HERE')) : esc(templateLangString(near.dist === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${near.dist}` }))}`, `${stormWords(near)}.\n${getLangString('MOD_VOY_STORM_HINT')}`, 'voyage-storm-chip voyage-chip-plain', 'voyage-chip-tip'));
+    if (near !== undefined) out.push(chip(`<i class="fa fa-bolt mr-1" aria-hidden="true"></i>${near.dist === 0 ? esc(getLangString(sq() ? 'MOD_VOY_SQUALL_CHIP_HERE' : 'MOD_VOY_STORM_CHIP_HERE')) : esc(templateLangString(near.dist === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${near.dist}` }))}`, `${stormWords(near)}.\n${stormHint()}`, 'voyage-storm-chip voyage-chip-plain', 'voyage-chip-tip'));
     // 4. Night only: fuel buys light then.
     const tod = on ? st.timeOfDay?.() : undefined;
     if (tod?.night) {
@@ -1041,9 +1093,12 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
   const legend = () => [
     ...Object.entries(terrainMod.CLASS_INFO).map(([cls, info]) => ({ css: info.css, label: classLabel(cls) })),
     { css: terrainMod.CLOUD_INFO.css, label: getLangString(terrainMod.CLOUD_KEY) },
-    ...(state.weather?.season?.()?.ice ? [{ css: terrainMod.ICE_INFO.css, label: getLangString(terrainMod.ICE_KEY) }] : []),
+    ...(state.weather?.season?.()?.ice && state.weather?.absent?.() !== true ? [{ css: terrainMod.ICE_INFO.css, label: getLangString(terrainMod.ICE_KEY) }] : []),
     // Storms (phase 5c-3): their grey cells on the map, while any is out.
-    ...((state.weather?.stormKey?.() ?? '') !== '' ? [{ css: terrainMod.STORM_INFO.css, label: getLangString('MOD_VOY_STORM_LEGEND') }] : []),
+    // On the Abyss they are void squalls, violet (weather-model SQUALL_INFO).
+    ...((state.weather?.stormKey?.() ?? '') !== '' ? [state.onAbyss?.() === true
+      ? { css: state.weather.squallInfo?.css ?? terrainMod.STORM_INFO.css, label: getLangString('MOD_VOY_SQUALL_LEGEND') }
+      : { css: terrainMod.STORM_INFO.css, label: getLangString('MOD_VOY_STORM_LEGEND') }] : []),
   ]
     .map((info) => `<span class="voyage-legend-item"><span class="voyage-swatch" style="background:${info.css}"></span>${esc(info.label)}</span>`)
     .join('');
@@ -1317,6 +1372,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
       }
       if (e.target instanceof Element && e.target.closest('.voyage-mini-plan')) { e.preventDefault(); state.planner?.reopen?.(); return; }
       if (e.target instanceof Element && e.target.closest('.voyage-home-plan')) { e.preventDefault(); state.planner?.planHome?.(); return; }
+      if (e.target instanceof Element && e.target.closest('.voyage-portal-go')) { e.preventDefault(); state.abyss?.ask(e.target.closest('.voyage-portal-go').dataset.dir); return; }
       if (e.target instanceof Element && e.target.closest('.voyage-home-set')) { e.preventDefault(); state.planner?.setHome?.(); return; }
       const tipChip = e.target instanceof Element ? e.target.closest('.voyage-chip-tip') : null;
       // tips.apply moves `title` to `data-tip-text` (.308: the chip opened an empty popup, scan B-01).
@@ -1540,6 +1596,8 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     renderQueued = true;
     setTimeout(() => { renderQueued = false; render(); }, 0);
   };
+  // Through the portal: the panel reads the other map's ground, weather and Folks.
+  try { state.mapSwitchHooks?.push(() => renderSoon()); } catch {}
   ctx.patch(Cartography, 'onPageVisible').after(() => { layoutDue = true; renderSoon(); });
   // A level gained can open a zoned skill here (build .280): Works and Locked follow at once.
   ctx.patch(Skill, 'onLevelUp').after(function () { try { if (state.zoneTable?.skills?.[this.id] !== undefined) renderSoon(); } catch {} });

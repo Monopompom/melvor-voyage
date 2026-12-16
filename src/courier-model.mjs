@@ -10,6 +10,13 @@ export const COURIER_JOB = 'voyage:Courier';
 /** The two shop purchases: carrying to the bank, then carrying inputs out. */
 export const LICENCE_ID = 'voyage:Couriers_Licence';
 export const CONTRACTS_ID = 'voyage:Supply_Contracts';
+/** The Abyss's own two (data/abyss_shop.json, the user, 16 Dec 2026): a route on the Abyss needs them as well. */
+export const ABYSS_LICENCE_ID = 'voyage:Abyssal_Couriers_Licence';
+export const ABYSS_CONTRACTS_ID = 'voyage:Abyssal_Supply_Contracts';
+/** The purchases a courier on map `m` needs to be set or started (undefined: the world map; 'abyss'). */
+export const licencesFor = (m) => (m === 'abyss' ? [LICENCE_ID, ABYSS_LICENCE_ID] : [LICENCE_ID]);
+/** The purchases Supply Contracts' work on map `m` needs. */
+export const contractsFor = (m) => (m === 'abyss' ? [CONTRACTS_ID, ABYSS_CONTRACTS_ID] : [CONTRACTS_ID]);
 /** The Hiring level a carried supply line needs, with Supply Contracts. */
 export const CARRIED_LINK_HIRING = 60;
 /** A courier's load: three hauls of its tier, bags included. */
@@ -72,20 +79,31 @@ const cleanPack = (p) => {
   return food > 0 || fuel > 0 ? { food, fuel } : undefined;
 };
 
-/** A stop as a save keeps it: a bank place { kind: 'bank', q, r }, a Folk { kind: 'folk', id }, a tent { kind: 'depot', key }. */
+/**
+ * A stop as a save keeps it: a bank place { kind: 'bank', q, r, m? } (`m` 'abyss' on the Abyss, none on the world
+ * map), a Folk { kind: 'folk', id }, a tent { kind: 'depot', key }.
+ */
 export function cleanStop(s) {
   if (s === null || typeof s !== 'object') return undefined;
-  if (s.kind === 'bank') { const h = cleanHex(s); return h === undefined ? undefined : { kind: 'bank', ...h }; }
+  if (s.kind === 'bank') { const h = cleanHex(s); return h === undefined ? undefined : { kind: 'bank', ...h, ...(s.m === 'abyss' ? { m: 'abyss' } : {}) }; }
   if (s.kind === 'folk') return text(s.id) ? { kind: 'folk', id: s.id } : undefined;
   if (s.kind === 'depot') return text(s.key) ? { kind: 'depot', key: s.key } : undefined;
   return undefined;
 }
 
-export const sameStop = (a, b) => a?.kind === b?.kind && (a?.kind === 'bank' ? a.q === b.q && a.r === b.r : a?.kind === 'folk' ? a.id === b.id : a?.key === b?.key);
+export const sameStop = (a, b) => a?.kind === b?.kind && (a?.kind === 'bank' ? a.q === b.q && a.r === b.r && mapOf(a) === mapOf(b) : a?.kind === 'folk' ? a.id === b.id : a?.key === b?.key);
+
+/** The map of a hex, a bank stop or a courier: 'abyss', or undefined for the world map (all saved before the Abyss). */
+export const mapOf = (x) => (x?.m === 'abyss' ? 'abyss' : undefined);
+/**
+ * The map a route runs on, by its bank stops (every route has one): 'abyss' or undefined. A route never crosses the
+ * portal, so routeProblem refuses bank stops on both maps.
+ */
+export const routeMap = (stops) => mapOf((stops ?? []).find((x) => x?.kind === 'bank'));
 
 /**
  * What is wrong with a route, or undefined: 'few' (under two stops), 'many', 'noBank' (nowhere to deliver), 'repeat'
- * (the same stop twice in a row, the loop's end and start included), 'unreadable'.
+ * (the same stop twice in a row, the loop's end and start included), 'unreadable', 'maps' (bank stops on both maps).
  */
 export function routeProblem(stops) {
   if (!Array.isArray(stops) || stops.length < 2) return 'few';
@@ -93,13 +111,17 @@ export function routeProblem(stops) {
   const clean = stops.map(cleanStop);
   if (clean.some((s) => s === undefined)) return 'unreadable';
   if (!clean.some((s) => s.kind === 'bank')) return 'noBank';
+  if (new Set(clean.filter((s) => s.kind === 'bank').map(mapOf)).size > 1) return 'maps';
   if (clean.some((s, i) => sameStop(s, clean[(i + 1) % clean.length]))) return 'repeat';
   return undefined;
 }
 
-/** A new courier on `stops`, standing on `from`, heading for the first stop. */
-export function newCourier(stops, from) {
-  return { stops: stops.map(cleanStop), next: 0, from: cleanHex(from), road: [], reached: 0, into: 0 };
+/**
+ * A new courier on `stops`, standing on `from`, heading for the first stop. `m` the map it walks ('abyss', or none for
+ * the world map): its own hexes (from, road, a packet's) are bare numbers on that map.
+ */
+export function newCourier(stops, from, m) {
+  return { stops: stops.map(cleanStop), next: 0, from: cleanHex(from), road: [], reached: 0, into: 0, ...(m === 'abyss' ? { m: 'abyss' } : {}) };
 }
 
 /**
@@ -111,7 +133,8 @@ export function newCourier(stops, from) {
  * true while it waits on its road to top it up. `round` the
  * trip under way, counted from its first bank stop, `last` the last whole one. Round 5 (save v34): `held` the game ms a
  * band stopped it on the hex it stands on, until answered; `lent` the card you lend it from your deck (checked against
- * the deck where it is read); `lag` the ms it stands still after running from a band (the hex's time again).
+ * the deck where it is read); `lag` the ms it stands still after running from a band (the hex's time again). `m`
+ * 'abyss' for a courier walking the Abyss (none: the world map, every courier saved before the Abyss).
  */
 export function cleanCourier(c) {
   if (c === null || typeof c !== 'object' || routeProblem(c.stops) !== undefined) return undefined;
@@ -144,6 +167,7 @@ export function cleanCourier(c) {
   if (Number.isFinite(c.held) && c.held > 0) out.held = Math.floor(c.held);
   if (Number.isFinite(c.lag) && c.lag > 0) out.lag = Math.min(Math.round(c.lag), 24 * 3600 * 1000);
   if (typeof c.lent === 'string' && /^\w{1,40}$/.test(c.lent)) out.lent = c.lent;
+  if (c.m === 'abyss') out.m = 'abyss';
   return out;
 }
 
@@ -388,6 +412,10 @@ export const routeServes = (c, folkId, depotOf) => (routeOf(c) ?? []).some((s) =
 /** The ids of the couriers whose routes serve this Folk (never itself). */
 export const couriersServing = (couriers, folkId, depotOf) => Object.keys(couriers ?? {})
   .filter((id) => id !== folkId && routeServes(couriers[id], folkId, depotOf));
+
+/** The ids of every courier whose one route serves both Folks. Neither Folk can be its own carrier. */
+export const carriersOf = (couriers, a, b, depotOf) => Object.keys(couriers ?? {})
+  .filter((id) => id !== a && id !== b && routeServes(couriers[id], a, depotOf) && routeServes(couriers[id], b, depotOf));
 
 /** The courier whose one route serves both Folks, undefined when none does. Neither Folk can be its own carrier. */
 export const carrierOf = (couriers, a, b, depotOf) => Object.keys(couriers ?? {})
@@ -707,11 +735,12 @@ export function stretchFits(points) {
  * there, and the hex itself when `isBank(hex)`.
  */
 export function stopsAt(hex, { folks = [], tents = [], isBank = () => false, self }) {
-  const here = (h) => h != null && h.q === hex.q && h.r === hex.r;
+  // The same numbers on the other map are another hex: a Folk's place, a tent and the tapped hex each carry their map.
+  const here = (h) => h != null && h.q === hex.q && h.r === hex.r && mapOf(h) === mapOf(hex);
   const out = [];
   for (const f of folks) if (f.id !== self && f.job !== COURIER_JOB && f.travel === 'idle' && here(f.place)) out.push({ kind: 'folk', id: f.id });
   for (const tent of tents) if (here(tent)) out.push({ kind: 'depot', key: tent.key });
-  if (isBank(hex)) out.push({ kind: 'bank', q: hex.q, r: hex.r });
+  if (isBank(hex)) out.push({ kind: 'bank', q: hex.q, r: hex.r, ...(mapOf(hex) === 'abyss' ? { m: 'abyss' } : {}) });
   return out;
 }
 

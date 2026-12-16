@@ -5,7 +5,7 @@ import {
   PER_CONTAINER, FLOOR, NO_CARGO, MAX_LOADS, SALE_SHARE, REPEAT, portsOf, laneDistances, regions, rng, weighted, requestSize, sizeShare, SIZE_LEVEL, SIZE_MIN, payPer, makeRequest, makeBoard,
   damped, groupOfItem, byTrade, NEW_LEAN, THIN, thinShare, GLUT, RECENT, RECENT_SEASONS, FLOOR_SHARE, weigh, postSeason, recentGoods, noteSent,
   seasonOf, SEASON_MS, portOpen, portsNear, takeRun, loadable, load, inHold, deliver, sellOff, finished, cleanCargo, isCargo,
-  DUE_SHARE, plainTripMs, plainTripMsOf, dueAt, isLate, latePer, GP_PER_HEX, GOODS_PAY,
+  DUE_SHARE, plainTripMs, plainTripMsOf, dueAt, isLate, latePer, GP_PER_HEX, GOODS_PAY, harboursOf, crossLanes, abyssLanes,
 } from '../src/cargo-model.mjs';
 
 const table = JSON.parse(readFileSync(new URL('../data/hex_terrain.json', import.meta.url), 'utf8'));
@@ -266,4 +266,37 @@ test('a run is due one and a half plain trips after it is taken; late, it pays t
   assert.deepEqual([late.gp, late.xp, late.late, late.k], [2 * 1000, 0, true, 2]);
   assert.equal(cleanCargo({ runs: [{ ...run, due: 123.9 }] }).runs[0].due, 123);
   assert.equal(cleanCargo({ runs: [{ ...run, due: 'x' }] }).runs[0].due, 0);
+});
+
+test('the Abyss harbours are its piers on the sea the gate opens on, and their lanes run between them and through the portal', () => {
+  const table = JSON.parse(readFileSync(new URL('../data/abyss_terrain.json', import.meta.url), 'utf8'));
+  const abyss = table.hexes;
+  const portage = table.meta.portage;
+  // Without the portage only the northern sea is sailed: its three harbours, the village by its quay 3 hexes off.
+  const north = harboursOf(abyss, { q: 3, r: 0 });
+  assert.deepEqual(north.map((h) => h.poi), ['SwirlingGate', 'SmoggyPlain', 'CrimsonVillage']);
+  assert.deepEqual(north[2], { poi: 'CrimsonVillage', q: 24, r: -6, m: 'abyss', town: { q: 23, r: -3, m: 'abyss' } });
+  // With it the southern sea too, and the village sits on that sea's shore.
+  const all = harboursOf(abyss, { q: 3, r: 0 }, undefined, portage);
+  assert.deepEqual(all.map((h) => `${h.poi} ${h.q},${h.r}`),
+    ['SwirlingGate 3,0', 'SmoggyPlain 12,-4', 'CrimsonVillage 23,-3', 'DarkDescent 2,17', 'WhisperingSea 12,8', 'WhisperwindCove 20,6']);
+  // Every harbour hex is a port hex of the table, as the world's ports are.
+  for (const h of all) assert.ok(abyss.find((x) => x.q === h.q && x.r === h.r).f.includes('port'), h.poi);
+  const own = abyssLanes(abyss, all, portage);
+  assert.equal(own.SwirlingGate.SmoggyPlain, 10);
+  for (const a of all) for (const b of all) if (a !== b) assert.equal(own[a.poi][b.poi], own[b.poi][a.poi], `${a.poi}-${b.poi}`);
+  // A southern harbour is reached only over the portage: the way through it is longer than to the village.
+  assert.ok(own.SmoggyPlain.WhisperwindCove > own.SmoggyPlain.CrimsonVillage);
+  // The Gate's pier is the portal's own side: a world port's lane to it is the way to the portal and one step.
+  const both = crossLanes(hexes, { q: 2, r: 26 }, abyss, { q: 3, r: 0 }, all, portage);
+  assert.equal(both.BeaconPort.SmoggyPlain, both.BeaconPort.SwirlingGate + 10);
+  assert.equal(both.BeaconPort.WhisperwindCove, both.BeaconPort.SwirlingGate + own.SwirlingGate.WhisperwindCove);
+  assert.deepEqual(harboursOf(abyss, { q: 3, r: 0 }, [{ poi: 'Nowhere', q: 999, r: 999 }]), []);
+  // A place far from any sea the vessels sail has no harbour (no quay three hexes off).
+  assert.deepEqual(harboursOf(abyss, { q: 3, r: 0 }, [{ poi: 'Inland', q: 6, r: 8 }]), []);
+  const cross = crossLanes(hexes, { q: 2, r: 26 }, abyss, { q: 3, r: 0 }, [north[2]]);
+  assert.ok(cross.BeaconPort.CrimsonVillage > 24);
+  assert.equal(cross.CrimsonVillage.BeaconPort, cross.BeaconPort.CrimsonVillage);
+  for (const poi of NO_CARGO) assert.equal(cross[poi], undefined);
+  assert.equal(lanes.BeaconPort?.CrimsonVillage, undefined);
 });

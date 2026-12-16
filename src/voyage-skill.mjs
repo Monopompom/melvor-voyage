@@ -8,6 +8,13 @@
 // included (Game.encode walks game.skills; unlike mod settings and characterStorage). A save made with Voyage
 // therefore still loads without it, and Voyage's record survives reloads in dev builds too.
 
+/** The map a hex is on: a game hex by its map, a saved coordinate by its `m`; undefined is the world map. */
+const WORLD_MAP_ID = 'melvorAoD:Melvor';
+const mapOfHex = (h) => {
+  if (h?.map !== undefined && h.map !== null && typeof h.map === 'object') return h.map.id === WORLD_MAP_ID ? undefined : 'abyss';
+  return h?.m === 'abyss' ? 'abyss' : undefined;
+};
+
 /** How often the page's signature (the bank, GP, the stores) is compared while the page is open. */
 const PAGE_SIG_MS = 250;
 
@@ -132,15 +139,16 @@ export function createVoyageClass({ model, log }) {
      * Counts a completed move and pays its XP. `steps` as model.xpForSteps; `entered` the hexes stepped onto ({ q, r },
      * cloud left out by the caller): each one never entered before pays model.DISCOVERY_XP (the balance pass), free and hungry steps included. Returns what it paid, for the dev pace counter.
      */
-    onTravelled(steps, entered = []) {
+    onTravelled(steps, entered = [], m = undefined) {
       const r = model.xpForSteps(steps);
       let discovered = 0;
       if (this.futureRaw === undefined) {
         this.record.landHexes += r.land;
         this.record.waterHexes += r.water;
-        const m = model.markVisited(this.record.visited, entered);
-        this.record.visited = m.visited;
-        discovered = m.added;
+        // Each map keeps its own visited hexes: an Abyss hex shares its numbers with a world-map one.
+        const marked = model.markVisited(model.visitedOn(this.record, m), entered);
+        this.setVisited(m, marked.visited);
+        discovered = marked.added;
       }
       const discoveryXP = discovered * model.DISCOVERY_XP;
       if (r.xp + discoveryXP > 0) this.addXP(r.xp + discoveryXP);
@@ -148,10 +156,21 @@ export function createVoyageClass({ model, log }) {
       return { land: r.land, water: r.water, hexXP: r.xp, discovered, discoveryXP };
     }
 
-    /** Marks a hex visited without XP: where the character stands when the save loads (it got there somehow). */
+    /**
+     * Marks a hex visited without XP: where the character stands when the save loads (it got there somehow). The hex's
+     * own map decides the bitmap: a game hex by its map, a saved coordinate by its `m`.
+     */
     markHere(hex) {
       if (this.futureRaw !== undefined || hex == null) return;
-      this.record.visited = model.markVisited(this.record.visited, [hex]).visited;
+      const m = mapOfHex(hex);
+      this.setVisited(m, model.markVisited(model.visitedOn(this.record, m), [hex]).visited);
+    }
+
+    /** Writes one map's visited bitmap into the record in place (other modules keep the record object). */
+    setVisited(m, b64) {
+      const next = model.withVisited(this.record, m, b64);
+      this.record.visited = next.visited;
+      this.record.visitedBy = next.visitedBy ?? {};
     }
 
     // ---- the travel discount (the balance pass) -------------------------------------------------

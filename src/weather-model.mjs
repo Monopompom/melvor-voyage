@@ -194,6 +194,9 @@ export const windTurn = (ms) => Math.max(0, Math.floor((ms - WIND_ORIGIN) / WIND
 /** When the turn after the one `ms` falls in begins. */
 export const nextWindTurnAt = (ms) => WIND_ORIGIN + (windTurn(ms) + 1) * WIND_TURN_MS;
 
+/** A small boat's share of a wind factor (half of it, SMALL_WIND), or the factor itself. */
+const smallShare = (f, small) => (small ? 1 + (f - 1) * SMALL_WIND : f);
+
 /**
  * A character's winds: `at(ms)` the side (index into WIND_SIDES) the wind blows from at that moment. Turn 0 rolls a
  * side; each turn after holds, or turns one side either way, a third each. Memoised: the last turn asked is kept, and
@@ -236,8 +239,7 @@ export function windGap(from, heading) {
 /** The time factor of a sea step heading `heading` in the wind from `from`; `small` boats feel half of it. */
 export function windFactor(from, heading, small = false) {
   if (!Number.isInteger(from) || !Number.isInteger(heading)) return 1;
-  const f = WIND_FACTORS[windGap(from, heading)];
-  return small ? 1 + (f - 1) * SMALL_WIND : f;
+  return smallShare(WIND_FACTORS[windGap(from, heading)], small);
 }
 
 // ---- storms (phase 5c-3) ------------------------------------------------------------------------------------------
@@ -272,10 +274,11 @@ const PUSH_SALT = 0x2c1b77;
  * The storm wind turn `k` bears, or undefined: { k, born (ms), steps (half-hours it lasts), q, r (where it is born) }.
  * `order`: the season; `openSea`: the hexes a storm may be born on ({ q, r }, in a fixed order).
  */
-export function stormOfTurn(seed, k, order, openSea) {
+export function stormOfTurn(seed, k, order, openSea, chance) {
   if (!Array.isArray(openSea) || openSea.length === 0 || k < 0) return undefined;
   const roll = (i) => windRoll((seed ^ STORM_SALT) | 0, k * 4 + i);
-  if (roll(0) >= stormChance(order)) return undefined;
+  // `chance`: the turn's own odds where no season rules them (the Abyss's skies); else the season's.
+  if (roll(0) >= (Number.isFinite(chance) ? chance : stormChance(order))) return undefined;
   const born = WIND_ORIGIN + k * WIND_TURN_MS + Math.floor(roll(1) * (WIND_TURN_MS / STORM_STEP_MS)) * STORM_STEP_MS;
   const steps = STORM_STEPS_MIN + Math.floor(roll(2) * (STORM_STEPS_MAX - STORM_STEPS_MIN + 1));
   const at = openSea[Math.floor(roll(3) * openSea.length) % openSea.length];
@@ -284,12 +287,13 @@ export function stormOfTurn(seed, k, order, openSea) {
 /**
  * The storms over the sea at `ms`: [{ k, born, ends, q, r (its centre now), toward (the side it drifts to) }]. A storm
  * born in one turn may last into the next, so the turn before is asked too. `windAt(ms)`: the side the wind blows from.
+ * `chanceOf(k)`, when given, the odds of turn k (the Abyss's skies) in place of the season's.
  */
-export function stormsAt(seed, ms, order, openSea, windAt) {
+export function stormsAt(seed, ms, order, openSea, windAt, chanceOf) {
   const out = [];
   const k = windTurn(ms);
   for (const kk of [k - 1, k]) {
-    const s = stormPlace(stormOfTurn(seed, kk, order, openSea), ms, windAt);
+    const s = stormPlace(stormOfTurn(seed, kk, order, openSea, typeof chanceOf === 'function' ? chanceOf(kk) : undefined), ms, windAt);
     if (s !== undefined) out.push(s);
   }
   return out;
@@ -321,3 +325,72 @@ export const stormHexes = (storm) => [{ q: storm.q, r: storm.r }, ...SIDE_OFFSET
  * schedule and the step itself agree whenever they look.
  */
 export const stormPush = (seed, k, q, r) => windRoll((seed ^ PUSH_SALT ^ Math.imul(k | 0, 0x27d4eb2d)) | 0, (q * 1024 + r + 512) | 0) < STORM_PUSH;
+
+// ---- the Abyss's skies --------------------------------------------------------------------------------------------
+// The Abyss has no seasons and no ice: Township's calendar is the world's. It has skies instead, one for each 6-hour
+// wind turn, rolled from the character's wind seed (its own salt), so online, offline and the Set off popup meet the
+// same skies, and the next one can be told ahead. Its wind is the world's machinery with a seed of its own, its storms
+// (void squalls) are born on its open sea as the world's are, their odds set by the sky of the turn.
+
+/** The skies, in the order a roll picks them. */
+export const SKIES = ['gloom', 'ash', 'squalls', 'still'];
+/**
+ * What each sky does. `weight`: its share of the turns; `wind`: whether a wind blows (still air: none, and the sails
+ * hang slack); `storm`: the chance the turn bears a void squall; `land`: fuel, rations and time on a land hex (none: as
+ * mild ground). [BALANCE]
+ */
+export const SKY = {
+  gloom: { weight: 0.4, wind: true, storm: 0.1, land: undefined },
+  ash: { weight: 0.25, wind: true, storm: 0.05, land: { fuel: 1.25, rations: 0, time: 1.25 } },
+  squalls: { weight: 0.2, wind: true, storm: 0.5, land: undefined },
+  still: { weight: 0.15, wind: false, storm: 0, land: undefined },
+};
+/**
+ * Still air meets every heading as a close-hauled wind does (WIND_GAPS index 2, ×1.15 the time): with no wind in the
+ * sails every sea hex is slow going, and sweeps row it as they row a foul wind.
+ */
+export const STILL_GAP = 2;
+const ABYSS_SALT = 0x3b1d5e7;
+const SKY_SALT = 0x61a9c3;
+/** The Abyss's own seed from a character's wind seed: its wind and squalls are not the world's (1 to 2^31 - 1). */
+export const abyssSeed = (seed) => 1 + (((seed ^ ABYSS_SALT) >>> 0) % 0x7ffffffe);
+/** The sky of wind turn `k` for a character's wind seed (the world's seed: the Abyss's salt is added here). */
+export function skyOfTurn(seed, k) {
+  const r = windRoll((abyssSeed(seed) ^ SKY_SALT) | 0, Math.max(0, k | 0));
+  let acc = 0;
+  for (const id of SKIES) { acc += SKY[id].weight; if (r < acc) return id; }
+  return SKIES[0];
+}
+/** The sky at `ms` of game time. */
+export const skyAt = (seed, ms) => skyOfTurn(seed, windTurn(ms));
+/**
+ * The next turn whose sky differs from the one at `ms`: { sky, at (ms it begins) }, looked for up to `limit` turns
+ * ahead; undefined when every one of them is the same.
+ */
+export function nextSky(seed, ms, limit = 40) {
+  const k = windTurn(ms);
+  const now = skyOfTurn(seed, k);
+  for (let i = 1; i <= limit; i++) {
+    const s = skyOfTurn(seed, k + i);
+    if (s !== now) return { sky: s, at: WIND_ORIGIN + (k + i) * WIND_TURN_MS };
+  }
+  return undefined;
+}
+/** The chance a turn under `sky` bears a void squall (0 for an unknown sky). */
+export const skyStormChance = (sky) => SKY[sky]?.storm ?? 0;
+/** True when a wind blows under `sky`. */
+export const skyWindy = (sky) => SKY[sky]?.wind !== false;
+/**
+ * What `sky` does to one hex of class `cls`: { t: undefined (the Abyss reads no degrees), band: 'mild', fuel, rations,
+ * time, seaFood: 1, sky }. A sea hex pays nothing for it (the wind and the squalls are counted on their own).
+ */
+export function skyEffects(sky, cls) {
+  const land = SEA.includes(cls) ? undefined : SKY[sky]?.land;
+  return { t: undefined, band: 'mild', fuel: land?.fuel ?? 1, rations: land?.rations ?? 0, time: land?.time ?? 1, seaFood: 1, sky };
+}
+/** How a sea step heading `heading` meets still air: as close-hauled (STILL_GAP), or undefined for no heading. */
+export const stillGap = (heading) => (Number.isInteger(heading) ? STILL_GAP : undefined);
+/** The time factor of a sea step in still air; `small` boats feel half of it. */
+export const stillFactor = (small = false) => smallShare(WIND_FACTORS[STILL_GAP], small);
+/** A void squall's look on the map: violet where the world's storms are grey. */
+export const SQUALL_INFO = { colour: 0x4b2a6b, edge: 0xb48cff, css: '#6b3f99' };

@@ -7,7 +7,9 @@
 // gives speed instead (`speed`, read by voyage-clock.mjs) and the GP stay the game's. The route search
 // still weighs hexes at the game's prices. Sign: the POI it stands on is the skill record's `sign` (save v12); its
 // standing buffs are added after the game's own (Cartography.addProvidedStats), unless it is the POI underfoot, which
-// the game already counts. A signpost marker stands on its hex.
+// the game already counts. A signpost marker stands on its hex. The same patch prices the Abyss's hexes: Abyssal
+// Pieces first, GP for the hexes they don't cover (`state.travelPrice`); a vessel hauled over the portage's road adds
+// the haulers' fee to those hexes (ship-model PORTAGE, read off the path's voyageModes).
 
 export function install(ctx, { state, landModel: L, shipModel, log }) {
   const skill = () => state.voyageSkill?.();
@@ -24,23 +26,84 @@ export function install(ctx, { state, landModel: L, shipModel, log }) {
 
   /** The tier whose GP cut applies: none while travel is timed (the cut gives way to speed). */
   const cutTier = () => (state.timed?.() === true ? 0 : tier());
+
+  // ---- the price of a path on either map -------------------------------------------------------------------------
+  // The Abyss's hexes cost Abyssal Pieces on the game map; Voyage spends the pieces on hand hex by hex in the order
+  // travelled and charges each hex they don't cover at its GP price (its terrain record's `gp`), so a player new to the
+  // Abyss with no pieces still travels (the user, 16 Dec 2026). Every price Voyage shows reads `state.travelPrice`.
+  const apCurrency = () => { try { return game.currencies.getObjectByID(L.AP_ID); } catch { return undefined; } };
+  const onAbyss = (hex) => { try { return state.mOf?.(hex) === 'abyss'; } catch { return false; } };
+  /**
+   * The path (game order, destination first) as pricePath reads it, and the costs it leaves to the game's own rule
+   * (another currency or an item on a hex: none in the game's data today, kept as the game charges them).
+   */
+  const stepsOf = (path, apc) => {
+    const steps = [];
+    const other = [];
+    for (let i = path.length - 2; i >= 0; i--) {
+      const next = path[i];
+      if (path[i + 1].canFastTravelTo(next)) { steps.push({ free: true }); continue; }
+      const land = isLand(next);
+      const abyss = onAbyss(next);
+      let gp = 0;
+      let ap = 0;
+      for (const { currency, quantity } of next.travelCost?.currencies ?? []) {
+        if (abyss && currency === apc) ap += quantity;
+        else if (!abyss && currency === game.gp) gp += quantity;
+        else other.push({ currency, quantity });
+      }
+      for (const { item, quantity } of next.travelCost?.items ?? []) other.push({ item, quantity });
+      const step = abyss ? { ap, gp: state.recordAt?.(next)?.gp, land } : { gp, land };
+      // The portage (the Abyss): a vessel hauled onto a road hex adds the haulers' fee to the hex (ship-model PORTAGE).
+      let hauled;
+      try { hauled = abyss ? state.ship?.portageKind?.(path, i) : undefined; } catch { hauled = undefined; }
+      steps.push(hauled === undefined ? step : L.withPortageFee(step, shipModel.portageTerms(hauled)));
+    }
+    return { steps, other };
+  };
+  /** `{ gp, ap, topUp, steps, other }` for a game path; `ap` the pieces to spend (default: on hand). */
+  const priceOf = (cart, path, { ap, markup } = {}) => {
+    const apc = apCurrency();
+    const { steps, other } = stepsOf(path, apc);
+    const apHave = Number.isFinite(ap) || ap === Infinity ? ap : (apc?.amount ?? 0);
+    return { ...L.pricePath(steps, { mult: cart.travelCostMultiplier, tier: cutTier(), apHave, markup }), other, apc };
+  };
   ctx.patch(Cartography, 'getTravelCosts').replace(function (original, path) {
     let t = 0;
+    let abyss = false;
     try { t = cutTier(); } catch (e) { log('mount tier failed open', e); }
-    if (t === 0) return original(path);
+    try { abyss = Array.isArray(path) && path.length > 1 && onAbyss(path[0]); } catch {}
+    // The world map without a mount's cut: the game's own price.
+    if (t === 0 && !abyss) return original(path);
     try {
+      const p = priceOf(this, path);
       const costs = new Costs(this.game);
+      if (p.gp > 0) costs.addCurrency(this.game.gp, p.gp);
+      if (p.ap > 0 && p.apc !== undefined) costs.addCurrency(p.apc, p.ap);
       const mult = this.travelCostMultiplier;
-      for (let i = 0; i < path.length - 1; i++) {
-        const next = path[i];
-        if (path[i + 1].canFastTravelTo(next)) continue;
-        const land = isLand(next);
-        (next.travelCost.currencies ?? []).forEach(({ currency, quantity }) => costs.addCurrency(currency, currency === this.game.gp ? L.hexGp(quantity, mult, t, land) : Math.floor(quantity * mult)));
-        (next.travelCost.items ?? []).forEach(({ item, quantity }) => costs.addItem(item, Math.max(Math.floor(quantity * mult), 1)));
+      for (const o of p.other) {
+        if (o.item !== undefined) costs.addItem(o.item, Math.max(Math.floor(o.quantity * mult), 1));
+        else costs.addCurrency(o.currency, Math.floor(o.quantity * mult));
       }
       return costs;
-    } catch (e) { log('land cut failed; game prices', e); return original(path); }
+    } catch (e) { log('travel price failed; game prices', e); return original(path); }
   });
+  /**
+   * What a path costs as the game will charge it (game order, destination first): `{ gp, ap, topUp, steps, m }`,
+   * `topUp` the hexes paid in GP for want of Abyssal Pieces, `steps` each step's `{ gp, ap }` from the start, `m`
+   * 'abyss' on the Abyss. Options: `ap` the pieces to spend (0 prices every hex in GP; default the pieces on hand),
+   * `markup` each hex's price times this, rounded up. The world map's price is the game's (with the mount's cut).
+   */
+  state.travelPrice = (path, opts = {}) => {
+    const none = { gp: 0, ap: 0, topUp: 0, steps: [], m: undefined };
+    try {
+      if (!Array.isArray(path) || path.length < 2) return none;
+      const p = priceOf(game.cartography, path, opts);
+      return { gp: p.gp, ap: p.ap, topUp: p.topUp, steps: p.steps, m: onAbyss(path[0]) ? 'abyss' : undefined };
+    } catch (e) { log('travel price failed', e); return none; }
+  };
+  /** The Abyss's coin as the game has it (undefined without Into the Abyss): its icon, name and amount on hand. */
+  state.apCurrency = apCurrency;
 
   // ---- the Crossroads Sign -------------------------------------------------------------------------------------------
   const placedId = () => { const r = skill()?.record; return typeof r?.sign === 'string' ? r.sign : ''; };
@@ -103,7 +166,8 @@ export function install(ctx, { state, landModel: L, shipModel, log }) {
         sprite.eventMode = 'none';
       }
       if (sprite.parent !== layer) layer.addChildAt(sprite, 0);
-      const hexDisplay = poi === undefined ? undefined : cartographyMap.getHexDisplay(poi.hex);
+      // Only on the sign's own map: the drawn map's hex of the same coordinates is another place.
+      const hexDisplay = poi === undefined || poi.hex?.map !== map ? undefined : cartographyMap.getHexDisplay(poi.hex);
       sprite.visible = hexDisplay !== undefined;
       if (!sprite.visible) return;
       // At the hex's upper left, clear of the player figure and of the game's discovered-POI star on the hex, which
