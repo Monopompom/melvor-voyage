@@ -84,10 +84,10 @@ export function install(ctx, { state, F, log }) {
       const it = itemOf(id);
       try { game.bank.removeItemQuantity(it, 1, true); } catch (e) { log('fitting not taken from the bank', e); return false; }
     }
-    r.swap = { vessel: kind, slot, id, end: Math.round(now() + F.SWAP_MS), ...(out !== null ? { out } : {}) };
+    r.swap = { vessel: kind, slot, id, end: Math.round(now() + swapMs()), ...(out !== null ? { out } : {}) };
     // The slot is empty while the work goes on: the old fitting is out, the new one not yet in.
     if (out !== null) { const fit = fitOf(kind); fit[slot] = null; setFit(kind, fit); }
-    notify(t(id === null ? 'MOD_VOY_FIT_BEGUN_OUT' : 'MOD_VOY_FIT_BEGUN', { item: (id === null ? itemOf(out) : itemOf(id))?.name ?? '', hull: hullName(vessel(kind)), time: duration(F.SWAP_MS) }), 'info', itemOf(id ?? out)?.media);
+    notify(t(id === null ? 'MOD_VOY_FIT_BEGUN_OUT' : 'MOD_VOY_FIT_BEGUN', { item: (id === null ? itemOf(out) : itemOf(id))?.name ?? '', hull: hullName(vessel(kind)), time: duration(swapMs()) }), 'info', itemOf(id ?? out)?.media);
     log(`fitting ${kind} slot ${slot}: ${out ?? '-'} -> ${id ?? '-'}`);
     // The Guide's "Ship and crew" page, the first time a fitting goes in.
     if (id !== null) { try { state.journal?.learn?.('shipcrew'); } catch {} }
@@ -163,7 +163,15 @@ export function install(ctx, { state, F, log }) {
     if (v != null && typeof v === 'object' && v.terms !== undefined) return F.cleanTerms(v.terms) ?? {};
     return liveTerms();
   };
-  const effects = (kind) => F.effectsOf(terms()[kind]);
+  /** The time a fitting change takes: 12 h, less with the skill tree's quicker fitting work (Into the Abyss). */
+  function swapMs() { try { const e = state.tree?.effects?.(); return e === undefined ? F.SWAP_MS : Math.round(F.SWAP_MS * state.tree.T.fitFactor(e)); } catch { return F.SWAP_MS; } }
+  /** The skill tree's part (Into the Abyss): every duty's effect stronger, more wear back from a Bosun. */
+  const treeFx = () => {
+    const e = state.tree?.effects?.();
+    if (e === undefined) return undefined;
+    return { duty: state.tree.T.dutyFactor(e), bosun: state.tree.T.bosunExtra(e) };
+  };
+  const effects = (kind) => F.effectsOf(terms()[kind], treeFx());
 
   /** A sailed step's `fx` (ship.mjs stepsOf): `gap` how its heading meets the wind now. */
   const stepFx = (kind, gap) => F.stepFx(effects(kind), { gap });
@@ -178,6 +186,8 @@ export function install(ctx, { state, F, log }) {
   const api = {
     forget, swap, swapLeft, fitOf, refusal, placeWhy, begin, stop, tick, liveTerms, terms, effects, stepFx,
     windWith: F.windWith,
+    treeFx,
+    swapMs,
     /** Extra wear given back on this vessel (copper, the Bosun), added to the gear's before its cap. */
     wearCut: (kind) => effects(kind).wearCut,
     /** How many of the fitting's item the bank holds. */

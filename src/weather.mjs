@@ -134,8 +134,15 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
       gap = heading === undefined ? undefined : W.windGap(from, heading);
     }
     // The vessel's terms (round 7): sweeps and a Navigator take some of a foul wind's time off.
-    if (step.fx === undefined || gap === undefined) return f;
-    try { return state.fittings?.windWith?.(f, gap, step.fx) ?? f; } catch { return f; }
+    let out = f;
+    if (step.fx !== undefined && gap !== undefined) { try { out = state.fittings?.windWith?.(f, gap, step.fx) ?? f; } catch { out = f; } }
+    // The skill tree's Running free (Into the Abyss): faster with the wind behind, slower straight into it.
+    return out * runningFree(gap);
+  };
+  /** Running free's factor for a heading's gap to the wind (0 with it, 3 against; 1 for the rest and no tree). */
+  const runningFree = (gap) => {
+    if (gap !== 0 && gap !== 3) return 1;
+    try { const e = state.tree?.effects?.(); return e === undefined ? 1 : state.tree.T.windFactor(e, gap === 0 ? 1 : -1); } catch { return 1; }
   };
   /** How a sailed step's heading meets the wind at `ms` (0 with it to 3 against), or undefined with no wind. */
   const windGap = (step, ms) => {
@@ -222,7 +229,19 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
   /** The storm on hex (q, r) of map `m` (the map shown by default) at `ms`, or undefined. */
   const stormAt = (q, r, ms = state.gameNow?.() ?? state.clockNow?.() ?? Date.now(), m = mNow()) => stormsAt(ms, m).find((st) => st.cells.some((h) => h.q === q && h.r === r));
   /** A sea step's storm wear factor for ship.mjs stepsOf (the hex entered now, on its own map), or undefined. */
-  const stepStorm = (rec) => (rec !== undefined && shipModel.isSea(rec) && stormAt(rec.q, rec.r, undefined, ofAbyss(rec) ? 'abyss' : undefined) !== undefined ? W.STORM_WEAR : undefined);
+  // The skill tree (Into the Abyss) may cut the storm's extra wear.
+  const stormWear = () => { try { const e = state.tree?.effects?.(); return e === undefined ? W.STORM_WEAR : state.tree.T.stormMult(W.STORM_WEAR, e); } catch { return W.STORM_WEAR; } };
+  /**
+   * The storm and wind numbers the hints and the Journal print, as this player has them (the skill tree's C3 eases a
+   * storm's extra wear, CK widens the wind's spread): stormWear the multiplier, stormNear and stormDeep the wear a hex in
+   * percent (a sea hex wears 1, deep water 2), windWith and windInto the time with the wind and straight into it.
+   */
+  const hintVars = () => {
+    const wear = stormWear();
+    return { stormWear: decimal(wear, 2), stormNear: decimal(wear, 2), stormDeep: decimal(wear * 2, 2),
+      windWith: decimal(W.WIND_FACTORS[0] * runningFree(0), 2), windInto: decimal(W.WIND_FACTORS[3] * runningFree(3), 2) };
+  };
+  const stepStorm = (rec) => (rec !== undefined && shipModel.isSea(rec) && stormAt(rec.q, rec.r, undefined, ofAbyss(rec) ? 'abyss' : undefined) !== undefined ? stormWear() : undefined);
   /**
    * The schedule's storm (clock-model routeTicks `stormOf`): a sea step (`q`, `r`: the hex entered) entered at `ms` in
    * a storm takes ×1.5 the time, and some storms push you a hex downwind (one calm hex more). A step carries no map: it
@@ -604,7 +623,7 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
   const SKY_HINT = { gloom: 'MOD_VOY_WX_SKY_HINT_GLOOM', ash: 'MOD_VOY_WX_SKY_HINT_ASH', squalls: 'MOD_VOY_WX_SKY_HINT_SQUALLS', still: 'MOD_VOY_WX_SKY_HINT_STILL' };
   const skyName = (sky) => t(SKY_NAME[sky] ?? SKY_NAME.gloom);
   /** What a sky does, in a sentence (the panel's tooltip and the chip's); still air's slowness is the model's number. */
-  const skyHint = (sky) => t(SKY_HINT[sky] ?? SKY_HINT.gloom, { x: times(W.stillFactor(false)) });
+  const skyHint = (sky) => t(SKY_HINT[sky] ?? SKY_HINT.gloom, { x: times(W.stillFactor(false)), ...hintVars() });
   /**
    * The Abyss's sky for the panel, the strip and the page while the Abyss is shown: { sky, name, icon (a Font Awesome
    * class), hint, msLeft (to the next different sky), next: { sky, name, icon } }, or undefined elsewhere or with the
@@ -728,6 +747,7 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
       try { if (state.terrain !== undefined) syncIce(); } catch (e) { log('weather load failed', e); }
     },
     tick,
+    hintVars,
   };
   state.weather = api;
   return api;

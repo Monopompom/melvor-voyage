@@ -72,7 +72,9 @@ export function install(ctx, { state, P, CM, hexes, terrainMod, log }) {
     return Object.assign(cur, clean);
   };
   const hexesIn = (area) => rec()?.[area] ?? 0;
-  const levelIn = (area) => (area === undefined ? 1 : P.levelOf(hexesIn(area)));
+  /** The skill tree's cut on the hexes each level needs (percent; 0 without it). The hexes travelled stay as counted. */
+  const cut = () => { try { return state.tree?.effects?.()?.pilotageCut ?? 0; } catch { return 0; } };
+  const levelIn = (area) => (area === undefined ? 1 : P.levelOf(hexesIn(area), cut()));
   const levelAt = (hex) => levelIn(areaAt(hex));
   /** Every hex within `n` steps of `hex`, itself included, on the hex's own map. */
   const near = (hex, n) => {
@@ -127,7 +129,7 @@ export function install(ctx, { state, P, CM, hexes, terrainMod, log }) {
     for (const hex of entered) { const a = areaAt(hex); if (a !== undefined) count.set(a, (count.get(a) ?? 0) + 1); }
     let changed = false;
     for (const [area, n] of count) {
-      const d = P.addHexes(r, area, n);
+      const d = P.addHexes(r, area, n, cut());
       if (d === undefined) continue;
       if (d.after !== d.before) changed = true;
       for (const level of P.noticeLevels(d.before, d.after)) say(lineFor(area, level));
@@ -140,17 +142,17 @@ export function install(ctx, { state, P, CM, hexes, terrainMod, log }) {
     areaAt, nameOf, levelAt, levelIn, hexesIn, moved,
     /** Every hex's area on map `m` (the world map by default): Map "q,r" -> area id (a treasure map's clue names it). */
     regions: (m) => mapAreas(m),
-    hexesFor: P.hexesFor,
+    hexesFor: (level) => P.hexesFor(level, cut()),
     /** Hexes given on an area (a lifted blockade's gift, round 6), its level notices as for sailing: { before, after } or undefined. */
     gift: (area, n) => {
       const r = rec();
-      const d = r === undefined ? undefined : P.addHexes(r, area, n);
+      const d = r === undefined ? undefined : P.addHexes(r, area, n, cut());
       if (d === undefined) return undefined;
       for (const level of P.noticeLevels(d.before, d.after)) say(lineFor(area, level));
       if (d.after !== d.before) { stamp += 1; const s = skill(); if (s !== undefined) s.renderQueue.page = true; }
       return d;
     },
-    unlocks: P.unlockTable,
+    unlocks: () => P.unlockTable(cut()),
     stormShore: P.STORM_SHORE,
     /** Bumped when a level changes: the map's storm tracks redraw. */
     stamp: () => stamp,
@@ -168,7 +170,7 @@ export function install(ctx, { state, P, CM, hexes, terrainMod, log }) {
     all: () => {
       const row = (area, abyss) => {
         const n = hexesIn(area);
-        const p = P.progress(n);
+        const p = P.progress(n, cut());
         return { area, name: nameOf(area), level: p.level, hexes: n, into: p.into, need: p.need, next: P.nextUnlock(p.level), gold: P.isGold(p.level), sea: abyss ? area === 'abyss_sea' : area.startsWith('sea_'), abyss };
       };
       const home = [...new Set(areaMap().values())].map((area) => row(area, false))

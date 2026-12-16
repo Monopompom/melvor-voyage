@@ -767,7 +767,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const tip = `${t(`MOD_VOY_WX_PAGE_${s.key.toUpperCase()}`)} ${from}`;
     // The wind (phase 5c-2): where it blows from and when it turns, with Timed travel on; centred under the year (.296).
     const w = state.weather?.wind?.();
-    const wind = w === undefined ? '' : `<div class="voyage-season-text voyage-season-mid" title="${esc(t('MOD_VOY_WX_WIND_HINT_SHORT'))}"><i class="fa fa-long-arrow-alt-up voyage-wind-arrow mr-2" style="transform:rotate(${w.toward * 60}deg)" aria-hidden="true"></i>`
+    const wind = w === undefined ? '' : `<div class="voyage-season-text voyage-season-mid" title="${esc(t('MOD_VOY_WX_WIND_HINT_SHORT', state.weather?.hintVars?.() ?? {}))}"><i class="fa fa-long-arrow-alt-up voyage-wind-arrow mr-2" style="transform:rotate(${w.toward * 60}deg)" aria-hidden="true"></i>`
       + `${esc(t('MOD_VOY_WX_WIND_FROM', { side: w.word }))} · <span class="text-muted voyage-keep">${helpLayout.withTime('MOD_VOY_WX_WIND_TURNS', { time: state.clock?.duration?.(w.msLeft) ?? '' })}</span></div>`;
     // The Abyss (the user, 16 Dec 2026: "I don't really wanna hide Melvor seasons"): the year stays, named as the Melvor
     // realm's calendar, and the Abyss's own sky (it has no seasons) sits above its wind, with when it changes.
@@ -1245,7 +1245,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const x = (n) => `×${decimal(n, 2)}`;
     const partWords = (p) => {
       if (p.id === 'warmth') return t('MOD_VOY_SPOIL_PART_WARMTH', { band: t(`MOD_VOY_WX_BAND_${String(p.band).toUpperCase()}`), x: x(p.x) });
-      const key = { place: 'MOD_VOY_SPOIL_PART_PLACE', tent: 'MOD_VOY_SPOIL_PART_TENT', damp: 'MOD_VOY_SPOIL_PART_DAMP', casks: 'MOD_VOY_SPOIL_PART_CASKS', cured: 'MOD_VOY_SPOIL_PART_CURED' }[p.id];
+      const key = { place: 'MOD_VOY_SPOIL_PART_PLACE', tent: 'MOD_VOY_SPOIL_PART_TENT', damp: 'MOD_VOY_SPOIL_PART_DAMP', casks: 'MOD_VOY_SPOIL_PART_CASKS', cured: 'MOD_VOY_SPOIL_PART_CURED', tree: 'MOD_VOY_SPOIL_PART_TREE' }[p.id];
       return key === undefined ? '' : t(key, { x: x(p.x) });
     };
     // The tooltip (the user, 4 Nov 2026: "hard to read/understand"): the base rate, then what slows it here and what

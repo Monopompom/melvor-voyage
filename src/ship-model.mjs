@@ -162,12 +162,13 @@ export function repairPlan(cond, logs, pitch) {
 export const CAREEN_STEP_MS = 6 * 60 * 1000;
 /**
  * A careen begun at `now`, from `from`% to `to`%: { at, until, from, to }. `opt.x` stretches every step (the
- * carpenter's locker's patch at sea takes ×2), `opt.patch` marks that patch.
+ * carpenter's locker's patch at sea takes ×2) or shortens it (the skill tree's quicker repairs, down to ×0.25),
+ * `opt.patch` marks that patch.
  */
 export const careenOf = (from, to, now, opt = {}) => {
-  const x = Number.isFinite(opt.x) && opt.x > 1 ? opt.x : 1;
+  const x = Number.isFinite(opt.x) && opt.x >= 0.25 && opt.x <= 4 ? opt.x : 1;
   const c = { at: now, until: now + Math.ceil(Math.max(0, to - from) / REPAIR.step) * CAREEN_STEP_MS * x, from, to };
-  if (x > 1) c.x = x;
+  if (x !== 1) c.x = x;
   if (opt.patch === true) c.patch = true;
   return c;
 };
@@ -181,7 +182,7 @@ export function cleanCareen(c) {
   const { at, until, from, to } = c;
   if (![at, until, from, to].every(Number.isFinite) || until < at || from < 0 || to > 100 || to <= from) return undefined;
   const out = { at: Math.round(at), until: Math.round(until), from: Math.round(from), to: Math.round(to) };
-  if (Number.isFinite(c.x) && c.x > 1 && c.x <= 4) out.x = c.x;
+  if (Number.isFinite(c.x) && c.x >= 0.25 && c.x <= 4 && c.x !== 1) out.x = c.x;
   if (c.patch === true) out.patch = true;
   return out;
 }

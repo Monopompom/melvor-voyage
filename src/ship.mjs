@@ -530,7 +530,13 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
   };
   /** A seasoned Bosun with the locker patches under way: the patch holds the ship at no stop. */
   const patchUnderWay = () => { try { return state.fittings?.effects?.('ship')?.patchUnderWay === true; } catch { return false; } };
-  const patchOpt = (patch) => (patch ? { x: state.fittingsModel?.LOCKER?.timeX ?? 2, patch: true } : {});
+  // The skill tree's quicker repairs (Into the Abyss) shorten every careen and patch.
+  const repairX = () => { try { const e = state.tree?.effects?.(); return e === undefined ? 1 : state.tree.T.repairFactor(e); } catch { return 1; } };
+  const patchOpt = (patch) => {
+    const k = repairX();
+    if (patch) return { x: (state.fittingsModel?.LOCKER?.timeX ?? 2) * k, patch: true };
+    return k === 1 ? {} : { x: k };
+  };
   /** A repair plan held to the patch's `to`. */
   const patchCap = (plan, c, to) => {
     const step = shipModel.REPAIR.step;

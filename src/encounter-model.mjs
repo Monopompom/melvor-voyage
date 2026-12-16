@@ -439,7 +439,8 @@ export function newFight(opt) {
   const def = BANDS[opt.band];
   const S = opt.strength || TIER_F[opt.tier] * (0.8 + 0.4 * r());
   const charms = new Set(opt.charms || []);
-  const max = (opt.folk ? FOLK_RESOLVE : RESOLVE) + (charms.has('hat') ? 3 : 0) - BATTER * Math.min(BATTER_MAX, opt.battered || 0);
+  // `resolveLoss`: the skill tree's Short rations (Into the Abyss) starts your side lower.
+  const max = Math.max(1, (opt.folk ? FOLK_RESOLVE : RESOLVE) + (charms.has('hat') ? 3 : 0) - BATTER * Math.min(BATTER_MAX, opt.battered || 0) - (opt.resolveLoss || 0));
   const s = {
     r, opt, def, S, charms, uid: 0,
     band: { key: def.key, nerve: 0, max: 0, guard: def.startGuard ? Math.round(def.startGuard * S) : 0, bonus: 0, weaken: 0, coinMul: suitMul(def, 'coin') },

@@ -4,7 +4,7 @@
 export const SKILL_ID = 'voyage:Voyage';
 /** Marks the start of Voyage's own data inside the skill's save region ("VOYG"). */
 export const SAVE_MAGIC = 0x564f5947;
-export const SAVE_VERSION = 37;
+export const SAVE_VERSION = 38;
 
 /**
  * Base XP per hex entered (decided 15 Oct 2026: XP per hex travelled, water worth more). Placeholders for the balance
@@ -19,6 +19,14 @@ export const STAR_XP = 0.25;
  * never pays. About 80,000 over the map, so exploring pays more than walking the same road again.
  */
 export const DISCOVERY_XP = 100;
+/**
+ * On the Abyss map a hex pays abyssal Voyage XP instead of Voyage XP (the user, 16 Dec 2026: as the game's abyssal
+ * actions pay abyssal XP only): the world's XP for the same steps and discoveries, times this. The abyssal table is
+ * far steeper than the standard one (level 2 needs 1.36M, level 60 4.48B). ×30,000 (the user, 16 Dec 2026, up from
+ * ×1,000, which left the whole map at about abyssal level 12): a land hex 600K, a new one 3.6M, so walking the Abyss
+ * earns a few million an hour, as the game's abyssal skills do, and finding every hex pays about half of level 60.
+ */
+export const ABYSS_XP_SCALE = 30000;
 /** Each Voyage level cuts the game's hex travel cost by this many percent (4.26): -15% at 30, -49.5% at 99. */
 export const TRAVEL_DISCOUNT_PER_LEVEL = 0.5;
 /** The travel discount in percent at a Voyage level (a positive number; the modifier is its negative). */
@@ -158,7 +166,7 @@ export const COMPASS_LEVELS = { steps: 10, name: 25 };
  * and `maps` (save v35) the treasure maps held and the prizes left guarded; both are checked where they are read.
  */
 export function defaultSave() {
-  return { v: SAVE_VERSION, landHexes: 0, waterHexes: 0, backfilled: false, boat: null, ship: null, shipChecked: false, stores: { food: 0, fuel: 0 }, kitGiven: false, unlockNotice: [], journal: emptyJournal(), navigator: false, visited: '', visitedBy: {}, sign: '', cargo: { boards: {}, runs: [] }, charted: '', chartedBy: {}, tasks: { boards: {}, cur: null, wait: 0 }, start: '', voyage: null, ending: null, adrift: null, adriftEnd: null, waiting: null, wind: 0, jobs: {}, walks: {}, couriers: {}, outposts: {}, folkTraits: {}, events: {}, gameMs: 0, enc: {}, supply: {}, spoil: {}, neverLoad: [], home: null, recent: [], receipts: [], slayer: { near: false, taken: {} }, pilotage: {}, routeBy: 'cheap', cairns: [], market: { p: {} }, happen: {}, maps: {}, swap: null };
+  return { v: SAVE_VERSION, landHexes: 0, waterHexes: 0, backfilled: false, boat: null, ship: null, shipChecked: false, stores: { food: 0, fuel: 0 }, kitGiven: false, unlockNotice: [], journal: emptyJournal(), navigator: false, visited: '', visitedBy: {}, sign: '', cargo: { boards: {}, runs: [] }, charted: '', chartedBy: {}, tasks: { boards: {}, cur: null, wait: 0 }, start: '', voyage: null, ending: null, adrift: null, adriftEnd: null, waiting: null, wind: 0, jobs: {}, walks: {}, couriers: {}, outposts: {}, folkTraits: {}, events: {}, gameMs: 0, enc: {}, supply: {}, spoil: {}, neverLoad: [], home: null, recent: [], receipts: [], slayer: { near: false, taken: {} }, pilotage: {}, routeBy: 'cheap', cairns: [], market: { p: {} }, happen: {}, maps: {}, swap: null, replans: 0 };
 }
 
 /** The guide pages, in the order the journal lists them. Each is written the first time its rule matters. */
@@ -275,6 +283,8 @@ export const MIGRATIONS = {
   35: (rec) => ({ ...rec, v: 36, swap: null }),
   // the Abyss map: nothing visited there yet; every coordinate saved before has no map and is the world map's
   36: (rec) => ({ ...rec, v: 37, visitedBy: {} }),
+  // the skill tree: never re-planned yet, so the first re-plan costs the base price
+  37: (rec) => ({ ...rec, v: 38, replans: 0 }),
 };
 
 const count = (n) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
@@ -486,6 +496,8 @@ function clean(rec) {
     maps: plainObject(rec.maps) ?? {},
     // A fitting being changed (round 7): checked by fittings-model.mjs cleanSwap where it is read.
     swap: plainObject(rec.swap),
+    // Skill tree re-plans paid (the price doubles with each); 0 to 30.
+    replans: Number.isInteger(rec.replans) && rec.replans > 0 ? Math.min(rec.replans, 30) : 0,
   };
 }
 /** Foods a save keeps marked Never load at most: far more than the game has foods. */

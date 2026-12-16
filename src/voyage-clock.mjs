@@ -98,7 +98,9 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
   const wornNow = () => ['boat', 'ship'].filter((k) => (shipModel?.wornTime?.(vesselOf(k)) ?? 1) > 1);
   // A worn hull sails each hex a quarter longer; `worn` fixes which, so a voyage's schedule stays as it set off.
   // The gear's pace (gear.mjs): a factor on every hex's time.
-  const timeOpts = (worn = wornNow()) => ({ hullOf, mountSpeed: state.land?.speed?.() ?? 1, slowOf: (kind) => (worn.includes(kind) ? shipModel?.WORN_TIME ?? 1 : 1), pace: state.gear?.pace?.() ?? 1 });
+  // The skill tree (Into the Abyss): land hexes walked and sea hexes sailed each their own factor.
+  const treeTime = () => { try { const e = state.tree?.effects?.(); return e === undefined ? { walkX: 1, sailX: 1 } : { walkX: state.tree.T.walkFactor(e), sailX: state.tree.T.sailFactor(e) }; } catch { return { walkX: 1, sailX: 1 }; } };
+  const timeOpts = (worn = wornNow()) => ({ hullOf, mountSpeed: state.land?.speed?.() ?? 1, slowOf: (kind) => (worn.includes(kind) ? shipModel?.WORN_TIME ?? 1 : 1), pace: state.gear?.pace?.() ?? 1, ...treeTime() });
   /** A message popup's picture during a voyage (build .259): what carries you now, the hull at sea, the mount on land. */
   const herePicture = () => {
     const res = (file) => ctx.getResourceUrl(`assets/${file}`);
@@ -503,6 +505,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
    * For a route search that weighs time: `ms(prev, next, mode, g)` is the step into `next` begun `g` ms after setting
    * off, by the voyage's own formula; `floor` the least any hex can take. Each edge's step is read once per search.
    */
+  /** Running free (the skill tree) with the wind behind: the factor the search floor's best wind takes on top. */
+  const bestRunning = () => { try { const e = state.tree?.effects?.(); return e === undefined ? 1 : state.tree.T.windFactor(e, 1); } catch { return 1; } };
   const routePricer = () => {
     const o = timeOpts();
     const wind = windOf();
@@ -522,7 +526,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       return s;
     };
     return {
-      floor: C.fastestHexMs([hullOf('boat'), hullOf('ship')], o),
+      floor: C.fastestHexMs([hullOf('boat'), hullOf('ship')], { ...o, bestWind: C.BEST_WIND * bestRunning() }),
       ms: (prev, next, mode, g) => stepTicksAt(stepOf(prev, next, mode), o, t0 + g, wind, storm) * C.TICK_MS,
     };
   };
@@ -639,7 +643,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     if (list.length === 0) return '';
     const when = clockAt(Date.now() + Math.max(0, list[0].ms - state.gameNow()));
     const pushes = list.filter((x) => x.push).length;
-    const vars = { time: when, hexes: hexes(list.length), extra: duration(Math.max(60000, info.stormMs ?? 0)), n: `${pushes}` };
+    const vars = { time: when, hexes: hexes(list.length), extra: duration(Math.max(60000, info.stormMs ?? 0)), n: `${pushes}`, ...(state.weather?.hintVars?.() ?? {}) };
     return `<div class="voyage-storm-ahead"><i class="fa fa-bolt" aria-hidden="true"></i><span>${bandHead('MOD_VOY_STORM_AHEAD_HEAD')}`
       + `${esc(t(pushes > 0 ? 'MOD_VOY_STORM_AHEAD_PUSH' : 'MOD_VOY_STORM_AHEAD', vars))}</span></div>`;
   };

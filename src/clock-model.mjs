@@ -28,24 +28,27 @@ export const seaMs = (hull) => SEA_MS[hull] ?? SEA_MS.dinghy;
  * step's time (a worn hull, the flat mechanics: ship-model wornTime; 1 when absent). A step's own `pilot` (Pilotage,
  * 4.36: 0.9 to 1) cuts a land or sea step's time, never a hop's.
  */
-export function stepMs(step, { hullOf = () => undefined, mountSpeed = 1, slowOf = () => 1, pace = 1 } = {}) {
+export function stepMs(step, { hullOf = () => undefined, mountSpeed = 1, slowOf = () => 1, pace = 1, walkX = 1, sailX = 1 } = {}) {
   if (step == null) return 0;
   const slow = (kind) => { const f = slowOf(kind); return Number.isFinite(f) && f > 0 ? f : 1; };
-  // The gear's pace (gear-model.mjs): a factor on every hex, land and sea alike, applied last.
+  // The gear's pace (gear-model.mjs): a factor on every hex, land and sea alike, applied last. The skill tree's
+  // (tree-model.mjs) are one for land hexes walked and one for sea hexes sailed, hops included.
   const g = Number.isFinite(pace) && pace > 0 ? pace : 1;
+  const wk = Number.isFinite(walkX) && walkX > 0 ? walkX : 1;
+  const sl = Number.isFinite(sailX) && sailX > 0 ? sailX : 1;
   // The vessel's terms (round 7): copper and a cannon deck make a sailed step slower.
   const fit = Number.isFinite(step.fx?.time) && step.fx.time > 0 ? step.fx.time : 1;
   if (step.fastTravel) {
     const p = g;
     const n = step.hop > 0 ? step.hop : Math.max(1, Math.round(step.dist ?? 1));
-    return Math.round(n * seaMs(hullOf(step.vessel ?? 'boat')) * slow(step.vessel ?? 'boat') * fit * p);
+    return Math.round(n * seaMs(hullOf(step.vessel ?? 'boat')) * slow(step.vessel ?? 'boat') * fit * p * sl);
   }
   const p = g * (Number.isFinite(step.pilot) && step.pilot > 0 && step.pilot <= 1 ? step.pilot : 1);
-  if (step.sea || SEA_CLASSES.includes(step.cls)) return Math.round(seaMs(hullOf(step.vessel ?? 'boat')) * slow(step.vessel ?? 'boat') * fit * p);
+  if (step.sea || SEA_CLASSES.includes(step.cls)) return Math.round(seaMs(hullOf(step.vessel ?? 'boat')) * slow(step.vessel ?? 'boat') * fit * p * sl);
   const speed = Number.isFinite(mountSpeed) && mountSpeed > 0 ? mountSpeed : 1;
   // The weather's band (phase 5c): snowdrifts in the bitter cold, resting at noon in the scorching heat.
   const wx = Number.isFinite(step.wx?.time) && step.wx.time > 0 ? step.wx.time : 1;
-  return Math.round(LAND_MS * groundFactor(step.cls) * wx * p / speed);
+  return Math.round(LAND_MS * groundFactor(step.cls) * wx * p * wk / speed);
 }
 
 /** Whole ticks for `ms`, at least one. */
@@ -77,11 +80,15 @@ export function stepTicksAt(s, opts, at, windOf, stormOf, i = 0) {
  */
 export const BEST_WIND = 0.7;
 export const BEST_PILOT = 0.9;
-export function fastestHexMs(hulls, { mountSpeed = 1, pace = 1 } = {}) {
+export function fastestHexMs(hulls, { mountSpeed = 1, pace = 1, walkX = 1, sailX = 1, bestWind = BEST_WIND } = {}) {
   const speed = Number.isFinite(mountSpeed) && mountSpeed > 0 ? mountSpeed : 1;
   const g = Number.isFinite(pace) && pace > 0 ? pace : 1;
-  const land = LAND_MS * BEST_PILOT / speed;
-  const sea = hulls.filter(Boolean).map((h) => seaMs(h) * BEST_WIND * BEST_PILOT);
+  const wk = Number.isFinite(walkX) && walkX > 0 ? walkX : 1;
+  const sl = Number.isFinite(sailX) && sailX > 0 ? sailX : 1;
+  // The skill tree's Running free takes the best wind lower still (`bestWind`): the floor must stay under every hex.
+  const bw = Number.isFinite(bestWind) && bestWind > 0 ? Math.min(BEST_WIND, bestWind) : BEST_WIND;
+  const land = LAND_MS * BEST_PILOT * wk / speed;
+  const sea = hulls.filter(Boolean).map((h) => seaMs(h) * bw * BEST_PILOT * sl);
   return Math.min(land, ...sea) * g;
 }
 export function routeTicks(steps, opts, t0, windOf, stormOf) {

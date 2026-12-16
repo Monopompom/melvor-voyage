@@ -475,9 +475,11 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     // A blockade on the sea of either port (round 6): the run pays more while it holds.
     try { gp = state.happenings?.cargoPay?.(run, gp) ?? gp; } catch {}
     game.gp.add(gp);
-    if (xp > 0) try { skill().addXP(xp); } catch (e) { log('cargo XP failed', e); }
-    // On the receipt of the voyage that ended here.
-    try { state.clock?.paid?.(gp, xp); } catch {}
+    // Delivered on the Abyss, the run pays abyssal Voyage XP (the skill tree's points), as its hexes do.
+    let abyssal = false;
+    if (xp > 0) try { abyssal = skill().payXP(xp, state.abyss?.here?.() === 'abyss' ? 'abyss' : undefined); } catch (e) { log('cargo XP failed', e); }
+    // On the receipt of the voyage that ended here (its XP line counts Voyage XP only).
+    try { state.clock?.paid?.(gp, abyssal ? 0 : xp); } catch {}
     if (M.finished(run)) c.runs = c.runs.filter((r) => r !== run);
     // Now and then the port's sea chart comes with the pay.
     try { state.charts?.rollDelivery?.(run.to); } catch (e) { log('delivery chart failed', e); }

@@ -65,11 +65,16 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
   const dutyLine = (duty, rank) => {
     const s = Math.max(0, Math.min(D.TOP_RANK, rank ?? 0));
     const top = s === D.TOP_RANK;
-    if (duty === 'cook') return t('MOD_VOY_DUTY_COOK_EFFECT', { x: times(F.COOK[s]), y: times(F.COOK[s + 1]) });
-    if (duty === 'navigator') return t('MOD_VOY_DUTY_NAVIGATOR_EFFECT', { n: decimal(F.NAVIGATOR[s], 2) });
-    if (duty === 'lookout') return t(top ? 'MOD_VOY_DUTY_LOOKOUT_EFFECT_TOP' : 'MOD_VOY_DUTY_LOOKOUT_EFFECT', { x: times(F.LOOKOUT[s]) });
-    if (duty === 'gunner') return t(top ? 'MOD_VOY_DUTY_GUNNER_EFFECT_TOP' : 'MOD_VOY_DUTY_GUNNER_EFFECT', { n: `${F.GUNNER[s]}`, base: `${F.BROADSIDE_HIT}` });
-    if (duty === 'bosun') return t(top ? 'MOD_VOY_DUTY_BOSUN_EFFECT_TOP' : 'MOD_VOY_DUTY_BOSUN_EFFECT', { n: `${F.BOSUN[s]}` });
+    // The skill tree (Into the Abyss) makes every duty stronger: the lines show what it does with the tree on.
+    let tf;
+    try { tf = state.fittings?.treeFx?.(); } catch { tf = undefined; }
+    const k = tf?.duty ?? 1;
+    const b = (v, none) => F.boost(v, none, k);
+    if (duty === 'cook') return t('MOD_VOY_DUTY_COOK_EFFECT', { x: times(b(F.COOK[s], 1)), y: times(b(F.COOK[s + 1], 1)) });
+    if (duty === 'navigator') return t('MOD_VOY_DUTY_NAVIGATOR_EFFECT', { n: decimal(b(F.NAVIGATOR[s], 0), 2) });
+    if (duty === 'lookout') return t(top ? 'MOD_VOY_DUTY_LOOKOUT_EFFECT_TOP' : 'MOD_VOY_DUTY_LOOKOUT_EFFECT', { x: times(b(F.LOOKOUT[s], 1)) });
+    if (duty === 'gunner') return t(top ? 'MOD_VOY_DUTY_GUNNER_EFFECT_TOP' : 'MOD_VOY_DUTY_GUNNER_EFFECT', { n: `${Math.round(b(F.GUNNER[s], F.BROADSIDE_HIT))}`, base: `${F.BROADSIDE_HIT}` });
+    if (duty === 'bosun') return t(top ? 'MOD_VOY_DUTY_BOSUN_EFFECT_TOP' : 'MOD_VOY_DUTY_BOSUN_EFFECT', { n: decimal(b(F.BOSUN[s], 0) + (tf?.bosun ?? 0), 2) });
     return '';
   };
   const tipLines = (id) => JSON.stringify([
@@ -140,7 +145,7 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
       return `<div class="text-success">${esc(fitEffect(id))}</div><div class="text-warning">${esc(fitCost(id))}</div>${where ? `<div class="text-muted">${esc(where)}</div>` : ''}`;
     };
     const can = place === '' && choices.some((c) => !c.off && c.value !== cur);
-    const html = helpLayout.msgHtml([helpLayout.withTime('MOD_VOY_FIT_PICK_TEXT', { n: `${slot + 1}`, hull: state.ship.hullName(v), time: duration(F.SWAP_MS) })]) // the time stays whole ("12時間 / 0分" broke in Japanese)
+    const html = helpLayout.msgHtml([helpLayout.withTime('MOD_VOY_FIT_PICK_TEXT', { n: `${slot + 1}`, hull: state.ship.hullName(v), time: duration(fits()?.swapMs?.() ?? F.SWAP_MS) })]) // the time stays whole ("12時間 / 0分" broke in Japanese)
       + (place !== '' ? `<div class="text-warning mt-2">${esc(place)}</div>` : '')
       // "Slot 1" only where the hull has more than one slot; otherwise the label is for screen readers alone.
       + `<div class="voyage-section voyage-fit-pick mt-2 text-left"><div id="voyage-fit-label" class="${(fits().fitOf(kind)?.length ?? 1) > 1 ? 'font-w600 mb-1' : 'sr-only'}">${esc(t('MOD_VOY_FIT_PICK_LABEL', { n: `${slot + 1}` }))}</div>`
@@ -332,7 +337,7 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
   const skillName = (id) => { try { return game.skills.getObjectByID(id)?.name ?? id; } catch { return id; } };
   /** The Ship block's Fittings band: slots by hull, where and how long, then each fitting with what it does and costs. */
   const helpFit = () => (fits() === undefined ? [] : [{ head: t('MOD_VOY_FIT_HEAD'), body: [
-    t('MOD_VOY_HELP_FIT', { time: duration(F.SWAP_MS) }),
+    t('MOD_VOY_HELP_FIT', { time: duration(fits()?.swapMs?.() ?? F.SWAP_MS) }),
     { table: { cols: [t('MOD_VOY_HELP_COL_SHIP'), t('MOD_VOY_HELP_COL_SLOTS')], rows: Object.keys(F.SLOTS).map((h) => ({ cells: [hullWord(h), `${F.slotsOf(h)}`] })) } },
     t('MOD_VOY_HELP_FIT_MAKE', { skills: [...new Set(F.FITTING_IDS.map((id) => skillName(F.FITTINGS[id].skill)))].join(t('MOD_VOY_LIST_SEP')) }),
     { table: { cols: [t('MOD_VOY_HELP_COL_FITTING'), t('MOD_VOY_HELP_COL_DOES')], rows: F.FITTING_IDS.map((id) => ({

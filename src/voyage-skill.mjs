@@ -151,9 +151,26 @@ export function createVoyageClass({ model, log }) {
         discovered = marked.added;
       }
       const discoveryXP = discovered * model.DISCOVERY_XP;
-      if (r.xp + discoveryXP > 0) this.addXP(r.xp + discoveryXP);
+      // On the Abyss the steps pay abyssal Voyage XP only, the skill tree's points (the user, 16 Dec 2026), as the
+      // game's abyssal actions do. Without abyssal levels (the tree's data failed) they pay Voyage XP as before.
+      const abyssal = m === 'abyss' && this.hasAbyssalLevels === true;
+      if (r.xp + discoveryXP > 0) {
+        if (abyssal) this.addAbyssalXP(Math.round((r.xp + discoveryXP) * model.ABYSS_XP_SCALE));
+        else this.addXP(r.xp + discoveryXP);
+      }
       if (r.land + r.water + discovered > 0) this.renderQueue.page = true;
-      return { land: r.land, water: r.water, hexXP: r.xp, discovered, discoveryXP };
+      return { land: r.land, water: r.water, hexXP: r.xp, discovered, discoveryXP, abyssal, scale: abyssal ? model.ABYSS_XP_SCALE : 1 };
+    }
+
+    /**
+     * Pays a job's XP (a cargo run, a harbour task): on the Abyss (`m` 'abyss') as abyssal Voyage XP at the Abyss's
+     * scale, as its hexes are; elsewhere, or without abyssal levels, as Voyage XP. Returns true when it went abyssal.
+     */
+    payXP(xp, m = undefined) {
+      if (!(xp > 0)) return false;
+      if (m === 'abyss' && this.hasAbyssalLevels === true) { this.addAbyssalXP(Math.round(xp * model.ABYSS_XP_SCALE)); return true; }
+      this.addXP(xp);
+      return false;
     }
 
     /**

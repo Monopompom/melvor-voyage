@@ -170,21 +170,26 @@ export const BROADSIDE_HIT = 9;
 /** Bosun: wear given back, inside the gear's cap. A Foreman with a carpenter's locker patches under way. */
 export const BOSUN = [3, 6, 9, 12, 15];
 const TOP = 4; // duties-model TOP_RANK
+/** A duty's figure pushed further from `none` (what no duty gives) by the skill tree's factor `k` (1: as it is). */
+export const boost = (v, none, k) => (!Number.isFinite(k) || k === 1 ? v : Math.round((none + (v - none) * k) * 10000) / 10000);
 
 /**
  * What one vessel's terms do: { food (rations ×, stove unlit), foodLit (with the stove lit), stoveFuel (a hex, when
  * lit), sweeps, windCut, time, wearCut, broadsides, hit, firstHand, lookout, peek, locker, patchUnderWay, smuggler }.
- * No terms: nothing changes.
+ * No terms: nothing changes. `tree` (the skill tree, Into the Abyss): `duty` a factor on every duty's effect (what it
+ * moves away from no duty: ×1.15 turns the Cook's 0.85 into 0.8275), `bosun` wear given back on top of a Bosun's own.
  */
-export function effectsOf(terms) {
+export function effectsOf(terms, tree) {
   const fit = terms?.fit ?? [];
   const d = terms?.duties ?? {};
   const has = (id) => fit.includes(id);
   const step = (id) => (Number.isInteger(d[id]) ? d[id] : -1);
+  const k = Number.isFinite(tree?.duty) && tree.duty > 0 ? tree.duty : 1;
+  const more = (v, none) => boost(v, none, k);
   const cook = step('cook');
   const stove = has('stove');
-  const food = cook >= 0 ? COOK[cook] : 1;
-  const foodLit = stove ? STOVE.food * (cook >= 0 ? COOK[cook + 1] : 1) : food;
+  const food = cook >= 0 ? Math.max(0, more(COOK[cook], 1)) : 1;
+  const foodLit = stove ? STOVE.food * (cook >= 0 ? Math.max(0, more(COOK[cook + 1], 1)) : 1) : food;
   const big = BIG_HULLS.includes(terms?.hull);
   const nav = step('navigator');
   const look = big ? step('lookout') : -1;
@@ -196,13 +201,14 @@ export function effectsOf(terms) {
     foodLit,
     stoveFuel: stove ? STOVE.fuel : 0,
     sweeps: has('sweeps') && SMALL_HULLS.includes(terms?.hull),
-    windCut: nav >= 0 ? NAVIGATOR[nav] : 0,
+    windCut: nav >= 0 ? more(NAVIGATOR[nav], 0) : 0,
     time: Math.round(time * 10000) / 10000,
-    wearCut: (has('copper') ? COPPER.wearCut : 0) + (bos >= 0 ? BOSUN[bos] : 0),
+    wearCut: (has('copper') ? COPPER.wearCut : 0) + (bos >= 0 ? more(BOSUN[bos], 0) + (Number.isFinite(tree?.bosun) && tree.bosun > 0 ? tree.bosun : 0) : 0),
     broadsides: has('cannons') && big ? CANNON_DECK.broadsides : 0,
-    hit: gun >= 0 ? GUNNER[gun] : BROADSIDE_HIT,
+    // Whole numbers, as the card shows.
+    hit: gun >= 0 ? Math.round(more(GUNNER[gun], BROADSIDE_HIT)) : BROADSIDE_HIT,
     firstHand: gun === TOP ? 1 : 0,
-    lookout: look >= 0 ? LOOKOUT[look] : 1,
+    lookout: look >= 0 ? Math.max(0, more(LOOKOUT[look], 1)) : 1,
     peek: look === TOP,
     locker: has('locker') && big,
     patchUnderWay: has('locker') && big && bos === TOP,

@@ -179,7 +179,8 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     game.gp.add(gp);
     // The Abyss's part of a trip pays its own coin.
     if (task.ap > 0) try { state.apCurrency?.()?.add(task.ap); } catch (e) { log('task pieces failed', e); }
-    if (task.xp > 0) try { skill().addXP(task.xp); } catch (e) { log('task XP failed', e); }
+    // Handed in on the Abyss, a task pays abyssal Voyage XP (the skill tree's points), as its hexes do.
+    if (task.xp > 0) try { skill().payXP(task.xp, state.abyss?.here?.() === 'abyss' ? 'abyss' : undefined); } catch (e) { log('task XP failed', e); }
     let extra = '';
     if (rumour && Math.random() < CM.TASK_RUMOUR) {
       const item = state.charts?.giveRumour?.();

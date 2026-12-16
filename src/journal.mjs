@@ -522,7 +522,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       signLevel: `${state.landModel?.SIGN.level ?? 35}`, map: state.settings.mapKey?.() || '',
       quay: state.settings.quayKey?.() || '', places: state.settings.placesKey?.() || '',
       stowShare: num(em?.STOWAWAY_PRICE_SHARE * 100), hungryPct: num(storesModel?.HUNGRY_GP * 100),
-      stormWaitH: num((state.clock?.stormWaitMax ?? NaN) / 3600000), ...gearVars(), ...crewVars(), ...encVars(), ...abyssVars() };
+      stormWaitH: num((state.clock?.stormWaitMax ?? NaN) / 3600000), ...gearVars(), ...crewVars(), ...encVars(), ...abyssVars(), ...(state.weather?.hintVars?.() ?? {}) };
   };
   /**
    * The Abyss chapter's names, in the player's language (build .791): the portal and the gate, the world map, the
@@ -773,7 +773,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       // The Places key (1.8.1) gets its line while it is set.
       if (id === 'map' && sec === 'PLACES' && vars.places !== '') lines.push(t('MOD_VOY_JOURNAL_CH_MAP_PLACES_KEY', vars));
       // The Abyss's squalls in the words the map's panel uses; a note while its realm is still shut (build .791).
-      if (id === 'abyss' && sec === 'SKIES') lines.push(`- ${t('MOD_VOY_SQUALL_HINT')}`);
+      if (id === 'abyss' && sec === 'SKIES') lines.push(`- ${t('MOD_VOY_SQUALL_HINT', state.weather?.hintVars?.() ?? {})}`);
       if (id === 'abyss' && sec === 'WORK' && state.abyss?.open?.() !== true) lines.push(`> ${t('MOD_VOY_JOURNAL_ABYSS_SHUT', vars)}`);
       const body = spec.points ? `<ul class="vj-points">${lines.map((l) => `<li>${rich(l)}</li>`).join('')}</ul>` : prose(lines, figures.WRITTEN_FIGS[id]?.[sec]);
       // The bands chapter (the user, 30 Oct 2026): an icon on each heading, the game's words marked.
@@ -877,10 +877,14 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       try { for (const c of A.map.getHex(new HexCoords(h.q, h.r))?.travelCost?.currencies ?? []) if (c.currency === apc) n += c.quantity; } catch {}
       return n;
     };
+    // The skill tree's cut on Abyss travel, as land-model pricePath takes it.
+    let am = 1;
+    try { const e = state.tree?.effects?.(); if (e !== undefined) am = state.tree.T.abyssTravelFactor(e); } catch { am = 1; }
+    const cut = (x) => (am === 1 ? x : Math.ceil(x * am));
     const cell = (h, land) => {
       if (h === undefined) return { text: t('MOD_VOY_HELP_NONE') };
-      const gp = L.hexGp(Number.isFinite(h.gp) ? h.gp : 0, mult, tier, land);
-      return { html: `<span class="vj-costs">${apc === undefined ? '' : costSpan(apc, Math.floor(apOf(h) * mult))}${costSpan(game.gp, gp)}</span>` };
+      const gp = cut(L.hexGp(Number.isFinite(h.gp) ? h.gp : 0, mult, tier, land));
+      return { html: `<span class="vj-costs">${apc === undefined ? '' : costSpan(apc, cut(Math.floor(apOf(h) * mult)))}${costSpan(game.gp, gp)}</span>` };
     };
     const rows = Object.keys(ABYSS_REACHES).filter((r) => sample[r] !== undefined)
       .map((r) => [{ html: `<b>${esc(t(ABYSS_REACHES[r]))}</b>` }, cell(sample[r].land, true), cell(sample[r].sea, false)]);

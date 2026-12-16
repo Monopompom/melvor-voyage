@@ -31,9 +31,10 @@ const clean3 = (n) => Math.round(n * 1000) / 1000;
  * The multipliers on one store: `where` 'stores' (yours) or 'tent'; `band` the hex's weather band (undefined: mild);
  * `sea` the hex is sea; `foodPlace` your stores stand where food loads; `casks` Dry Casks bought; `cured` curing runs
  * (your stores only). Returns { food, fuel, parts }, `parts` the factors that are not ×1, in the order shown:
- * [{ id: 'place' | 'tent' | 'warmth' | 'damp' | 'casks' | 'cured', x, kinds, band? }].
+ * [{ id: 'place' | 'tent' | 'warmth' | 'damp' | 'casks' | 'cured' | 'tree', x, kinds, band? }]. `tree` the skill
+ * tree's factor on every store (Into the Abyss; 1 without it).
  */
-export function factors({ where = 'stores', band, sea = false, foodPlace = false, casks = false, cured = false } = {}) {
+export function factors({ where = 'stores', band, sea = false, foodPlace = false, casks = false, cured = false, tree = 1 } = {}) {
   const parts = [];
   if (where === 'tent') parts.push({ id: 'tent', x: IN_TENT, kinds: KINDS });
   else if (foodPlace) parts.push({ id: 'place', x: AT_FOOD_PLACE, kinds: KINDS });
@@ -42,6 +43,7 @@ export function factors({ where = 'stores', band, sea = false, foodPlace = false
   if (sea) parts.push({ id: 'damp', x: SEA_DAMP, kinds: ['fuel'] });
   if (casks) parts.push({ id: 'casks', x: PRESERVE, kinds: KINDS });
   if (cured && where === 'stores') parts.push({ id: 'cured', x: PRESERVE, kinds: KINDS });
+  if (Number.isFinite(tree) && tree > 0 && tree < 1) parts.push({ id: 'tree', x: tree, kinds: KINDS });
   const out = { food: 1, fuel: 1, parts };
   for (const p of parts) for (const k of p.kinds) out[k] *= p.x;
   return out;

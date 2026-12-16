@@ -454,6 +454,9 @@ export function cleanFight(raw, E) {
   };
   // A walking Folk's fight (6c) starts at the Folk's Resolve: without the flag a reload would replay it at yours.
   if (o.folk === true) opt.folk = true;
+  // The skill tree's Short rations: Resolve lost at the start, kept so a reload replays the fight as it began.
+  const loss = intIn(o.resolveLoss, 0, 10);
+  if (loss > 0) opt.resolveLoss = loss;
   // The rival captain's deck (round 5): his captain cards, as the fight began; a reload replays it with the same.
   if (o.band === 'rival') opt.rival = Array.isArray(o.rival) ? o.rival.filter((id) => E.CAPTAIN_CARDS?.[id] !== undefined).slice(0, 12) : (E.RIVAL_START ?? []).slice();
   const actions = [];

@@ -26,7 +26,16 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
   const enabled = () => usable() && state.active() && state.settings.provisions();
   const fmLevel = () => { try { return game.firemaking?.level ?? 1; } catch { return 1; } };
   /** The gear's cuts on rations and fuel (gear.mjs): stores-model's `mods`, undefined without the gear. */
-  const mods = () => { try { return state.gear?.costMods?.(); } catch { return undefined; } };
+  // The skill tree's Short rations (Into the Abyss) comes after the gear's cut and its cap: a factor on what is left.
+  const mods = () => {
+    let m;
+    try { m = state.gear?.costMods?.(); } catch { m = undefined; }
+    let k = 1;
+    try { const e = state.tree?.effects?.(); if (e !== undefined) k = state.tree.T.rationFactor(e); } catch { k = 1; }
+    if (k === 1) return m;
+    const r = Number.isFinite(m?.rations) ? m.rations : 0;
+    return { rations: ((1 + r / 100) * k - 1) * 100, fuel: Number.isFinite(m?.fuel) ? m.fuel : 0 };
+  };
   const modsKey = () => { const m = mods(); return m === undefined ? '' : `${m.rations},${m.fuel}`; };
   const astroLevel = () => { try { return game.astrology?.level ?? 1; } catch { return 1; } };
   // ---- night (3e): the player's own clock ----------------------------------------------------------
@@ -190,7 +199,11 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
       if (back > 0 && extra > 0) {
         try { const share = state.gear?.wearShare?.(extra) ?? 0; if (share > 0) state.clock?.tally?.({ wearBack: back * share }); } catch {}
       }
-      state.ship?.setCond?.(to + back, kind);
+      // The skill tree's Pressed crew (Into the Abyss): a hard-driven crew wears the hull more, point by point.
+      let more = 0;
+      try { const e = state.tree?.effects?.(); const taken = (state.ship?.cond?.(kind) ?? to) - to; if (e !== undefined && taken > 0) more = state.tree.T.extraWear(taken, e); } catch { more = 0; }
+      if (more > 0) log(`${kind}: ${more}% more hull wear (Pressed crew)`);
+      state.ship?.setCond?.(Math.max(0, to + back - more), kind);
     };
     if (planned.plan.cond !== undefined) settle('boat', planned.plan.cond);
     for (const [kind, c] of Object.entries(planned.plan.conds ?? {})) settle(kind, c);
@@ -705,7 +718,9 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     const rec = hex === undefined ? undefined : recOf(hex);
     const wx = rec === undefined ? undefined : state.weather?.effectsAt?.(rec);
     const foodPlace = where === 'stores' && (loadingAtHex(hex)?.food ?? 0) > 0;
-    return P.factors({ where: where === 'tent' ? 'tent' : 'stores', band: wx?.band, sea: wx !== undefined && shipModel.isSea(rec), foodPlace, casks: casks(), cured: where === 'stores' && cured });
+    let tree = 1;
+    try { const e = state.tree?.effects?.(); if (e !== undefined) tree = state.tree.T.spoilFactor(e); } catch { tree = 1; }
+    return P.factors({ where: where === 'tent' ? 'tent' : 'stores', band: wx?.band, sea: wx !== undefined && shipModel.isSea(rec), foodPlace, casks: casks(), cured: where === 'stores' && cured, tree });
   };
   /**
    * The food to get ashore from `hex` at sea with the crew's share (0 ashore), as a move ending there keeps it: in

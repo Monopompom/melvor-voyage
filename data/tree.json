@@ -1,0 +1,486 @@
+{
+  "$schema": "https://melvoridle.com/assets/schema/gameData.json",
+  "namespace": "voyage",
+  "data": {
+    "modifiers": [
+      {
+        "id": "walkPace",
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "-${value}% time per land hex walked",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_walkPace"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "sailPace",
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "-${value}% time per sea hex sailed",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_sailPace"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pilotageCut",
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "-${value}% hexes needed for each Pilotage level",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_pilotageCut"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "stormWearCut",
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "-${value}% extra hull wear in storms",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_stormWearCut"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "abyssTravelCut",
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "-${value}% travel cost on the Abyss",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_abyssTravelCut"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "windRunning",
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "Sailing with the wind ${value}% faster, into the wind ${value}% slower",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_windRunning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "spoilCut",
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "-${value}% spoiling",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_spoilCut"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "holdSlots",
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "+${value}% slots in the ship’s hold",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_holdSlots"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "shortRations",
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "Short rations: -${value}% rations per hex",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_shortRations"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "bandResolveLoss",
+        "inverted": true,
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "-${value} Resolve at the start of every band fight",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_bandResolveLoss"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "repairTime",
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "-${value}% time to repair a hull",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_repairTime"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wearAdd",
+        "inverted": true,
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "+${value}% hull wear at sea",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_wearAdd"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "fitWork",
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "-${value}% time to change a fitting",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_fitWork"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "dutyStrength",
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "+${value}% to every crew duty’s effect",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_dutyStrength"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "bosunBack",
+        "allowedScopes": [
+          {
+            "scopes": {},
+            "descriptions": [
+              {
+                "text": "+${value} wear given back by the Bosun",
+                "includeSign": false,
+                "lang": "MOD_VOY_MODIFIER_bosunBack"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "skillData": [
+      {
+        "skillID": "voyage:Voyage",
+        "data": {
+          "hasAbyssalLevels": true,
+          "skillTrees": [
+            {
+              "id": "Abyssal",
+              "name": "Abyssal",
+              "nameLang": "SPELL_CATEGORY_Abyssal",
+              "media": "assets/icon.webp",
+              "unlockRequirements": [],
+              "nodes": [
+                {
+                  "id": "C1",
+                  "name": "C1",
+                  "costs": {
+                    "points": 2
+                  },
+                  "modifiers": {
+                    "voyage:walkPace": 5
+                  }
+                },
+                {
+                  "id": "C2",
+                  "name": "C2",
+                  "costs": {
+                    "points": 3
+                  },
+                  "parents": [
+                    "voyage:C1"
+                  ],
+                  "modifiers": {
+                    "voyage:pilotageCut": 10
+                  }
+                },
+                {
+                  "id": "C3",
+                  "name": "C3",
+                  "costs": {
+                    "points": 4
+                  },
+                  "parents": [
+                    "voyage:C2"
+                  ],
+                  "modifiers": {
+                    "voyage:stormWearCut": 25
+                  }
+                },
+                {
+                  "id": "C4",
+                  "name": "C4",
+                  "costs": {
+                    "points": 5
+                  },
+                  "parents": [
+                    "voyage:C3"
+                  ],
+                  "modifiers": {
+                    "voyage:abyssTravelCut": 8
+                  }
+                },
+                {
+                  "id": "C5",
+                  "name": "C5",
+                  "costs": {
+                    "points": 6
+                  },
+                  "parents": [
+                    "voyage:C4"
+                  ],
+                  "modifiers": {
+                    "voyage:sailPace": 8
+                  }
+                },
+                {
+                  "id": "CK",
+                  "name": "CK",
+                  "costs": {
+                    "points": 12
+                  },
+                  "parents": [
+                    "voyage:C5"
+                  ],
+                  "modifiers": {
+                    "voyage:windRunning": 20
+                  }
+                },
+                {
+                  "id": "P1",
+                  "name": "P1",
+                  "costs": {
+                    "points": 2
+                  },
+                  "modifiers": {
+                    "voyage:spoilCut": 10
+                  }
+                },
+                {
+                  "id": "P2",
+                  "name": "P2",
+                  "costs": {
+                    "points": 3
+                  },
+                  "parents": [
+                    "voyage:P1"
+                  ],
+                  "modifiers": {
+                    "voyage:holdSlots": 10
+                  }
+                },
+                {
+                  "id": "P3",
+                  "name": "P3",
+                  "costs": {
+                    "points": 4
+                  },
+                  "parents": [
+                    "voyage:P2"
+                  ],
+                  "modifiers": {
+                    "voyage:cargoPay": 10
+                  }
+                },
+                {
+                  "id": "P4",
+                  "name": "P4",
+                  "costs": {
+                    "points": 5
+                  },
+                  "parents": [
+                    "voyage:P3"
+                  ],
+                  "modifiers": {
+                    "voyage:fuelCut": 8
+                  }
+                },
+                {
+                  "id": "P5",
+                  "name": "P5",
+                  "costs": {
+                    "points": 6
+                  },
+                  "parents": [
+                    "voyage:P4"
+                  ],
+                  "modifiers": {
+                    "abyssalSkillXP": [
+                      {
+                        "skillID": "voyage:Voyage",
+                        "value": 10
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "PK",
+                  "name": "PK",
+                  "costs": {
+                    "points": 12
+                  },
+                  "parents": [
+                    "voyage:P5"
+                  ],
+                  "modifiers": {
+                    "voyage:shortRations": 25,
+                    "voyage:bandResolveLoss": 3
+                  }
+                },
+                {
+                  "id": "H1",
+                  "name": "H1",
+                  "costs": {
+                    "points": 2
+                  },
+                  "modifiers": {
+                    "voyage:repairTime": 15
+                  }
+                },
+                {
+                  "id": "H2",
+                  "name": "H2",
+                  "costs": {
+                    "points": 3
+                  },
+                  "parents": [
+                    "voyage:H1"
+                  ],
+                  "modifiers": {
+                    "voyage:wearCut": 8
+                  }
+                },
+                {
+                  "id": "H3",
+                  "name": "H3",
+                  "costs": {
+                    "points": 4
+                  },
+                  "parents": [
+                    "voyage:H2"
+                  ],
+                  "modifiers": {
+                    "voyage:fitWork": 25
+                  }
+                },
+                {
+                  "id": "H4",
+                  "name": "H4",
+                  "costs": {
+                    "points": 5
+                  },
+                  "parents": [
+                    "voyage:H3"
+                  ],
+                  "modifiers": {
+                    "voyage:dutyStrength": 15
+                  }
+                },
+                {
+                  "id": "H5",
+                  "name": "H5",
+                  "costs": {
+                    "points": 6
+                  },
+                  "parents": [
+                    "voyage:H4"
+                  ],
+                  "modifiers": {
+                    "voyage:bosunBack": 3
+                  }
+                },
+                {
+                  "id": "HK",
+                  "name": "HK",
+                  "costs": {
+                    "points": 12
+                  },
+                  "parents": [
+                    "voyage:H5"
+                  ],
+                  "modifiers": {
+                    "voyage:dutyStrength": 50,
+                    "voyage:wearAdd": 25
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

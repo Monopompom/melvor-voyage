@@ -11,6 +11,7 @@ import { SEASONS, BANDS } from '../src/weather-model.mjs';
 import { TRAITS as TRAVEL_TRAITS } from '../src/folk-traits-model.mjs';
 import { JOURNAL_CHAPTERS, JOURNAL_CREW, JOURNAL_WRITTEN, JOURNAL_GUIDE_SECTIONS, JOURNAL_ASIDES, JOURNAL_NOTES, CHART_ITEMS, splitLinks, linkTargetExists } from '../src/journal-model.mjs';
 import { OUTFIT, LESSER_RELIC, RELICS, MODIFIERS, SKILLCAPE, SUPERIOR_SKILLCAPE } from '../src/gear-model.mjs';
+import { MODIFIERS as TREE_MODIFIERS } from '../src/tree-model.mjs';
 import { CARDS, TRICKS, BANDS as ENC_BANDS, CHARMS, SUITS, ATTACKS, CAPTAIN_CARDS } from '../src/encounter-model.mjs';
 import { TEXT_ITEMS, TEXT_SHOP } from '../src/lang-merge.mjs';
 
@@ -67,7 +68,8 @@ export const FAMILIES = {
   // the relic set's names, the pet's name and hint, and the gear modifiers' descriptions (src/gear.mjs, data/gear.json)
   MOD_VOY_RELIC_: RELICS,
   MOD_VOY_PET_: ['NAME', 'HINT'],
-  MOD_VOY_MODIFIER_: MODIFIERS,
+  // and the skill tree's (src/tree-model.mjs, data/tree.json)
+  MOD_VOY_MODIFIER_: [...MODIFIERS, ...TREE_MODIFIERS],
   MOD_VOY_PAGE_COMPASS_STAGE_: ['1', '2', '3'],
   // the Captain's Journal (src/journal.mjs): chapters, guide pages, place groups
   MOD_VOY_JOURNAL_CH_: [

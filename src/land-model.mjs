@@ -55,13 +55,16 @@ export const AP_ID = 'melvorItA:AbyssalPieces';
  * Each Abyss hex is paid in pieces while the pieces left cover it; a hex they don't cover is paid in GP, the cut on
  * that GP as on the world map, and what is left goes on to the next hex. So pricing a path whole and paying it a step at
  * a time (timed travel) come to the same. An Abyss hex with no GP price asks its pieces anyway (the purse refuses it).
- * `markup` multiplies each hex's price, rounded up (a tow's half again).
+ * `markup` multiplies each hex's price, rounded up (a tow's half again). `abyssMult` (the skill tree's cut) multiplies
+ * an Abyss hex's price alone, pieces and GP alike.
  *
  * Returns `{ gp, ap, topUp, steps }`: the totals, `topUp` the hexes paid in GP for want of pieces, and each step's
  * `{ gp, ap }` in the order travelled.
  */
-export function pricePath(steps, { mult = 1, tier = 0, apHave = 0, markup = 1 } = {}) {
+export function pricePath(steps, { mult = 1, tier = 0, apHave = 0, markup = 1, abyssMult = 1 } = {}) {
   const mk = (x) => (markup === 1 ? x : Math.ceil(x * markup));
+  const am = Number.isFinite(abyssMult) && abyssMult > 0 && abyssMult < 1 ? abyssMult : 1;
+  const ab = (x) => (am === 1 ? x : Math.ceil(x * am));
   let left = Number.isFinite(apHave) ? Math.max(0, apHave) : apHave === Infinity ? Infinity : 0;
   let gp = 0;
   let ap = 0;
@@ -72,9 +75,9 @@ export function pricePath(steps, { mult = 1, tier = 0, apHave = 0, markup = 1 } 
     if (s == null || s.free === true) {
       // a hop costs nothing
     } else if (s.ap !== undefined) {
-      const need = mk(Math.floor((Number.isFinite(s.ap) ? s.ap : 0) * mult));
+      const need = ab(mk(Math.floor((Number.isFinite(s.ap) ? s.ap : 0) * mult)));
       if (need <= left) { left -= need; step = { gp: 0, ap: need }; }
-      else if (Number.isFinite(s.gp) && s.gp >= 0) { step = { gp: mk(hexGp(s.gp, mult, tier, s.land === true)), ap: 0 }; topUp++; }
+      else if (Number.isFinite(s.gp) && s.gp >= 0) { step = { gp: ab(mk(hexGp(s.gp, mult, tier, s.land === true))), ap: 0 }; topUp++; }
       else step = { gp: 0, ap: need };
     } else {
       step = { gp: mk(hexGp(Number.isFinite(s.gp) ? s.gp : 0, mult, tier, s.land === true)), ap: 0 };

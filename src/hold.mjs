@@ -14,7 +14,9 @@ export function install(ctx, { state, shipModel, helpLayout, log }) {
   const usable = () => { const s = skill(); return s !== undefined && s.futureRaw === undefined; };
   const vessel = (kind) => state.ship?.vessel?.(kind);
   const hold = (kind = defaultKind()) => (usable() ? vessel(kind)?.hold ?? [] : []);
-  const slots = (kind = defaultKind()) => (usable() ? shipModel.holdSlots(vessel(kind), skill().level) : 0);
+  /** The skill tree's share of slots on top (Into the Abyss), or none. */
+  const treeSlots = (n) => { try { const e = state.tree?.effects?.(); return e === undefined ? n : state.tree.T.holdSlots(n, e); } catch { return n; } };
+  const slots = (kind = defaultKind()) => (usable() ? treeSlots(shipModel.holdSlots(vessel(kind), skill().level)) : 0);
   const hullName = (kind = defaultKind()) => state.ship?.hullName?.(vessel(kind)) ?? t('MOD_VOY_SHIP_BOAT');
   /** The vessels you own, the big ship first. */
   const kinds = () => ['ship', 'boat'].filter((k) => vessel(k) != null);

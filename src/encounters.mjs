@@ -222,6 +222,10 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
         if (fx.peek) out.peek = true;
       }
     }
+    // The skill tree's Short rations (Into the Abyss): a fight met starts with less Resolve; the measure leaves it out.
+    if (fight) {
+      try { const te = state.tree?.effects?.(); const n = te === undefined ? 0 : state.tree.T.resolveLoss(te); if (n > 0) out.resolveLoss = n; } catch {}
+    }
     return out;
   };
   // The ship counts in the key on land too, so one key covers both grounds (a new hull measures again). Supplies don't

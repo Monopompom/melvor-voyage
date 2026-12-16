@@ -146,24 +146,28 @@ export function areaSizes(map) {
 }
 
 // ---- the curve ---------------------------------------------------------------------------------------------------
-/** Hexes travelled in an area to reach `level` (level 1: none). */
-export function hexesFor(level) {
+/**
+ * Hexes travelled in an area to reach `level` (level 1: none). `cut` (percent, the skill tree's) takes that share off
+ * every level's need; never under one hex a level.
+ */
+export function hexesFor(level, cut = 0) {
   const l = Math.max(1, Math.min(MAX_LEVEL, Math.floor(level)));
-  return l <= 1 ? 0 : Math.max(l - 1, Math.ceil(HEXES_99 * ((l - 1) / (MAX_LEVEL - 1)) ** CURVE));
+  const k = Number.isFinite(cut) && cut > 0 ? 1 - Math.min(cut, 90) / 100 : 1;
+  return l <= 1 ? 0 : Math.max(l - 1, Math.ceil(HEXES_99 * ((l - 1) / (MAX_LEVEL - 1)) ** CURVE * k));
 }
 /** The level `hexes` travelled give (1 to 99). */
-export function levelOf(hexes) {
+export function levelOf(hexes, cut = 0) {
   const n = Number.isFinite(hexes) && hexes > 0 ? Math.floor(hexes) : 0;
   let l = 1;
-  while (l < MAX_LEVEL && hexesFor(l + 1) <= n) l++;
+  while (l < MAX_LEVEL && hexesFor(l + 1, cut) <= n) l++;
   return l;
 }
 /** { level, into, need } for the bar: hexes past this level and hexes this level spans (0 at 99). */
-export function progress(hexes) {
-  const level = levelOf(hexes);
+export function progress(hexes, cut = 0) {
+  const level = levelOf(hexes, cut);
   if (level >= MAX_LEVEL) return { level, into: 0, need: 0 };
-  const from = hexesFor(level);
-  return { level, into: Math.max(0, Math.floor(hexes) - from), need: hexesFor(level + 1) - from };
+  const from = hexesFor(level, cut);
+  return { level, into: Math.max(0, Math.floor(hexes) - from), need: hexesFor(level + 1, cut) - from };
 }
 
 // ---- what a level gives ------------------------------------------------------------------------------------------
@@ -175,9 +179,9 @@ export const isGold = (level) => level >= UNLOCKS.gold;
 /** The next level that unlocks something, or undefined at the top. */
 export const nextUnlock = (level) => [UNLOCKS.forecast, UNLOCKS.bandTier, ...SPEED_LEVELS].filter((l) => l > level).sort((a, b) => a - b)[0];
 /** Every level that unlocks something, lowest first: { level, hexes, kind ('forecast', 'bandTier' or 'speed'), pct, gold }. */
-export const unlockTable = () => [UNLOCKS.forecast, UNLOCKS.bandTier, ...SPEED_LEVELS].map((level) => ({
+export const unlockTable = (cut = 0) => [UNLOCKS.forecast, UNLOCKS.bandTier, ...SPEED_LEVELS].map((level) => ({
   level,
-  hexes: hexesFor(level),
+  hexes: hexesFor(level, cut),
   kind: level === UNLOCKS.forecast ? 'forecast' : level === UNLOCKS.bandTier ? 'bandTier' : 'speed',
   pct: Math.round((1 - speedFactor(level)) * 100),
   gold: isGold(level),
@@ -199,10 +203,10 @@ export function cleanPilotage(raw) {
   return out;
 }
 /** Adds `n` hexes in `area` to the record in place: { before, after } levels (undefined for an unknown area). */
-export function addHexes(rec, area, n = 1) {
+export function addHexes(rec, area, n = 1, cut = 0) {
   if (rec === null || typeof rec !== 'object' || typeof area !== 'string' || !AREA_KEY.test(area) || !(n > 0)) return undefined;
   const was = Number.isInteger(rec[area]) ? rec[area] : 0;
   const now = was + Math.floor(n);
   rec[area] = now;
-  return { before: levelOf(was), after: levelOf(now) };
+  return { before: levelOf(was, cut), after: levelOf(now, cut) };
 }

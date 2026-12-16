@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-16.796';
+export const BUILD = '2026-12-16.803';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -132,6 +132,11 @@ export async function setup(ctx) {
   const gearModel = await ctx.loadModule('src/gear-model.mjs');
   const gearMod = await ctx.loadModule('src/gear.mjs');
   try { await gearMod.register(ctx, { G: gearModel, log }); } catch (e) { console.error('[Voyage] gear data failed; no outfit, relics or Albatross', e); }
+  // The skill tree (Into the Abyss): abyssal Voyage levels, earned on the Abyss map, pay its points. With the map only.
+  // After the gear: three of its nodes give the gear's own modifiers (cargo pay, fuel, hull wear).
+  const treeModel = await ctx.loadModule('src/tree-model.mjs');
+  const treeMod = await ctx.loadModule('src/tree.mjs');
+  const treeOk = voyageSkillOk && await treeMod.register(ctx, { ita: abyssMap !== undefined, log });
   // The Abyss's own shop entries: after data/package.json, whose purchases they need. Without Into the Abyss they
   // register unbuyable and hidden, so a save keeps one bought.
   try { await (await ctx.loadModule('src/abyss-shop.mjs')).register(ctx, { A: await ctx.loadModule('src/abyss-shop-model.mjs'), log }); } catch (e) { console.error('[Voyage] the Abyssal shop entries failed to register', e); }
@@ -614,6 +619,17 @@ export async function setup(ctx) {
   // Gear, relics and the Albatross (4.31): the effects the stores, the clock, cargo and the bands' tolls read, and the rolls
   // after a landed move. A failure: the gear's items do nothing.
   try { gearMod.install(ctx, { state, G: gearModel, log }); } catch (e) { console.error('[Voyage] gear failed to load; its effects are off', e); state.gear = undefined; }
+  // The skill tree's window, keystones and re-plan; its effects are read through state.tree where each one happens.
+  // The game builds the tree from its data after every mod's setup, so this waits for the mods to load (and tries once
+  // more at the character, should it still be missing).
+  const installTree = () => {
+    if (!treeOk || state.tree !== undefined) return;
+    try {
+      if (treeMod.install(ctx, { state, T: treeModel, log, SWAL_CLASS: { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' } }) === undefined) log('skill tree not found yet');
+    } catch (e) { console.error('[Voyage] the skill tree failed to install; its effects are off', e); state.tree = undefined; }
+  };
+  ctx.onModsLoaded(installTree);
+  ctx.onCharacterLoaded(installTree);
   // The crew (phase 6c): Folks who go along with you, in berths, eating from the stores. A failure leaves them ashore.
   let crew;
   try {

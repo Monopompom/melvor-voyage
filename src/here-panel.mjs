@@ -715,7 +715,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
   const windLeftHtml = (w) => helpLayout.withTime('MOD_VOY_WX_WIND_TURNS', { time: state.clock?.duration?.(w.msLeft) ?? '' });
   const windTip = (w) => `${templateLangString('MOD_VOY_WX_WIND_FROM', { side: w.word })}, ${windLeft(w)}.`;
   /** The wind's line in the open block: its arrow, where it comes from, when it turns. */
-  const windRow = (w) => (w === undefined ? '' : `<div class="voyage-wx-row" title="${esc(getLangString('MOD_VOY_WX_WIND_HINT_SHORT'))}"><span class="voyage-wx-icon voyage-wind-box">${windArrow(w)}</span>`
+  const windRow = (w) => (w === undefined ? '' : `<div class="voyage-wx-row" title="${esc(templateLangString('MOD_VOY_WX_WIND_HINT_SHORT', hintVars()))}"><span class="voyage-wx-icon voyage-wind-box">${windArrow(w)}</span>`
     + `<span>${esc(templateLangString('MOD_VOY_WX_WIND_FROM', { side: w.short }))} · <span class="text-muted" data-voyage-wind="left" data-left="${esc(windLeft(w))}">${windLeftHtml(w)}</span></span></div>`);
   /**
    * The storm nearest to you within 3 hexes (phase 5c-3), or undefined: { dist, sideWord, driftWord } from weather.mjs
@@ -727,7 +727,8 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
   };
   /** On the Abyss the storms are void squalls: their own words. */
   const sq = () => state.onAbyss?.() === true;
-  const stormHint = () => getLangString(sq() ? 'MOD_VOY_SQUALL_HINT' : 'MOD_VOY_STORM_HINT');
+  const hintVars = () => { try { return state.weather?.hintVars?.() ?? {}; } catch { return {}; } };
+  const stormHint = () => templateLangString(sq() ? 'MOD_VOY_SQUALL_HINT' : 'MOD_VOY_STORM_HINT', hintVars());
   const stormWords = (n) => (n.dist === 0 ? getLangString(sq() ? 'MOD_VOY_SQUALL_HERE' : 'MOD_VOY_STORM_HERE')
     : templateLangString(sq() ? 'MOD_VOY_SQUALL_NEAR' : 'MOD_VOY_STORM_NEAR', { hexes: templateLangString(n.dist === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${n.dist}` }), side: n.sideWord, drift: n.driftWord }));
   const stormRow = (n) => (n === undefined ? '' : `<div class="voyage-wx-row voyage-storm-row" title="${esc(stormHint())}"><span class="voyage-wx-icon voyage-wind-box"><i class="fa fa-bolt" aria-hidden="true"></i></span><span>${esc(stormWords(n))}</span></div>`);

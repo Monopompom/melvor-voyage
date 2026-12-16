@@ -66,7 +66,10 @@ export function install(ctx, { state, landModel: L, shipModel, log }) {
     const apc = apCurrency();
     const { steps, other } = stepsOf(path, apc);
     const apHave = Number.isFinite(ap) || ap === Infinity ? ap : (apc?.amount ?? 0);
-    return { ...L.pricePath(steps, { mult: cart.travelCostMultiplier, tier: cutTier(), apHave, markup }), other, apc };
+    // The skill tree's cut on travel on the Abyss (Into the Abyss).
+    let abyssMult = 1;
+    try { const e = state.tree?.effects?.(); if (e !== undefined) abyssMult = 1 - (e.abyssTravelCut ?? 0) / 100; } catch { abyssMult = 1; }
+    return { ...L.pricePath(steps, { mult: cart.travelCostMultiplier, tier: cutTier(), apHave, markup, abyssMult }), other, apc };
   };
   ctx.patch(Cartography, 'getTravelCosts').replace(function (original, path) {
     let t = 0;
