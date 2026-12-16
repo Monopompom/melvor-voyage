@@ -375,6 +375,19 @@ in five areas, from the Gate waters to the Void's edge, fogged until you survey 
 - **Folks** (needs a Worker Folks newer than 1.15.0) come through with you, and can live and work on the Abyss. Walking alone, courier routes and supply
   lines there need the Abyssal Walking Orders, Courier's Licence and Supply Contracts from the Shop, bought with
   Abyssal Pieces. No road crosses the portal.
+- **Abyssal levels and the skill tree.** On the Abyss, hexes travelled (and cargo runs and harbour tasks finished
+  there) pay **abyssal Voyage XP** instead of Voyage XP; Voyage gets abyssal levels up to 60 like the game's skills.
+  Each abyssal level is a point for Voyage's skill tree (**View Skill Tree** on the Voyage page), three wings of five
+  nodes and a keystone each:
+  - **Course:** walking and sailing time, hexes needed a Pilotage level, storm wear, the Abyss's travel cost; keystone
+    *Running free* (with the wind 20% faster, straight into it 20% slower).
+  - **Purser:** spoiling, hold slots, cargo pay, fuel a hex, abyssal Voyage XP; keystone *Short rations* (a quarter fewer
+    rations a hex, but every band fight starts with 3 less Resolve).
+  - **Hull:** repair time, hull wear, fitting work, crew duty strength, the Bosun's wear given back; keystone *Pressed
+    crew* (crew duties half again as strong, but a quarter more hull wear at sea).
+
+  Only one keystone at a time. **Re-plan** in the tree window gives every point back for 250,000 Abyssal Pieces, twice
+  that each time after. Storm and wind texts and the Journal show your own numbers once the tree changes them.
 - The Captain's Journal has a chapter on the Abyss. Without the expansion nothing of this shows.
 
 ## Settings (Mod Settings, under Voyage: Rules, Travel, Display and Keys)
