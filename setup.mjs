@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-17.823';
+export const BUILD = '2026-12-17.826';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -137,6 +137,15 @@ export async function setup(ctx) {
   const treeModel = await ctx.loadModule('src/tree-model.mjs');
   const treeMod = await ctx.loadModule('src/tree.mjs');
   const treeOk = voyageSkillOk && await treeMod.register(ctx, { ita: abyssMap !== undefined, log });
+  // Ancient Relics: Voyage joins the expansions' level-cap tables (random picks and fixed raises), abyssal ones with
+  // the tree's abyssal levels; without them the mode keeps it at level 10.
+  if (voyageSkillOk) {
+    try {
+      const has = (ns) => { try { return game.registeredNamespaces.hasNamespace(ns); } catch { return false; } };
+      const capMods = model.capIncreaseModifications({ hasAoD: has('melvorAoD'), hasTotH: has('melvorTotH'), abyssal: treeOk && has('melvorItA') });
+      if (capMods !== undefined) await ctx.gameData.addPackage({ $schema: '', namespace: 'voyage', modifications: capMods });
+    } catch (e) { console.error('[Voyage] level-cap raises failed to register; in Ancient Relics Voyage keeps its cap', e); }
+  }
   // The Abyss's own shop entries: after data/package.json, whose purchases they need. Without Into the Abyss they
   // register unbuyable and hidden, so a save keeps one bought.
   try { await (await ctx.loadModule('src/abyss-shop.mjs')).register(ctx, { A: await ctx.loadModule('src/abyss-shop-model.mjs'), log }); } catch (e) { console.error('[Voyage] the Abyssal shop entries failed to register', e); }

@@ -21,6 +21,10 @@ export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, log
   /** A stowaway aboard (events.mjs) is no Folk yet, but it takes a berth and eats as a Newbie. */
   const stowaway = () => (on() ? state.events?.stowaway?.() : undefined);
   const count = () => list().length + (stowaway() === undefined ? 0 : 1);
+  /** A passenger you carry (tasks.mjs, round 8): with or without Worker Folks, it takes a berth in every vessel. */
+  const passenger = () => (state.tasks?.passenger?.() === undefined ? 0 : 1);
+  /** Berths taken: the crew and a passenger. A passenger does not eat, so the crew's load leaves it out. */
+  const taken = () => count() + passenger();
   /** The crew's load on the stores (crew-model crewLoad: food by rank, fuel shares, with their travel traits). */
   const load = () => { const s = stowaway(); return CM.crewLoad(s === undefined ? list() : [...list(), { tier: s.tier }], (f, on) => (f.id === undefined ? undefined : state.folkTraits?.effectsOf?.(f, on))); };
   /** Berths in a vessel kind ('boat' | 'ship'), 0 without it. */
@@ -49,7 +53,7 @@ export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, log
     const kind = inVessel();
     if (atSea() && kind !== undefined) {
       const berths = berthsFor(kind);
-      if (count() >= berths) return t(berths === 1 ? 'MOD_VOY_CREW_NO_BERTH_ONE' : 'MOD_VOY_CREW_NO_BERTH', { hull: state.ship.hullName(state.ship.vessel(kind)), berths: `${berths}` });
+      if (taken() >= berths) return t(berths === 1 ? 'MOD_VOY_CREW_NO_BERTH_ONE' : 'MOD_VOY_CREW_NO_BERTH', { hull: state.ship.hullName(state.ship.vessel(kind)), berths: `${berths}` });
     }
     const f = api()?.folkById(id);
     if (f === undefined || f.travel !== 'idle') return '';
@@ -132,11 +136,11 @@ export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, log
 
   /** The first step of a move the crew has no berths for, or undefined. Checked before the stores (movePlayer). */
   const berthRefusal = (steps) => {
-    const n = count();
+    const n = taken();
     // The stowaway takes a berth only in the vessel it hides in (build .386): a row ashore in the boat is not refused for
-    // it. The crew keeps a berth each everywhere.
+    // it. The crew and a passenger keep a berth each everywhere.
     const s = stowaway();
-    const aboard = list().length;
+    const aboard = list().length + passenger();
     const inKind = (kind) => aboard + (s !== undefined && (s.v ?? 'ship') === kind ? 1 : 0);
     return n > 0 && Array.isArray(steps) ? CM.berthRefusal(steps, s === undefined ? n : inKind, berthsFor) : undefined;
   };
@@ -144,7 +148,9 @@ export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, log
   const berthWhy = (r) => {
     const v = state.ship?.vessel?.(r.vessel);
     const hull = v == null ? t('MOD_VOY_SHIP_BOAT') : state.ship.hullName(v);
-    return t(r.berths === 1 ? 'MOD_VOY_CREW_REFUSE_BERTHS_ONE' : 'MOD_VOY_CREW_REFUSE_BERTHS', { hull, berths: `${r.berths}`, crew: `${count()}` });
+    // With a passenger aboard, the refusal names them apart from the Folks (who are the ones to put ashore).
+    const key = passenger() > 0 ? (r.berths === 1 ? 'MOD_VOY_CREW_REFUSE_BERTHS_ONE_PASS' : 'MOD_VOY_CREW_REFUSE_BERTHS_PASS') : r.berths === 1 ? 'MOD_VOY_CREW_REFUSE_BERTHS_ONE' : 'MOD_VOY_CREW_REFUSE_BERTHS';
+    return t(key, { hull, berths: `${r.berths}`, crew: `${count()}` });
   };
   const refuseBerths = (r) => notify(berthWhy(r), 'danger');
   /** After a move landed: every hungry step costs each Folk with you a tenth of its max HP; hunger can kill. */
@@ -168,7 +174,7 @@ export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, log
     } catch {}
   };
 
-  const out = { list, count, load, berthsFor, inVessel, near, busy, comeRefusal, comeAlong, ashoreRefusal, putAshore, askAshore, berthRefusal, berthWhy, refuseBerths, afterMove };
+  const out = { list, count, taken, load, berthsFor, inVessel, near, busy, comeRefusal, comeAlong, ashoreRefusal, putAshore, askAshore, berthRefusal, berthWhy, refuseBerths, afterMove };
   state.crew = out;
   return out;
 }

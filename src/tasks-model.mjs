@@ -1,6 +1,6 @@
 // Voyage tasks (phase 4): the pure rules of the harbour board's Notices. Slayer style: one task at a
-// time, posted at the ports. Two kinds: set foot on a place you have not found, or bring goods gathered after you take
-// the task to a port you know. No game objects here: the runtime (tasks.mjs) hands in plain data.
+// time, posted at the ports. Three kinds: set foot on a place you have not found, bring goods gathered after you take
+// the task to a port you know, or (round 8) carry a passenger to a place you have found. No game objects here: the runtime (tasks.mjs) hands in plain data.
 
 /** Notices a port posts each season (with the cargo, every 72 hours). */
 export const NOTICES = 3;
@@ -70,6 +70,14 @@ export const zoneDistance = (at, zone, dist = hexDist) => zone.reduce((d, h) => 
  * undefined when unknown, and it pays the floor.
  */
 export function makeReach(post, places, r, id, costOf = () => undefined, dist = hexDist) {
+  const p = pickPlace(post, places, r, costOf, dist);
+  if (p === undefined) return undefined;
+  const out = { id, k: 'reach', poi: p.poi, q: p.q, r: p.r, hexes: p.d, gp: p.x ? Math.ceil((reachGp(p.cost.gp, p.d) * p.mult) / 100) * 100 : reachGp(p.cost.gp, p.d), xp: Math.round(p.d * REACH_PAY.xp * p.mult) };
+  return withMap(out, p, reachAp(p.cost.ap));
+}
+
+/** One of `places` for a notice from `post`, as makeReach picks it: { poi, q, r, m?, d, x, cost: { gp, ap }, mult }. */
+function pickPlace(post, places, r, costOf, dist) {
   const pool = places.map((p) => ({ ...p, d: dist(post, p), x: !sameMap(post, p) }))
     .filter((p) => p.d >= REACH_MIN && p.d <= (p.x ? REACH_MAX_CROSS : REACH_MAX))
     .map((p) => ({ ...p, cost: costOf(p) })).filter((p) => p.cost !== null)
@@ -81,14 +89,51 @@ export function makeReach(post, places, r, id, costOf = () => undefined, dist = 
   const from = cross.length === 0 ? home : home.length === 0 || r() < CROSS_SHARE ? cross : home;
   const p = from[Math.floor(r() * from.length)];
   const cost = typeof p.cost === 'object' && p.cost !== null ? p.cost : { gp: p.cost };
-  const mult = p.x ? CROSS_PAY : 1;
-  const out = { id, k: 'reach', poi: p.poi, q: p.q, r: p.r, hexes: p.d, gp: p.x ? Math.ceil((reachGp(cost.gp, p.d) * mult) / 100) * 100 : reachGp(cost.gp, p.d), xp: Math.round(p.d * REACH_PAY.xp * mult) };
+  return { ...p, cost, mult: p.x ? CROSS_PAY : 1 };
+}
+/** A notice's map marks: `m` for a place on the Abyss, `x` across the maps, `ap` for the Abyss's hexes of the way. */
+function withMap(out, p, ap) {
   if (mapOf(p) === 'abyss') out.m = 'abyss';
   if (p.x) out.x = true;
-  const ap = reachAp(cost.ap);
-  if (ap > 0) out.ap = Math.ceil((ap * mult) / 10) * 10;
+  if (ap > 0) out.ap = Math.ceil((ap * p.mult) / 10) * 10;
   return out;
 }
+
+// ---- passengers (round 8, the user, 17 Dec 2026: content after the map is charted) ------------------------------
+// When no place is left to find within a board's reach, its first notice is a passenger instead: carry them to a place
+// you have found, 10 to 30 hexes off, picked as a Reach place is. They ride with you (a berth in every vessel, walking
+// on land) until you stand on the place. Paid every season, so less than a Reach, which pays once a place.
+/** The fare's share of the trip's cost by the game's travel prices, and its floor and XP a hex. [BALANCE] */
+export const PASS_SHARE = 1.25;
+export const PASS_PAY = { gp: 100, xp: 20 };
+/** A late passenger pays this share of the fare, no XP and no rumour. [BALANCE] */
+export const PASS_LATE = 0.5;
+/** Who asks for a berth: proper names, the same in every language. */
+export const PASS_NAMES = ['Agnes', 'Basil', 'Cora', 'Dunstan', 'Edda', 'Felix', 'Greta', 'Hugo', 'Iris', 'Jasper', 'Lotte', 'Milo', 'Odile', 'Quentin', 'Rosa', 'Silas', 'Tilda', 'Ulric', 'Vera', 'Yorick'];
+
+/** A passenger's fare: PASS_SHARE of the trip's cost `routeGp`, rounded up to 100, never below the floor. */
+export function passGp(routeGp, hexes) {
+  const floor = hexes * PASS_PAY.gp;
+  if (!Number.isFinite(routeGp) || routeGp <= 0) return floor;
+  return Math.max(floor, Math.ceil((routeGp * PASS_SHARE) / 100) * 100);
+}
+
+/**
+ * A passenger notice from `post`: to one of `places` ({ poi, q, r, m? }: places you have found that your hulls can
+ * reach), picked as makeReach picks (the same distances, the same share across the maps), named from PASS_NAMES.
+ * Undefined when none qualifies.
+ */
+export function makePassenger(post, places, r, id, costOf = () => undefined, dist = hexDist) {
+  const p = pickPlace(post, places.filter((x) => x.poi !== post.poi), r, costOf, dist);
+  if (p === undefined) return undefined;
+  const name = PASS_NAMES[Math.floor(r() * PASS_NAMES.length)];
+  const gp = passGp(p.cost.gp, p.d);
+  const out = { id, k: 'pass', name, poi: p.poi, q: p.q, r: p.r, hexes: p.d, gp: p.x ? Math.ceil((gp * p.mult) / 100) * 100 : gp, xp: Math.round(p.d * PASS_PAY.xp * p.mult) };
+  const ap = Number.isFinite(p.cost.ap) && p.cost.ap > 0 ? Math.ceil((p.cost.ap * PASS_SHARE) / 10) * 10 : 0;
+  return withMap(out, p, ap);
+}
+/** What a late passenger pays: PASS_LATE of the fare (GP and Abyssal Pieces), rounded up to 100 and 10. */
+export const lateFare = (task) => ({ gp: Math.ceil((task.gp * PASS_LATE) / 100) * 100, ap: task.ap > 0 ? Math.ceil((task.ap * PASS_LATE) / 10) * 10 : 0 });
 
 /**
  * A Bring notice: one of `goods` ({ id, price, interval, zone: [{ q, r, m? }] }) to one of `ports` ({ poi, q, r, m? },
@@ -122,12 +167,15 @@ export function makeBring(post, goods, ports, r, id, skip = [], dist = hexDist) 
   return out;
 }
 
-/** A port's notices for a season: one Reach (when a place qualifies), the rest Bring; NOTICES at most. */
-export function makeNotices(post, season, { places = [], goods = [], ports = [], costOf, dist = hexDist }, r) {
+/**
+ * A port's notices for a season: one Reach (when a place qualifies), else one passenger to a place found
+ * (`foundPlaces`, when one qualifies), the rest Bring; NOTICES at most.
+ */
+export function makeNotices(post, season, { places = [], foundPlaces = [], goods = [], ports = [], costOf, dist = hexDist }, r) {
   const out = [];
   const id = (i) => `${post.poi}.${season}.t${i}`;
-  const reach = makeReach(post, places, r, id(0), costOf, dist);
-  if (reach !== undefined) out.push(reach);
+  const first = makeReach(post, places, r, id(0), costOf, dist) ?? makePassenger(post, foundPlaces, r, id(0), costOf, dist);
+  if (first !== undefined) out.push(first);
   for (let i = 1; out.length < NOTICES && i <= NOTICES; i++) {
     const b = makeBring(post, goods, ports, r, id(i), out.filter((x) => x.k === 'bring').map((x) => x.item), dist);
     if (b === undefined) break;
@@ -142,13 +190,21 @@ export const takeTask = (notice, from, base = 0, at = 0, due = 0) => ({ ...notic
 
 // ---- the deadline (the user, 21 Oct 2026: stakes for the flat mechanics) -----------------------------------------
 // A Bring task is due DUE_SHARE times its plain trip after it is taken, online or offline; Reach has none. Late, the
-// hand-in pays the goods once at their price: no pay for the way, no XP, no rumour.
+// hand-in pays the goods once at their price: no pay for the way, no XP, no rumour. A passenger is due DUE_SHARE
+// times the calm time of the real road there (`roadMs`, build .825: timed on the straight hexes, the deadline gave
+// some trips three times their road and others, round long detours, less than the road itself); without a known road
+// it falls back to the plain trip. Late, a passenger pays PASS_LATE of the fare.
 export const DUE_SHARE = 1.5;
 /** A Bring task's plain trip: out to the goods and on to the port (at most twice its hexes) at `hexMs` a hex, plus the
  * work of gathering them (WORK_MS). */
 export const plainTripMs = (notice, hexMs) => 2 * Math.max(1, notice.hexes) * hexMs + WORK_MS;
-/** When a notice taken at `now` is due; 0 for Reach, or without a pace (timed travel off). */
-export const dueAt = (notice, hexMs, now) => (notice?.k === 'bring' && Number.isFinite(hexMs) && hexMs > 0 ? now + Math.round(DUE_SHARE * plainTripMs(notice, hexMs)) : 0);
+/** When a notice taken at `now` is due; 0 for Reach, or without a pace (timed travel off). A passenger with `roadMs`
+ * (the calm road's time) is timed on it. */
+export const dueAt = (notice, hexMs, now, roadMs) => {
+  if ((notice?.k !== 'bring' && notice?.k !== 'pass') || !(Number.isFinite(hexMs) && hexMs > 0)) return 0;
+  const trip = notice.k === 'pass' && Number.isFinite(roadMs) && roadMs > 0 ? roadMs : plainTripMs(notice, hexMs);
+  return now + Math.round(DUE_SHARE * trip);
+};
 export const isLate = (task, now) => Number.isFinite(task?.due) && task.due > 0 && now > task.due;
 /** What a late hand-in pays: the goods once (the pay for the way and the doubling taken off). */
 export const lateGp = (task) => Math.max(0, Math.round((task.gp - Math.round(task.hexes * BRING_PAY.gp * (task.x === true ? CROSS_PAY : 1))) / GOODS_PAY));
@@ -172,9 +228,11 @@ function cleanNotice(x) {
   const extra = { ...(x.x === true ? { x: true } : {}), ...(whole(x.ap) > 0 ? { ap: whole(x.ap) } : {}) };
   if (x.k === 'reach' && str(x.poi) && Number.isInteger(x.q) && Number.isInteger(x.r)) return { ...base, k: 'reach', poi: x.poi, q: x.q, r: x.r, ...(x.m === 'abyss' ? { m: 'abyss' } : {}), ...extra };
   if (x.k === 'bring' && str(x.item) && str(x.to) && whole(x.n) > 0) return { ...base, k: 'bring', item: x.item, n: whole(x.n), to: x.to, ...extra };
+  if (x.k === 'pass' && str(x.name) && str(x.poi) && Number.isInteger(x.q) && Number.isInteger(x.r)) return { ...base, k: 'pass', name: x.name, poi: x.poi, q: x.q, r: x.r, ...(x.m === 'abyss' ? { m: 'abyss' } : {}), ...extra };
   return undefined;
 }
-/** The tasks record (save v14): { boards: { [poi]: { s, list } }, cur, wait }, anything unreadable dropped. */
+/** The tasks record (save v14): { boards: { [poi]: { s, list } }, cur, wait }, anything unreadable dropped (a kind
+ * a newer build added, too). */
 export function cleanTasks(t) {
   const out = { boards: {}, cur: null, wait: 0 };
   if (t === null || typeof t !== 'object') return out;

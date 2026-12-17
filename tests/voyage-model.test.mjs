@@ -4,6 +4,7 @@ import {
   SAVE_VERSION, RECENT_MAX, RECENT_HEXES, cleanHome, cleanRecent, recentEntry, addRecent, XP_PER_HEX, COMPASS_LEVELS, defaultSave, loadSave, serializeSave, xpForSteps, backfillXP,
   compassDetail, nextCompassStage, emptyJournal, NEVER_LOAD_MAX, cleanNeverLoad,
   RECEIPTS_MAX, RECEIPT_FIELDS, cleanReceipt, cleanReceipts, addReceipt, payReceipt, receiptGp, shutReceipt, addToReceipt,
+  capIncreaseModifications,
 } from '../src/voyage-model.mjs';
 
 /** The migration steps a save from version `from` runs, up to this build's SAVE_VERSION. */
@@ -551,4 +552,21 @@ test('the Abyss keeps its own visited bitmap, and its coordinates keep their map
   assert.deepEqual(M.cleanHome({ q: 3, r: 4, m: 'elsewhere' }), { q: 3, r: 4 });
   const e = M.cleanRecentEntry({ name: 'Rift', hexes: [{ q: 1, r: 1, m: 'abyss' }, { q: 2, r: 1 }, { q: 2, r: 2, m: 'abyss' }] });
   assert.deepEqual(e.hexes, [{ q: 1, r: 1, m: 'abyss' }, { q: 2, r: 2, m: 'abyss' }]);
+});
+
+test('Ancient Relics cap raises name Voyage in each expansion\'s tables, as Woodcutting is', () => {
+  assert.equal(capIncreaseModifications(), undefined);
+  const aod = capIncreaseModifications({ hasAoD: true }).skillLevelCapIncreases;
+  assert.deepEqual(aod.map((m) => m.id), ['melvorAoD:Pre99Dungeons', 'melvorAoD:ImpendingDarknessSet100']);
+  assert.deepEqual(aod[0].randomIncreases.add, [{ skillID: 'voyage:Voyage', increase: 15, maximum: 99 }]);
+  assert.deepEqual(aod[1].setIncreases.add, [{ skillID: 'voyage:Voyage', value: 100 }]);
+  const all = capIncreaseModifications({ hasAoD: true, hasTotH: true, abyssal: true }).skillLevelCapIncreases;
+  assert.deepEqual(all.map((m) => m.id), ['melvorAoD:Pre99Dungeons', 'melvorAoD:ImpendingDarknessSet100', 'melvorTotH:Post99Dungeons',
+    'melvorTotH:ThroneOfTheHeraldSet120', 'melvorItA:TheAbyss', 'melvorItA:FinalDepthSetAbyssal60']);
+  assert.deepEqual(all[2].randomIncreases.add, [{ skillID: 'voyage:Voyage', increase: 8, maximum: 120 }]);
+  assert.deepEqual(all[3].setIncreases.add, [{ skillID: 'voyage:Voyage', value: 120 }]);
+  assert.deepEqual(all[4].randomIncreases.add, [{ skillID: 'voyage:Voyage', increase: 15, maximum: 60 }]);
+  assert.deepEqual(all[5].setIncreases.add, [{ skillID: 'voyage:Voyage', value: 60 }]);
+  // Abyssal raises only with abyssal levels (the skill tree registered).
+  assert.equal(capIncreaseModifications({ hasAoD: true, hasTotH: true }).skillLevelCapIncreases.length, 4);
 });

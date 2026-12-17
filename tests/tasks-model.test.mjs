@@ -4,6 +4,7 @@ import {
   NOTICES, REACH_MIN, REACH_MAX, BRING_MIN, REACH_PAY, REACH_SHARE, reachGp, BRING_PAY, GOODS_PAY, bringCount, makeReach, makeBring, makeNotices,
   takeTask, progressOf, canHandIn, waitLeft, WAIT_MS, cleanTasks, hexDist,
   DUE_SHARE, WORK_MS, plainTripMs, dueAt, isLate, lateGp,
+  PASS_SHARE, PASS_PAY, PASS_LATE, PASS_NAMES, passGp, makePassenger, lateFare, CROSS_PAY,
 } from '../src/tasks-model.mjs';
 
 const rng = (seed) => { let a = seed >>> 0; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; };
@@ -132,4 +133,64 @@ test('a notice across the maps keeps its map, its crossing and its pieces; a wor
   assert.deepEqual(out[1], bring);
   assert.deepEqual(out[2], world);
   assert.deepEqual(Object.keys(out[3]).sort(), Object.keys(world).sort());
+});
+
+test('passengers: a found place 10 to 30 hexes off, named, paid a quarter over the trip; never the posting port', () => {
+  const found = [{ poi: 'Near', q: 13, r: 13 }, { poi: 'Mid', q: 12, r: 25 }, { poi: 'Edge', q: 12, r: 60 }, { ...post }];
+  const t = makePassenger(post, found, rng(1), 'p', () => 400_000);
+  assert.equal(t.k, 'pass');
+  assert.equal(t.poi, 'Mid');
+  assert.equal(t.hexes, 12);
+  assert.equal(PASS_SHARE, 1.25);
+  assert.equal(t.gp, 500_000);
+  assert.equal(t.xp, 12 * PASS_PAY.xp);
+  assert.ok(PASS_NAMES.includes(t.name));
+  assert.equal(t.m, undefined);
+  assert.equal(makePassenger(post, [found[0], post], rng(1), 'p'), undefined);
+  assert.equal(makePassenger(post, [found[1]], rng(1), 'p', () => null), undefined, 'no way for your hulls today');
+  assert.equal(passGp(undefined, 12), 12 * PASS_PAY.gp);
+  assert.equal(passGp(10, 12), 12 * PASS_PAY.gp, 'never below the floor');
+  assert.equal(passGp(1_000_001, 12), 1_250_100);
+});
+
+test('passengers: across the maps and on the Abyss, the way pays more and the Abyss hexes pay pieces', () => {
+  const abyss = { poi: 'Abyss_5_m2', q: 5, r: -2, m: 'abyss' };
+  const cross = (a, b) => ((a.m === 'abyss') === (b.m === 'abyss') ? hexDist(a, b) : 40);
+  const t = makePassenger(post, [abyss], rng(2), 'p', () => ({ gp: 100_000, ap: 1000 }), cross);
+  assert.equal(t.m, 'abyss');
+  assert.equal(t.x, true);
+  assert.equal(t.hexes, 40);
+  assert.equal(t.gp, Math.ceil((passGp(100_000, 40) * CROSS_PAY) / 100) * 100);
+  assert.equal(t.xp, Math.round(40 * PASS_PAY.xp * CROSS_PAY));
+  assert.equal(t.ap, Math.ceil((Math.ceil((1000 * PASS_SHARE) / 10) * 10 * CROSS_PAY) / 10) * 10);
+});
+
+test('a board posts a passenger first only when no place is left to find', () => {
+  const found = [{ poi: 'Mid', q: 12, r: 25 }];
+  const charted = makeNotices(post, 4, { places: [], foundPlaces: found }, rng(5));
+  assert.equal(charted.length, 1);
+  assert.equal(charted[0].k, 'pass');
+  assert.equal(charted[0].id, 'BeginningPort.4.t0');
+  const fog = makeNotices(post, 4, { places: [{ poi: 'Far', q: 12, r: 26 }], foundPlaces: found }, rng(5));
+  assert.equal(fog[0].k, 'reach');
+  assert.equal(makeNotices(post, 4, { foundPlaces: [{ poi: 'Near', q: 13, r: 13 }] }, rng(5)).length, 0);
+});
+
+test('a passenger is due on its road, late pays half the fare, and the save keeps it', () => {
+  const MIN = 60000;
+  const p = { id: 'p', k: 'pass', name: 'Vera', poi: 'Mid', q: 12, r: 25, hexes: 12, gp: 3000, xp: 240, ap: 70 };
+  // Timed on the calm road when it is known, the plain trip when not; goods keep the plain trip; no pace, no deadline.
+  assert.equal(dueAt(p, 6 * MIN, 100, 95 * MIN), 100 + DUE_SHARE * 95 * MIN);
+  assert.equal(dueAt(p, 6 * MIN, 0), Math.round(DUE_SHARE * plainTripMs(p, 6 * MIN)));
+  assert.equal(dueAt(p, 6 * MIN, 0, 0), Math.round(DUE_SHARE * plainTripMs(p, 6 * MIN)));
+  assert.equal(dueAt({ ...p, k: 'bring' }, 6 * MIN, 0, 95 * MIN), Math.round(DUE_SHARE * plainTripMs(p, 6 * MIN)));
+  assert.equal(dueAt(p, undefined, 0, 95 * MIN), 0);
+  assert.equal(PASS_LATE, 0.5);
+  assert.deepEqual(lateFare(p), { gp: 1500, ap: 40 });
+  assert.deepEqual(lateFare({ ...p, gp: 1250, ap: 0 }), { gp: 700, ap: 0 });
+  const t = takeTask(p, 'BeginningPort', 0, 9, 99);
+  const back = cleanTasks({ boards: { X: { s: 1, list: [p, { ...p, id: 'q', name: '' }] } }, cur: t });
+  assert.deepEqual(back.boards.X.list, [p]);
+  assert.deepEqual(back.cur, { ...p, from: 'BeginningPort', base: 0, at: 9, due: 99 });
+  assert.deepEqual(cleanTasks({ cur: { ...t, m: 'abyss' } }).cur.m, 'abyss');
 });

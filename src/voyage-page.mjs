@@ -1566,7 +1566,9 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
           // The berths of the vessel you are in, as a pill (the UI/UX scan); on land, how many are with you.
           const inV = state.crew.inVessel?.();
           const m = inV == null ? undefined : state.crew.berthsFor?.(inV);
-          const html = m !== undefined ? headPill(t('MOD_VOY_CREW_BERTHS_PILL', { n: `${n}`, m: `${m}` }), undefined, n > m ? 'text-warning' : '')
+          // A passenger takes a berth too (round 8).
+          const used = state.crew.taken?.() ?? n;
+          const html = m !== undefined ? headPill(t('MOD_VOY_CREW_BERTHS_PILL', { n: `${used}`, m: `${m}` }), undefined, used > m ? 'text-warning' : '')
             : n > 0 ? headPill(t('MOD_VOY_CREW_COUNT', { count: `${n}` })) : '';
           put(head, html);
           head.classList.toggle('d-none', html === '');

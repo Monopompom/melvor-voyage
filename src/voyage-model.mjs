@@ -27,6 +27,30 @@ export const DISCOVERY_XP = 100;
  * earns a few million an hour, as the game's abyssal skills do, and finding every hex pays about half of level 60.
  */
 export const ABYSS_XP_SCALE = 30000;
+
+/**
+ * Ancient Relics: the game raises a skill's level cap only for the skills its cap tables name, so Voyage joins them as
+ * the game's own non-combat skills are, with Woodcutting's values: among the dungeons' random picks (to 99, then to
+ * 120 with Throne of the Herald), in the fixed raises to 100 (Impending Darkness) and 120 (Throne of the Herald), and,
+ * with abyssal levels, among the Abyss depths' picks and to 60 with the final depth. Without these Voyage stayed at
+ * level 10 in that mode. Undefined when there is nothing to add.
+ */
+export function capIncreaseModifications({ hasAoD = false, hasTotH = false, abyssal = false } = {}, skillID = SKILL_ID) {
+  const list = [];
+  if (hasAoD) {
+    list.push({ id: 'melvorAoD:Pre99Dungeons', randomIncreases: { add: [{ skillID, increase: 15, maximum: 99 }] } });
+    list.push({ id: 'melvorAoD:ImpendingDarknessSet100', setIncreases: { add: [{ skillID, value: 100 }] } });
+  }
+  if (hasTotH) {
+    list.push({ id: 'melvorTotH:Post99Dungeons', randomIncreases: { add: [{ skillID, increase: 8, maximum: 120 }] } });
+    list.push({ id: 'melvorTotH:ThroneOfTheHeraldSet120', setIncreases: { add: [{ skillID, value: 120 }] } });
+  }
+  if (abyssal) {
+    list.push({ id: 'melvorItA:TheAbyss', randomIncreases: { add: [{ skillID, increase: 15, maximum: 60 }] } });
+    list.push({ id: 'melvorItA:FinalDepthSetAbyssal60', setIncreases: { add: [{ skillID, value: 60 }] } });
+  }
+  return list.length === 0 ? undefined : { skillLevelCapIncreases: list };
+}
 /**
  * A job's XP (a cargo run, a harbour task) paid on the Abyss as abyssal XP, times this (the user, 17 Dec 2026). A job
  * pays far more world XP than a step, so the hexes' ×30,000 made one run worth ~1.9B, about the whole map. ×350 gives a

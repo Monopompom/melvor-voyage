@@ -1,6 +1,8 @@
 // Voyage tasks (phase 4): the harbour board's Notices tab. Each port posts NOTICES a season (with the
 // cargo, every 72 hours): set foot on a place you have not found, or bring goods gathered after you take the task to a
-// port you know. One task at a time, Slayer style; Drop it is free, but the next Take waits an hour. The rules are pure
+// port you know. Where no place is left to find, a passenger to a place you have found instead (round 8): they ride
+// with you, a berth in every vessel (crew.mjs), and pay their fare when you stand on the place. One task at a time,
+// Slayer style; Drop it is free, but the next Take waits an hour. The rules are pure
 // (tasks-model.mjs); this module reads the game and draws.
 //
 // The save: `record.tasks` (v14), `{ boards: { [poi]: { s: season, list } }, cur, wait }`.
@@ -14,6 +16,8 @@
 /** The skills whose gathered goods a Bring task may ask for: their actions each have one product. */
 const BRING_SKILLS = ['melvorD:Mining', 'melvorD:Woodcutting', 'melvorD:Fishing'];
 const NO_TASKS = ['FakePort'];
+/** A passenger: a figure with a travelling bag, in the pin's line. */
+const PASSENGER = '<svg aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="20" cy="10" r="5"></circle><path d="M20 15v14m0 0-6 14m6-14 6 14m-6-24-8 9m8-9 7 6"></path><rect x="29" y="24" width="11" height="13" rx="2"></rect><path d="M32 24v-3h5v3"></path></svg>';
 const PIN = '<svg aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M24 44s14-13 14-24a14 14 0 0 0-28 0c0 11 14 24 14 24z"></path><circle cx="24" cy="20" r="5"></circle></svg>';
 
 /** Chinese and Japanese break between any two characters: a place name stays whole on its line. */
@@ -71,12 +75,13 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
   })();
   const myTier = () => Math.max(1, shipModel.tierOf(state.ship?.vessel?.('boat')), shipModel.tierOf(state.ship?.vessel?.('ship')));
   /**
-   * Places not found yet that your hulls can land on, for the board of `post`: [{ poi, q, r, m? }] (the table's POI
-   * key). Those of the post's map, and across the portal: from the Crimson Village always, from a world port once you
-   * have been to the Abyss.
+   * Places that your hulls can land on, for the board of `post`: { unfound, found }, each [{ poi, q, r, m? }] (the
+   * table's POI key). Those of the post's map, and across the portal: from the Crimson Village always, from a world
+   * port once you have been to the Abyss. Unfound ones are for Reach notices; found ones for passengers.
    */
   const places = (post) => {
     const out = [];
+    const found = [];
     const tier = myTier();
     const onAbyssBoard = post?.m === 'abyss';
     const tables = [[hexes, undefined]];
@@ -88,11 +93,11 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
       for (const h of list) {
         if (h.poi === undefined || h.cloud === true || islandTier(h) > tier) continue;
         const poi = liveHex(h.q, h.r, m)?.pointOfInterest;
-        if (poi === undefined || poi.isDiscovered || poi.hidden !== undefined) continue;
-        out.push(m === 'abyss' ? { poi: h.poi, q: h.q, r: h.r, m } : { poi: h.poi, q: h.q, r: h.r });
+        if (poi === undefined || poi.hidden !== undefined) continue;
+        (poi.isDiscovered ? found : out).push(m === 'abyss' ? { poi: h.poi, q: h.q, r: h.r, m } : { poi: h.poi, q: h.q, r: h.r });
       }
     }
-    return out;
+    return { unfound: out, found };
   };
   /** Goods you could gather now: [{ id, price, interval, zone }], zone = the hexes where they can be had. */
   const goods = () => {
@@ -154,6 +159,50 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
       return { gp: one.gp + two.gp, ap: one.ap + two.ap };
     } catch (e) { log('task trip cost failed', e); return undefined; }
   };
+  /**
+   * The calm time of the road from the port `from` to `to` ({ q, r, m? }) with the vessels you own (the deadline
+   * doesn't follow today's wind), as cargo times its lanes; across the maps each side's road to its portal, the step
+   * through free. Undefined when no road is known (the deadline falls back to the plain trip). Kept per pair while
+   * your hulls, the terrain and the pace stand: the board is drawn often.
+   */
+  const roadMemo = new Map();
+  let roadStamp;
+  const hullKey = (v) => (v == null ? '-' : `${shipModel.tierOf(v)}:${v.q},${v.r},${v.cond}`);
+  const roadMs = (from, to) => {
+    try {
+      const stamp = `${state.terrain?.version}|${hullKey(state.ship?.vessel?.('boat'))}|${hullKey(state.ship?.vessel?.('ship'))}|${state.clock?.landHexMs?.()}|${state.land?.tier?.()}|${game.cartography.activeMap?.id}`;
+      if (stamp !== roadStamp) { roadStamp = stamp; roadMemo.clear(); }
+      const k = `${from.poi}|${to.q},${to.r},${to.m ?? ''}`;
+      if (roadMemo.has(k)) return roadMemo.get(k);
+      const leg = (m, x, y) => {
+        const a = liveHex(x.q, x.r, m);
+        const b = liveHex(y.q, y.r, m);
+        if (a === undefined || b === undefined) return undefined;
+        const path = a.map.computePath(a, b);
+        if (!Array.isArray(path) || path.length < 2) return undefined;
+        const info = state.clock?.routeInfo?.(path);
+        return info !== undefined && info.calm > 0 ? info.calm : undefined;
+      };
+      const ma = from.m === 'abyss' ? 'abyss' : undefined;
+      const mb = to.m === 'abyss' ? 'abyss' : undefined;
+      let ms;
+      // Routes on one map are searched on the shown map only, as cargo's lanes are.
+      if (ma === mb) ms = mapOn(ma) === game.cartography.activeMap ? leg(ma, from, to) : undefined;
+      else if (state.abyss !== undefined) {
+        const one = leg(ma, from, state.abyss.portalOf(ma));
+        const two = leg(mb, state.abyss.portalOf(mb), to);
+        ms = one !== undefined && two !== undefined ? one + two : undefined;
+      }
+      roadMemo.set(k, ms);
+      return ms;
+    } catch (e) { log('task road time failed', e); return undefined; }
+  };
+  /** When the notice `n` of the port `poi`, taken at `now`, is due (0: none); a passenger timed on the road. */
+  const dueOf = (n, poi, now) => {
+    const hexMs = state.clock?.landHexMs?.();
+    const p = portRec.get(poi);
+    return TM.dueAt(n, hexMs, now, n.k === 'pass' && hexMs !== undefined && p !== undefined ? roadMs(p, n) : undefined);
+  };
   /** A port's notices this season, posted on the first look. */
   const board = (poi) => {
     const d = data();
@@ -162,7 +211,8 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     const s = M.seasonOf(Date.now());
     const b = d.boards[poi];
     if (b !== undefined && b.s === s) return b.list;
-    const list = TM.makeNotices(p, s, { places: places(p), goods: goods(), ports: ports.filter(knownPort), costOf: (place) => tripCost(p, place), dist }, M.rng(M.hash(`${seedOf()}|${poi}|${s}|tasks`)));
+    const { unfound, found: foundPlaces } = places(p);
+    const list = TM.makeNotices(p, s, { places: unfound, foundPlaces, goods: goods(), ports: ports.filter(knownPort), costOf: (place) => tripCost(p, place), dist }, M.rng(M.hash(`${seedOf()}|${poi}|${s}|tasks`)));
     d.boards[poi] = { s, list };
     changed();
     return list;
@@ -172,7 +222,7 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
   const found = (id) => { try { return game.stats.itemFindCount(game.items.getObjectByID(id)); } catch { return 0; } };
   const bankQty = (id) => { try { return game.bank.getQty(game.items.getObjectByID(id)); } catch { return 0; } };
   const here = () => state.cargo?.portHere?.()?.poi;
-  const pay = (task, why, rumour = true) => {
+  const pay = (task, why, rumour = true, vars = {}) => {
     // The gear's cargo pay (gear.mjs) goes on a task's GP too.
     let gp = task.gp;
     try { gp = state.gear?.payOf?.(gp) ?? gp; } catch {}
@@ -188,8 +238,8 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
       const item = state.charts?.giveRumour?.();
       if (item !== undefined) extra = ` ${t('MOD_VOY_TASK_AND_RUMOUR', { name: item.name })}`;
     }
-    const abyssKey = { MOD_VOY_TASK_HANDED_IN_LATE: 'MOD_VOY_TASK_HANDED_IN_LATE_ABYSS', MOD_VOY_TASK_HANDED_IN: 'MOD_VOY_TASK_HANDED_IN_ABYSS', MOD_VOY_TASK_REACHED: 'MOD_VOY_TASK_REACHED_ABYSS' };
-    notify(`${t(paid.abyssal ? abyssKey[why] ?? why : why, { gp: shortNumber(task.gp), xp: shortNumber(paid.xp) })}${extra}`);
+    const abyssKey = { MOD_VOY_TASK_HANDED_IN_LATE: 'MOD_VOY_TASK_HANDED_IN_LATE_ABYSS', MOD_VOY_TASK_HANDED_IN: 'MOD_VOY_TASK_HANDED_IN_ABYSS', MOD_VOY_TASK_REACHED: 'MOD_VOY_TASK_REACHED_ABYSS', MOD_VOY_TASK_PASS_DONE: 'MOD_VOY_TASK_PASS_DONE_ABYSS', MOD_VOY_TASK_PASS_LATE_DONE: 'MOD_VOY_TASK_PASS_LATE_DONE_ABYSS' };
+    notify(`${t(paid.abyssal ? abyssKey[why] ?? why : why, { ...vars, gp: shortNumber(task.gp), xp: shortNumber(paid.xp) })}${extra}`);
     log(`task ${task.id} done: ${task.gp} GP, ${paid.xp} ${paid.abyssal ? 'abyssal ' : ''}XP${extra}`);
   };
   const waitText = (ms) => state.clock?.duration?.(ms) ?? `${Math.ceil(ms / 60000)}m`;
@@ -201,11 +251,13 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     const list = board(poi);
     const n = list.find((x) => x.id === id);
     if (n === undefined) return false;
+    const noBerth = n.k === 'pass' ? berthWhy() : undefined;
+    if (noBerth !== undefined) { notify(noBerth, 'danger'); return false; }
     const now = Date.now();
-    d.cur = TM.takeTask(n, poi, n.k === 'bring' ? found(n.item) : 0, now, TM.dueAt(n, state.clock?.landHexMs?.(), now));
+    d.cur = TM.takeTask(n, poi, n.k === 'bring' ? found(n.item) : 0, now, dueOf(n, poi, now));
     d.boards[poi].list = list.filter((x) => x.id !== id);
     changed();
-    notify(t('MOD_VOY_TASK_TAKEN'), 'info');
+    notify(n.k === 'pass' ? t('MOD_VOY_TASK_PASS_TAKEN', { name: n.name }) : t('MOD_VOY_TASK_TAKEN'), 'info');
     try { state.journal?.learn('notices'); } catch {}
     try { state.journal?.portUsed?.(poi, 'take', portRec.get(poi)); } catch (e) { log('journal port failed', e); }
     log(`task ${id} taken at ${poi}`);
@@ -230,23 +282,41 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     const d = data();
     if (d?.cur == null) return false;
     log(`task ${d.cur.id} dropped`);
+    const was = d.cur;
     d.cur = null;
     d.wait = Date.now() + TM.WAIT_MS;
     changed();
-    notify(t('MOD_VOY_TASK_DROPPED'), 'info');
+    // A passenger goes ashore where you stand.
+    notify(was.k === 'pass' ? t('MOD_VOY_TASK_PASS_DROPPED', { name: was.name }) : t('MOD_VOY_TASK_DROPPED'), 'info');
     return true;
   };
-  /** A Reach task is done the moment you stand on its place. */
+  /** A Reach task is done the moment you stand on its place; a passenger is set down there and pays. */
   const checkReach = () => {
     const d = data();
     const cur = d?.cur;
-    if (cur == null || cur.k !== 'reach') return;
+    if (cur == null || (cur.k !== 'reach' && cur.k !== 'pass')) return;
     const pos = state.position?.();
     // Its map too: an Abyss hex with the place's numbers is not the place.
     if (pos === undefined || !terrainMod.sameHex(pos, cur)) return;
     d.cur = null;
     changed();
-    pay(cur, 'MOD_VOY_TASK_REACHED');
+    if (cur.k === 'reach') { pay(cur, 'MOD_VOY_TASK_REACHED'); return; }
+    const vars = { name: cur.name, place: placeName(cur) };
+    // Late (timed travel): half the fare, no XP, no rumour.
+    if (TM.isLate(cur, Date.now())) pay({ ...cur, ...TM.lateFare(cur), xp: 0 }, 'MOD_VOY_TASK_PASS_LATE_DONE', false, vars);
+    else pay(cur, 'MOD_VOY_TASK_PASS_DONE', true, vars);
+  };
+  /** A passenger's place by the game's own name for it (found, so known). */
+  const placeName = (n) => {
+    let name;
+    try { name = liveHex(n.q, n.r, n.m)?.pointOfInterest?.name; } catch {}
+    return name ?? n.poi.replace(/([a-z])([A-Z])/g, '$1 $2');
+  };
+  /** Why a passenger can't come aboard now, or undefined: every berth of your biggest vessel already taken. */
+  const berthWhy = () => {
+    const most = Math.max(state.crew?.berthsFor?.('boat') ?? 0, state.crew?.berthsFor?.('ship') ?? 0);
+    if (!(most > 0)) return undefined;
+    return (state.crew?.taken?.() ?? 0) >= most ? t('MOD_VOY_TASK_PASS_NO_BERTH') : undefined;
   };
   /** The goods of a Bring task all gathered: said once. */
   let toldDone;
@@ -293,11 +363,13 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
   };
   const art = (n) => {
     if (n.k === 'reach') return `<span class="voyage-cargo-art voyage-task-pin">${PIN}</span>`;
+    if (n.k === 'pass') return `<span class="voyage-cargo-art voyage-task-pin">${PASSENGER}</span>`;
     const item = game.items.getObjectByID(n.item);
     return `<span class="voyage-cargo-art"><img class="voyage-cargo-box" src="${item?.media ?? ''}" alt=""></span>`;
   };
   const what = (n) => {
     if (n.k === 'reach') return `<b>${esc(t('MOD_VOY_TASK_REACH'))}</b>`;
+    if (n.k === 'pass') return t('MOD_VOY_TASK_PASS', { name: `<b>${esc(n.name)}</b>`, place: `<b>${esc(tieCjk(placeName(n)))}</b>` });
     const item = game.items.getObjectByID(n.item);
     return t('MOD_VOY_TASK_BRING', { n: qty(n.n), item: `<b>${esc(item?.name ?? n.item)}</b>`, port: `<b>${esc(tieCjk(portName(n.to)))}</b>` });
   };
@@ -318,7 +390,7 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     return `<div>${icon(skill()?.media)}<b class="text-success">${shortNumber(job.xp)}</b> <span data-no-skill-names>${esc(t(job.abyssal ? 'MOD_VOY_CARGO_AXP' : 'MOD_VOY_CARGO_XP'))}</span></div>`;
   };
   /** A task ends on the Abyss: a Reach place there, or a Bring to an Abyss harbour. */
-  const abyssEnd = (n) => (n.k === 'reach' ? n.m === 'abyss' : ports.find((p) => p.poi === n.to)?.m === 'abyss');
+  const abyssEnd = (n) => (n.k === 'reach' || n.k === 'pass' ? n.m === 'abyss' : ports.find((p) => p.poi === n.to)?.m === 'abyss');
   const row = (n, lines, act, cls = '') => `<div class="voyage-cargo-row ${cls}">${art(n)}<div class="voyage-cargo-mid">${lines.join('')}</div>${payBlock(n)}<div class="voyage-cargo-act">${act}</div></div>`;
 
   /** The task's deadline line: the time left, or late in red; '' with none. */
@@ -326,14 +398,14 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
   const dueChip = (key, vars, cls, tip) => `<div class="voyage-clock-chips"><span class="voyage-travel-chip ${cls}"${tip === undefined ? '' : ` title="${esc(tip)}"`}><i class="fa fa-hourglass-half mr-1" aria-hidden="true"></i>${esc(t(key, vars))}</span></div>`;
   const dueLine = (cur) => {
     if (!(cur.due > 0)) return '';
-    if (TM.isLate(cur, Date.now())) return dueChip('MOD_VOY_CARGO_LATE_CHIP', {}, 'voyage-chip-hot', t('MOD_VOY_TASK_LATE'));
+    if (TM.isLate(cur, Date.now())) return dueChip('MOD_VOY_CARGO_LATE_CHIP', {}, 'voyage-chip-hot', t(cur.k === 'pass' ? 'MOD_VOY_TASK_PASS_LATE' : 'MOD_VOY_TASK_LATE'));
     return dueChip('MOD_VOY_CARGO_DUE_IN', { time: state.clock?.duration?.(cur.due - Date.now()) ?? '' }, 'voyage-chip-warn');
   };
   const curRow = (cur, poi) => {
     const lines = [`<div>${what(cur)}</div>`, dueLine(cur)];
     const acts = [];
-    if (cur.k === 'reach') {
-      lines.push(`<div>${esc(way(cur, true))}</div>`, `<div class="text-muted">${esc(t('MOD_VOY_TASK_REACH_NOTE'))}</div>`);
+    if (cur.k === 'reach' || cur.k === 'pass') {
+      lines.push(`<div>${esc(way(cur, true))}</div>`, `<div class="text-muted">${esc(t(cur.k === 'pass' ? 'MOD_VOY_TASK_PASS_NOTE' : 'MOD_VOY_TASK_REACH_NOTE'))}</div>`);
       // The way there planned, on either map (through the portal for one on the other: planner.mjs).
       if (state.planner?.open?.()) acts.push(button('btn-outline-info', t('MOD_VOY_CARGO_PLAN'), 'data-task="plan"'));
     } else {
@@ -353,15 +425,22 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
       // A pair: Keep it first, Drop it last.
       acts.push(button('btn-outline-info', t('MOD_VOY_CARGO_DROP_NO'), 'data-task="drop-no"'), button('btn-danger', t('MOD_VOY_CARGO_DROP_YES'), 'data-task="drop-yes"'));
     } else acts.push(button('btn-outline-danger', t('MOD_VOY_CARGO_DROP'), 'data-task="drop"'));
-    return row(TM.isLate(cur, Date.now()) ? { ...cur, gp: TM.lateGp(cur), xp: 0 } : cur, lines, acts.join(''), 'voyage-task-cur');
+    const late = !TM.isLate(cur, Date.now()) ? cur : cur.k === 'pass' ? { ...cur, ...TM.lateFare(cur), xp: 0 } : { ...cur, gp: TM.lateGp(cur), xp: 0 };
+    return row(late, lines, acts.join(''), 'voyage-task-cur');
   };
   const noticeRow = (n, poi, why) => {
     const lines = [`<div>${what(n)}</div>`];
+    // A passenger with no berth free: why this Take is greyed, in the row (the one-task reason stays above the list).
+    const noBerth = why === undefined && n.k === 'pass' ? berthWhy() : undefined;
     if (n.k === 'reach') lines.push(`<div class="text-muted">${esc(t('MOD_VOY_TASK_REACH_LINE', { way: way(n) }))}</div>`);
-    else lines.push(`<div class="text-muted">${esc(t(n.to === poi ? 'MOD_VOY_TASK_BRING_HERE' : 'MOD_VOY_TASK_BRING_THERE', { port: portName(n.to) }))}</div>`);
-    const due = TM.dueAt(n, state.clock?.landHexMs?.(), 0);
-    if (due > 0) lines.push(dueChip('MOD_VOY_TASK_DUE_CHIP', { time: state.clock?.duration?.(due) ?? '' }, 'voyage-chip-warn', t('MOD_VOY_TASK_DUE_WITHIN', { time: state.clock?.duration?.(due) ?? '' })));
-    return row(n, lines, button('btn-success', t('MOD_VOY_TASK_TAKE'), `data-task="take" data-id="${esc(n.id)}"`, why));
+    else if (n.k === 'pass') {
+      lines.push(`<div class="text-muted">${esc(t('MOD_VOY_TASK_PASS_LINE', { way: way(n) }))}</div>`);
+      if (noBerth !== undefined) lines.push(`<div class="text-warning">${esc(noBerth)}</div>`);
+    } else lines.push(`<div class="text-muted">${esc(t(n.to === poi ? 'MOD_VOY_TASK_BRING_HERE' : 'MOD_VOY_TASK_BRING_THERE', { port: portName(n.to) }))}</div>`);
+    const due = dueOf(n, poi, 0);
+    const pass = n.k === 'pass';
+    if (due > 0) lines.push(dueChip(pass ? 'MOD_VOY_TASK_PASS_DUE_CHIP' : 'MOD_VOY_TASK_DUE_CHIP', { time: state.clock?.duration?.(due) ?? '' }, 'voyage-chip-warn', t(pass ? 'MOD_VOY_TASK_PASS_DUE_WITHIN' : 'MOD_VOY_TASK_DUE_WITHIN', { time: state.clock?.duration?.(due) ?? '' })));
+    return row(n, lines, button('btn-success', t('MOD_VOY_TASK_TAKE'), `data-task="take" data-id="${esc(n.id)}"`, why ?? noBerth));
   };
   /**
    * The rival captain's Wanted notice (round 5), on top of every board once you have met him, while he sails (gone
@@ -413,13 +492,15 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
       const cur = data()?.cur;
       // The place is still unfound: the plan is named for the task, not the place.
       if (cur?.k === 'reach') state.planner?.planTo?.({ name: t('MOD_VOY_TASK_REACH'), hexes: [terrainMod.at(cur)] });
+      // A passenger's place is known: the plan carries its name.
+      else if (cur?.k === 'pass') state.planner?.planTo?.({ name: placeName(cur), hexes: [terrainMod.at(cur)] });
     }
   };
   /** The task on the Voyage page's Hold block, beside the cargo runs: one line, or ''. */
   const errandHtml = () => {
     const cur = data()?.cur;
     if (cur == null) return '';
-    const status = cur.k === 'reach' ? way(cur, true)
+    const status = cur.k === 'reach' || cur.k === 'pass' ? way(cur, true)
       : t('MOD_VOY_TASK_GOT', { got: qty(TM.progressOf(cur, found(cur.item))), n: qty(cur.n) });
     return `<div class="voyage-errand">${art(cur).replace('voyage-cargo-art', 'voyage-cargo-art voyage-cargo-art-sm')}<div class="voyage-cargo-mid"><div>${what(cur)}</div>${dueLine(cur)}<div class="text-muted">${esc(status)}</div></div></div>`;
   };
@@ -429,10 +510,26 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     if (cur == null) return '';
     // After the harbour line's colon, so lower case (the notice board's headline keeps its capital).
     if (cur.k === 'reach') return t('MOD_VOY_TASK_REACH_AFTER');
+    if (cur.k === 'pass') return t('MOD_VOY_TASK_PASS_AFTER', { name: cur.name, place: placeName(cur) });
     const item = game.items.getObjectByID(cur.item);
     return t('MOD_VOY_TASK_BRING_AFTER', { n: qty(cur.n), item: item?.name ?? cur.item, port: portName(cur.to) });
   };
-  const api = { html, onClick, errandHtml, errandWords, resetAsk: () => { dropAsk = false; }, has: () => data()?.cur != null };
+  /** The passenger you carry ({ name }), or undefined: crew.mjs gives it a berth. */
+  const passenger = () => { const cur = data()?.cur; return cur?.k === 'pass' ? { name: cur.name } : undefined; };
+  /** The dev console's voyageDev.passenger(): this port's first notice becomes a passenger (a map still in fog). */
+  const devPassenger = () => {
+    const poi = here();
+    const p = portRec.get(poi);
+    const d = data();
+    if (p === undefined || d === undefined) return 'stand on a port with a board first';
+    const list = board(poi);
+    const n = TM.makePassenger(p, places(p).found, Math.random, `${poi}.${M.seasonOf(Date.now())}.dev${Date.now() % 100000}`, (place) => tripCost(p, place), dist);
+    if (n === undefined) return 'no found place 10 to 30 hexes off that your hulls reach';
+    d.boards[poi].list = [n, ...list.filter((x) => x.k !== 'reach' && x.k !== 'pass')];
+    changed();
+    return n;
+  };
+  const api = { html, onClick, errandHtml, errandWords, passenger, devPassenger, resetAsk: () => { dropAsk = false; }, has: () => data()?.cur != null };
   state.tasks = api;
   return api;
 }

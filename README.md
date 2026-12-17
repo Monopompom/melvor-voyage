@@ -181,9 +181,11 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
   ship's pace), and keeps that deadline if timed travel is turned off later; late, it pays only what its goods sell
   for, and no XP.
 - **Notices.** Every harbour board posts a few tasks each season: set foot on a place you have not found yet and
-  can reach today, or bring goods you gather after taking it to a port you know. One task at a time; it pays GP and Voyage XP, now and
-  then a rumour besides. Goods to bring are on a deadline with timed travel on, as cargo is; late, it pays only what the
-  goods sell for, and no XP.
+  can reach today, or bring goods you gather after taking it to a port you know. Once no place is left to find near a
+  port, its board posts a passenger instead: carry them to a place you have found, a berth taken in every vessel, and
+  they pay their fare when you stand there. One task at a time; it pays GP and Voyage XP, now and then a rumour besides.
+  Goods to bring and passengers are on a deadline with timed travel on, as cargo is; late, goods pay only what they sell
+  for and a passenger half the fare, and no XP.
 - **Sea charts and rumours.** A board sells the chart of its port's sea and its neighbours': it clears the fog, and
   the price falls as you clear the fog yourself. Working near a town, port or market, you sometimes hear a Tavern
   Tale or a Sailor's Rumour; read it from the bank to lift the fog round a place you have not found. Surveying stays
@@ -256,7 +258,8 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
 - **Barnacle.** Voyage's pet, a ship's cat found on the hexes you travel, likelier the higher your level: every hex
   rolls as a six-minute action does for the game's own pets, so at 99 the cat turns up in some 700 hexes. Aboard, the
   rats keep off the stores and the rigging: -5% rations a hex, one wear point in twenty forgiven.
-- **Ancient Relics.** In that game mode Voyage has its own relic set, found hex by hex at sea and on land (0.05% a
+- **Ancient Relics.** In that game mode Voyage's level cap rises with the game's own skills (the dungeons' random
+  picks, to 100 and 120 with Impending Darkness and Throne of the Herald, abyssal levels with the Abyss depths). Voyage has its own relic set, found hex by hex at sea and on land (0.05% a
   hex each) and on reaching Voyage 20 and 99: Relic 1 (-10% rations a hex), Relic 2 (-10% fuel), Relic 3 (+10% GP
   from cargo runs and tasks), Relic 4 (one hull-wear point in five forgiven), Relic 5 (+10% Voyage XP, timed voyages
   10% quicker) and, with all five, the Voyage Master Relic (+5% non-combat skill XP, +5% of your max hit added to

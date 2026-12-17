@@ -141,7 +141,7 @@ export function install(ctx, { state, EM, shipModel, helpLayout, rankName, short
     const e = ev();
     const inV = state.crew?.inVessel?.();
     if (!canHire() || e === undefined || e.stow != null || inV === undefined) return;
-    const n = (state.crew?.count?.() ?? 0) + 1;
+    const n = (state.crew?.taken?.() ?? state.crew?.count?.() ?? 0) + 1;
     const full = [inV, ...kinds].find((kind) => n > (state.crew?.berthsFor?.(kind) ?? 0));
     if (full !== undefined) { log(`a stowaway stays hidden: no berth in the ${full}`); return; }
     const taken = (folks()?.folks?.() ?? []).map((f) => f.name);
