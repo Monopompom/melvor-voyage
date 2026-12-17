@@ -947,8 +947,12 @@ export function vesselsAfterRoute(recs, modes, boat, ship, dockOf) {
     }
     if (m.m === 'boat' && b !== null) b = { ...b, q: rec.q, r: rec.r, aboard: false };
     if (m.m === 'ship' && s !== null) {
+      // A voyage's single step carries no mode for the hex it starts on: a step onto the hex where the big ship waits,
+      // from the boat's own hex, was made in the boat (17 Dec 2026: rowed out to the ship, or hauled down the portage
+      // to it, the boat stayed behind, once on the road).
+      const boarded = prev === 'boat' || (prev === undefined && b !== null && b.aboard !== true && sameHex(s, rec) && sameHex(b, recs[i - 1]));
       s = { ...s, q: rec.q, r: rec.r };
-      if (prev === 'boat' && b !== null) b = { ...b, aboard: true };
+      if (boarded && b !== null) b = { ...b, aboard: true };
       if (b !== null && !b.aboard && sameHex(b, s)) b = { ...b, aboard: true }; // sailed over the beached boat
       if (b?.aboard) b = { ...b, q: rec.q, r: rec.r };
     }

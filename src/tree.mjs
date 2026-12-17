@@ -13,6 +13,34 @@ export async function register(ctx, { ita, log }) {
   try {
     await ctx.gameData.addPackage('data/tree.json');
     log('skill tree registered');
+    // The data lists Voyage in the tree window's skill dropdown (17 Dec 2026: only the Voyage page's button opened the
+    // tree). The dropdown's points count reads each skill's tree melvorItA:Abyssal and throws for any other id, so
+    // Voyage's entry reads its own tree; set here, before the window first counts.
+    try {
+      ctx.patch(SkillTreeMenuElement, 'updateDropdownItem').replace(function (o, skill) {
+        if (skill?.id !== 'voyage:Voyage') return o(skill);
+        const own = skill.skillTrees?.getObjectByID('voyage:Abyssal');
+        const menu = this.dropdownItemMap.get(skill);
+        if (menu === undefined || own === undefined) return undefined;
+        if (own.points > 0) {
+          menu.textContent = ` (${own.points})`;
+          toggleDangerSuccess(menu, own.canAffordAnyNode());
+        } else {
+          menu.textContent = '';
+        }
+        return undefined;
+      });
+    } catch (e) { log('tree dropdown patch failed', e); }
+    // The window reuses its node boxes for every tree, and a box keeps the requirement lines it built for the node it
+    // showed last: a node with more requirements than that one threw while the window switched trees, which stopped the
+    // switch halfway (17 Dec 2026: Voyage's tree, then the Guild tree, kept Voyage's re-plan button). A box shown a new
+    // node builds its lines afresh.
+    try {
+      const shown = new WeakMap();
+      ctx.patch(SkillTreeNodeInfoElement, 'setNode').before(function (_tree, node) {
+        if (shown.get(this) !== node) { this.clearRequirements(); shown.set(this, node); }
+      });
+    } catch (e) { log('tree node box patch failed', e); }
     return true;
   } catch (e) {
     console.error('[Voyage] the skill tree failed to register; Voyage keeps no abyssal levels', e);

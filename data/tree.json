@@ -481,6 +481,14 @@
           ]
         }
       }
+    ],
+    "skillTreesDisplayOrder": [
+      {
+        "insertAt": "End",
+        "ids": [
+          "voyage:Voyage"
+        ]
+      }
     ]
   }
 }

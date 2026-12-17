@@ -125,6 +125,10 @@ export function install(ctx, { state, terrainMod, map, table, zoneTable, log, SW
 
   /** The confirm popup, then the step. */
   const ask = (dir) => {
+    // Refused before the question, not after it (17 Dec 2026: a careened ship asked "Enter the Abyss?" and only then
+    // said no). step() asks again, for anything that changes while the popup is open.
+    const why = blocked();
+    if (why !== undefined) { game.notifications.createErrorNotification('voyage:portal', getLangString(why)); return; }
     const n = names();
     const t = (key) => templateLangString(key, n);
     const shipLine = state.ship?.hex?.('ship') !== undefined || state.ship?.hex?.('boat') !== undefined ? `<p class="mb-1">${esc(t('MOD_VOY_ABYSS_ASK_SHIP'))}</p>` : '';

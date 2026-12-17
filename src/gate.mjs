@@ -865,6 +865,19 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       }
     } catch { return []; }
   };
+  /** What a running skill is doing, its zoned actions first, then its recipe or spell. */
+  const runningAll = (skill) => {
+    const acts = [...runningActions(skill)];
+    try { if (skill.activeRecipe !== undefined) acts.push(skill.activeRecipe); } catch {}
+    try { if (skill.selectedSpell !== undefined) acts.push(skill.selectedSpell); } catch {}
+    return acts;
+  };
+  /** The first thing a running skill is doing whose realm is known, or undefined. */
+  const runningAction = (skill) => {
+    const a = state.abyss;
+    if (a === undefined || skill === undefined) return undefined;
+    return runningAll(skill).find((x) => x !== undefined && x !== null && a.mapOfAction(x) !== undefined);
+  };
   /**
    * The other map what a running skill is doing belongs to ('abyss' or 'world'), judged on `where` (the map you are on
    * by default), else undefined. The realm of the action itself first (a tree, a constellation, a recipe or a spell),
@@ -875,9 +888,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     const a = state.abyss;
     if (a === undefined || skill === undefined) return undefined;
     const w = where ?? a.here();
-    const acts = [...runningActions(skill)];
-    try { if (skill.activeRecipe !== undefined) acts.push(skill.activeRecipe); } catch {}
-    try { if (skill.selectedSpell !== undefined) acts.push(skill.selectedSpell); } catch {}
+    const acts = runningAll(skill);
     for (const x of acts) {
       const m = x === undefined || x === null ? undefined : a.mapOfAction(x);
       if (m !== undefined) return m !== w ? m : undefined;
@@ -1502,13 +1513,14 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   };
   /**
    * Why a Folk may not work `skillId` where it stands (6b), resource zones included: the lock ({ pos, rec, folk })
-   * from the skill rule, or with `offAction` the zoned action its hex refuses; undefined when it may.
+   * from the skill rule, or with `offAction` the zoned action its hex refuses; undefined when it may. `action`, when
+   * given, is what it is doing: its realm, not the realm you are in, says which map the work belongs to.
    */
-  const folkWorkLock = (folk, skillId, skill) => {
+  const folkWorkLock = (folk, skillId, skill, action) => {
     // A Folk with you (6c) is put down on your hex to work: your hex is the one that counts.
     const place = folk?.travel === 'with' ? state.position() : folk?.place;
     if (folk === undefined || place === null || place === undefined) return undefined;
-    const locked = lockedAt(skillId, place, folkMap(folk));
+    const locked = lockedAt(skillId, place, folkMap(folk), action);
     if (locked !== undefined) return { ...locked, folk };
     // Archaeology: the dig site it is on (or about to start) must be in reach of its hex.
     if (skillId === ARCHAEOLOGY && skill?.currentDigSite !== undefined) {
@@ -1668,7 +1680,9 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
           if (skill.stop()) { log(`stopped ${f.name}'s ${f.skillId} (${cause}): its work is on the other map (${away})`); toastFolk(folkAwayText(f.skillId, away, f)); }
           continue;
         }
-        const lock = folkWorkLock(f, f.skillId, skill);
+        // Judged by what it is doing: a Folk cutting a Melvor tree was stopped as Abyss work when you moved on the Abyss
+        // (the skill's realm follows the realm you are in; 17 Dec 2026).
+        const lock = folkWorkLock(f, f.skillId, skill, runningAction(skill));
         if (lock === undefined || !skill.stop()) continue;
         log(`stopped ${f.name}'s ${f.skillId} (${cause}) at (${lock.pos.q},${lock.pos.r}): ${lock.offDig !== undefined ? `${lock.offDig.id} out of reach` : lock.offAction === undefined ? 'the skill rule' : `${lock.offAction.id} outside its zone`}`);
         toastFolk(folkStoppedText(f.skillId, lock));

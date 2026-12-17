@@ -606,6 +606,22 @@ test('vesselsAfterRoute: one voyage step in the ship moves the ship, never the b
   assert.deepEqual([carried.boat.q, carried.boat.r, carried.boat.aboard], [19, 9, true]);
 });
 
+test('vesselsAfterRoute: one voyage step from the boat onto the big ship\'s hex takes the boat aboard', () => {
+  const ship = { hull: 'galleon', q: 24, r: -7, m: 'abyss' };
+  // Rowed out to the ship at sea.
+  const boat = { hull: 'dinghy', q: 24, r: -8, m: 'abyss', aboard: false };
+  const rowed = S.vesselsAfterRoute([{ q: 24, r: -8, m: 'abyss' }, { q: 24, r: -7, m: 'abyss' }], S.modesStartFirst(2, [{ m: 'ship' }]), boat, ship, () => undefined);
+  assert.equal(rowed.ship, ship, 'the ship stays');
+  assert.deepEqual([rowed.boat.q, rowed.boat.r, rowed.boat.aboard], [24, -7, true]);
+  // Hauled down the portage's road to where the ship waits.
+  const waiting = { ...ship, r: -4 };
+  const hauled = S.vesselsAfterRoute([{ q: 24, r: -5, m: 'abyss' }, { q: 24, r: -4, m: 'abyss' }], S.modesStartFirst(2, [{ m: 'ship' }]), { ...boat, r: -5 }, waiting, () => undefined);
+  assert.deepEqual([hauled.boat.q, hauled.boat.r, hauled.boat.aboard], [24, -4, true]);
+  // The ship sailing on from the boat's hex leaves it there, as before.
+  const sailed = S.vesselsAfterRoute([{ q: 24, r: -8, m: 'abyss' }, { q: 24, r: -9, m: 'abyss' }], S.modesStartFirst(2, [{ m: 'ship' }]), boat, { ...ship, r: -8 }, () => undefined);
+  assert.equal(sailed.boat, boat);
+});
+
 test('Pitch goes on every log of the realm once, shared lists included, and on no other realm', () => {
   const pitch = { id: 'voyage:Pitch' };
   const shared = [{ id: 'coal' }];

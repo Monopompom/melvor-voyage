@@ -244,15 +244,18 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     }
     let costs;
     try { costs = game.cartography.getTravelCosts(r.path); } catch {}
-    const counts = { land: 0, sea: 0, hops: 0, wear: 0, wears: { boat: 0, ship: 0 } };
+    // The portage's road hexes (the Abyss) are hauled, not walked: their own count, as the Set off popup's chips (17 Dec
+    // 2026: the Route row read "3 on land" where the popup read "1 on land · 2 hauled").
+    const counts = { land: 0, sea: 0, hops: 0, portage: 0, wear: 0, wears: { boat: 0, ship: 0 } };
     for (const s of steps) {
       if (s.fastTravel) counts.hops++;
       else if (s.sea) counts.sea++;
+      else if (s.portage === true) counts.portage++;
       else counts.land++;
       counts.wear += S.wearOf(s);
       counts.wears[s.vessel === 'ship' ? 'ship' : 'boat'] += S.wearOf(s);
     }
-    if (steps.length !== n) counts.land = n;
+    if (steps.length !== n) { counts.land = n; counts.portage = 0; }
     // The crew's berths and a hull hauled out to careen (build .386): refused here, with the reason, never mid-sea.
     let refused;
     try { const b = state.crew?.berthRefusal?.(steps); if (b !== undefined) refused = state.crew.berthWhy?.(b); } catch (e) { log('plan berth check failed', e); }
@@ -849,8 +852,9 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   /** A route's hexes as the Route row writes them; counts of zero drop out ("1 fast travel hop", not "0 on land · 0 at sea · 1 fast travel hop"; the UI/UX review). */
   const routeBits = (c) => {
     const parts = [];
-    if (c.land > 0 || (c.sea === 0 && c.hops === 0)) parts.push(`<span class="voyage-plan-bit"><i class="fa fa-shoe-prints"></i>${esc(t('MOD_VOY_PLAN_LAND', { count: `${c.land}` }))}</span>`);
+    if (c.land > 0 || (c.sea === 0 && c.hops === 0 && !(c.portage > 0))) parts.push(`<span class="voyage-plan-bit"><i class="fa fa-shoe-prints"></i>${esc(t('MOD_VOY_PLAN_LAND', { count: `${c.land}` }))}</span>`);
     if (c.sea > 0) parts.push(`<span class="voyage-plan-bit"><i class="fa fa-water"></i>${esc(t('MOD_VOY_PLAN_SEA', { count: `${c.sea}` }))}</span>`);
+    if (c.portage > 0) parts.push(`<span class="voyage-plan-bit"><i class="fa fa-ship"></i>${esc(t('MOD_VOY_PORTAGE_CHIP', { count: `${c.portage}` }))}</span>`);
     if (c.hops > 0) parts.push(`<span class="voyage-plan-bit"><i class="fa fa-ship"></i>${esc(t(c.hops === 1 ? 'MOD_VOY_PLAN_HOP' : 'MOD_VOY_PLAN_HOPS', { count: `${c.hops}` }))}</span>`); // one hop, singular (.308, A-23)
     return parts.join('');
   };

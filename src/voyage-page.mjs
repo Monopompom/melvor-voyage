@@ -744,7 +744,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
    */
   const seasonHtml = () => {
     const s = state.weather?.season?.();
-    if (s === undefined) return '';
+    // "Weather" off with "Abyss weather" on: no Melvor year, but the Abyss keeps its sky and wind (17 Dec 2026).
+    if (s === undefined) { const a = abyssSkyHtml(); return a === '' ? '' : `<div class="voyage-season">${a}</div>`; }
     const year = ['spring', 'summer', 'fall', 'winter'];
     // Build .296 (the user: "delete 'The north stays cold…', there is an entry in the Journal"): the season's sentence
     // and the calendar note moved to the band's tooltip; the time left sits on its own short line in the ringed cell
@@ -765,20 +766,25 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const rare = year.includes(s.key) ? '' : `<div class="voyage-season-text voyage-season-mid text-info font-w600">${icon}${esc(s.name)}${short === '' ? '' : ` · ${helpLayout.withTime('MOD_VOY_WX_PAGE_LEFT', { time: short })}`}</div>`;
     const from = s.noTown ? t('MOD_VOY_WX_NO_TOWN') : t('MOD_VOY_WX_PAGE_FROM_TOWN');
     const tip = `${t(`MOD_VOY_WX_PAGE_${s.key.toUpperCase()}`)} ${from}`;
-    // The wind (phase 5c-2): where it blows from and when it turns, with Timed travel on; centred under the year (.296).
-    const w = state.weather?.wind?.();
-    const wind = w === undefined ? '' : `<div class="voyage-season-text voyage-season-mid" title="${esc(t('MOD_VOY_WX_WIND_HINT_SHORT', state.weather?.hintVars?.() ?? {}))}"><i class="fa fa-long-arrow-alt-up voyage-wind-arrow mr-2" style="transform:rotate(${w.toward * 60}deg)" aria-hidden="true"></i>`
-      + `${esc(t('MOD_VOY_WX_WIND_FROM', { side: w.word }))} · <span class="text-muted voyage-keep">${helpLayout.withTime('MOD_VOY_WX_WIND_TURNS', { time: state.clock?.duration?.(w.msLeft) ?? '' })}</span></div>`;
     // The Abyss (the user, 16 Dec 2026: "I don't really wanna hide Melvor seasons"): the year stays, named as the Melvor
     // realm's calendar, and the Abyss's own sky (it has no seasons) sits above its wind, with when it changes.
     let realmLabel = '';
-    let skyLine = '';
     try {
       // The label whenever the Abyss is shown; the sky line only with "Abyss weather" on (sky() is undefined off).
       if (state.onAbyss?.() === true) {
         const melvor = game.defaultRealm?.name ?? '';
         if (melvor !== '') realmLabel = `<div class="voyage-season-text voyage-season-mid text-muted font-size-sm">${esc(t('MOD_VOY_WX_REALM_SEASONS', { realm: melvor }))}</div>`;
       }
+    } catch (e) { log('Abyss realm label failed', e); }
+    return `<div class="voyage-season">${realmLabel}<div class="voyage-season-year" title="${esc(tip)}">${cells}</div>${rare}${abyssSkyHtml()}</div>`;
+  };
+  /**
+   * Under the year: the Abyss's sky (only with "Abyss weather" on; sky() is undefined off) with when it changes, then
+   * the wind (phase 5c-2): where it blows from and when it turns, with Timed travel on; centred under the year (.296).
+   */
+  const abyssSkyHtml = () => {
+    let skyLine = '';
+    try {
       const sk = state.weather?.sky?.();
       if (sk !== undefined) {
         const next = state.weather.skyNextHtml?.(sk) ?? '';
@@ -786,7 +792,10 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
           + `<span class="font-w600">${esc(sk.name)}</span>${next === '' ? '' : ` · <span class="text-muted voyage-keep">${next}</span>`}</div>`;
       }
     } catch (e) { log('Abyss sky line failed', e); }
-    return `<div class="voyage-season">${realmLabel}<div class="voyage-season-year" title="${esc(tip)}">${cells}</div>${rare}${skyLine}${wind}</div>`;
+    const w = state.weather?.wind?.();
+    const wind = w === undefined ? '' : `<div class="voyage-season-text voyage-season-mid" title="${esc(t('MOD_VOY_WX_WIND_HINT_SHORT', state.weather?.hintVars?.() ?? {}))}"><i class="fa fa-long-arrow-alt-up voyage-wind-arrow mr-2" style="transform:rotate(${w.toward * 60}deg)" aria-hidden="true"></i>`
+      + `${esc(t('MOD_VOY_WX_WIND_FROM', { side: w.word }))} · <span class="text-muted voyage-keep">${helpLayout.withTime('MOD_VOY_WX_WIND_TURNS', { time: state.clock?.duration?.(w.msLeft) ?? '' })}</span></div>`;
+    return skyLine + wind;
   };
   /**
    * The Travels stats (build .146): read from what the save and the map already keep, so
