@@ -280,9 +280,11 @@ export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, l
       SwalLocale.fire({
         didRender: state.popupDidRender,
         title: getLangString('MOD_VOY_TRADER_TITLE'),
-        width: '36em', // an eighth wider than the 32em default, so the opening line fits on two lines (user feedback)
+        // The help popups' width: the opening line still fits on two lines (user feedback asked 36em, build .210).
+        width: helpLayout.HELP_WIDTH,
         // One picture on top, the trader (the coin until build .210); no "?" sign beside it (message popup layout, build .94).
-        html: helpLayout.msgHtml(lines),
+        // His greeting as a message, what he offers in one grey band under it.
+        html: helpLayout.msgHtml(lines.slice(0, 1)) + (lines.length > 1 ? helpLayout.msgBand(lines.slice(1)) : ''),
         imageUrl: art(),
         ...helpLayout.MSG_IMAGE,
         imageWidth: 112, imageHeight: 112, // the trader bigger than a message's usual 64 px (the user, build .210)

@@ -375,8 +375,8 @@ in five areas, from the Gate waters to the Void's edge, fogged until you survey 
 - **Folks** (needs a Worker Folks newer than 1.15.0) come through with you, and can live and work on the Abyss. Walking alone, courier routes and supply
   lines there need the Abyssal Walking Orders, Courier's Licence and Supply Contracts from the Shop, bought with
   Abyssal Pieces. No road crosses the portal.
-- **Abyssal levels and the skill tree.** On the Abyss, hexes travelled (and cargo runs and harbour tasks finished
-  there) pay **abyssal Voyage XP** instead of Voyage XP; Voyage gets abyssal levels up to 60 like the game's skills.
+- **Abyssal levels and the skill tree.** On the Abyss, hexes travelled (and, at a smaller rate, cargo runs and harbour
+  tasks finished there) pay **abyssal Voyage XP** instead of Voyage XP; Voyage gets abyssal levels up to 60 like the game's skills.
   Each abyssal level is a point for Voyage's skill tree (**View Skill Tree** on the Voyage page), three wings of five
   nodes and a keystone each:
   - **Course:** walking and sailing time, hexes needed a Pilotage level, storm wear, the Abyss's travel cost; keystone

@@ -347,8 +347,8 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
       t('MOD_VOY_OUTPOST_STORE_TENT', { store: `<span class="voyage-outpost-break"></span>${state.stores.icons(o.food, o.fuel)}` }),
       // Spoilage (4.4b): the tent's store goes off at half the rate of yours, the casks halving it again.
       ...spoilLine(o),
-    ]) + `<div class="voyage-outpost-share mt-3">${row('food')}${row('fuel')}</div>`
-      + `<small class="d-block text-muted mt-2">${esc(t('MOD_VOY_OUTPOST_STORE_HINT', { amounts: state.stores.amounts(cap.food, cap.fuel) }))}</small>`;
+    ]) + `<div class="voyage-section"><div class="voyage-outpost-share">${row('food')}${row('fuel')}</div>`
+      + `<small class="d-block text-muted mt-2">${esc(t('MOD_VOY_OUTPOST_STORE_HINT', { amounts: state.stores.amounts(cap.food, cap.fuel) }))}</small></div>`;
     SwalLocale.fire({
       didRender: (el) => {
         try { state.popupDidRender?.(el); } catch {}

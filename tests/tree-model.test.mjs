@@ -60,7 +60,7 @@ test('the data: every voyage: modifier on a node is declared (here or in the gea
   for (const lang of LANGS) {
     const json = JSON.parse(readFileSync(new URL(`languages/${lang}.json`, root), 'utf8'));
     for (const id of T.MODIFIERS) assert.ok(json[`MOD_VOY_MODIFIER_${id}`]?.includes('${value}'), `${lang} ${id}`);
-    for (const k of ['MOD_VOY_TREE_REPLAN', 'MOD_VOY_TREE_REPLAN_TITLE', 'MOD_VOY_TREE_REPLAN_BODY', 'MOD_VOY_TREE_REPLAN_PRICE', 'MOD_VOY_TREE_REPLAN_SHORT', 'MOD_VOY_TREE_REPLAN_GO', 'MOD_VOY_TREE_REPLAN_KEEP', 'MOD_VOY_TREE_KEYSTONE_SHUT', 'MOD_VOY_SPOIL_PART_TREE']) {
+    for (const k of ['MOD_VOY_TREE_REPLAN', 'MOD_VOY_TREE_REPLAN_TITLE', 'MOD_VOY_TREE_REPLAN_BODY', 'MOD_VOY_TREE_REPLAN_NEXT', 'MOD_VOY_TREE_REPLAN_SHORT', 'MOD_VOY_TREE_REPLAN_GO', 'MOD_VOY_TREE_REPLAN_KEEP', 'MOD_VOY_TREE_KEYSTONE_SHUT', 'MOD_VOY_SPOIL_PART_TREE']) {
       assert.equal(typeof json[k], 'string', `${lang} ${k}`);
     }
   }
@@ -227,4 +227,17 @@ test('the Abyss pays abyssal XP at a pace that reaches level 60', async () => {
   const perHex = (xpForSteps([{ water: false }]).xp + DISCOVERY_XP) * ABYSS_XP_SCALE;
   const found = hexes * perHex;
   assert.ok(found > LEVEL_60 / 3 && found < LEVEL_60 * 2 / 3, `finding the map pays ${found}`);
+});
+
+test('a job on the Abyss pays the same share of abyssal level 60 as of world level 99', async () => {
+  const { jobXP, JOB_ABYSS_XP_SCALE, ABYSS_XP_SCALE } = await import('../src/voyage-model.mjs');
+  const LEVEL_60 = 4477846601;
+  const LEVEL_99 = 13034431;
+  const run = 63000;
+  const share = jobXP(run, true) / LEVEL_60;
+  assert.ok(Math.abs(share / (run / LEVEL_99) - 1) < 0.05, `a run is ${share} of level 60`);
+  assert.ok(JOB_ABYSS_XP_SCALE < ABYSS_XP_SCALE / 50, 'jobs are scaled far below the hexes');
+  assert.equal(jobXP(run, false), run);
+  assert.equal(jobXP(0, true), 0);
+  assert.equal(jobXP(-5, true), 0);
 });

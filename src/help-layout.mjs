@@ -17,6 +17,30 @@ export const HELP_WIDTH = 'min(38rem, 96vw)'; // on a phone the same 96vw as eve
 export const msgHtml = (lines) => '<div class="voyage-msg text-center">'
   + lines.map((l) => `<div>${l}</div>`).join('') + '</div>';
 /**
+ * A message popup's lines in a grey band (17 Dec 2026, the user: popups that carry an offer or a form get bands, as
+ * Worker Folks' "While you were away"): the same centred lines, on the band, 12px under the message above it.
+ */
+export const msgBand = (lines) => `<div class="voyage-section voyage-msg text-center">${lines.map((l) => `<div>${l}</div>`).join('')}</div>`;
+/**
+ * "What happened" rows in one grey band (17 Dec 2026, the user: the Folks "While you were away" look): each row its
+ * picture, 48px in a well, and its line beside it, a thin rule between rows; one band for the whole list. `rows`:
+ * [{ src?, media?, html }]: `src` an attribute value already escaped (from splitIcon), `media` a plain URL; `html`
+ * trusted. A row without a picture keeps the well, so the lines stay in one column.
+ */
+export const picRowsHtml = (rows) => '<div class="voyage-section voyage-pic-rows text-left">'
+  + rows.map((r) => {
+    const src = r.src ?? (r.media ? esc(r.media) : undefined);
+    return `<div class="voyage-pic-row"><span class="voyage-pic-well">${src ? `<img src="${src}" alt="">` : ''}</span><div class="voyage-pic-text">${r.html}</div></div>`;
+  }).join('') + '</div>';
+/**
+ * A Welcome Back line (its icon first, `<img class="skill-icon-xs …" src="…" alt="">`, as the game writes them) split
+ * into that icon's source and the rest, for a picture row: { src, html }. A line with no icon comes back whole.
+ */
+export const splitIcon = (html) => {
+  const m = /^\s*<img class="skill-icon-xs[^"]*" src="([^"]*)" alt="">\s*/.exec(String(html));
+  return m === null ? { src: undefined, html: String(html) } : { src: m[1], html: String(html).slice(m[0].length) };
+};
+/**
  * A shown duration with the hourglass before it ("⌛ 7h 7m", build .301, the user: "sandclock icon and lowercase h, space,
  * lowercase m"). `time` is plain text.
  */
@@ -203,6 +227,10 @@ export const helpHtml = (sections, { notice = false } = {}) => `<div class="text
   `<div class="voyage-section voyage-help-section${s.warn ? ' voyage-help-warn' : ''}">`
   + `${s.head ? `<div class="voyage-help-head">${esc(s.head)}</div>` : ''}${s.body.map(item).join('')}</div>`).join('') + '</div>';
 
+/** One cost in a price band: its icon, the amount bold amber (red when `short`) and its name. `text` plain. */
+export const costHtml = (media, text, short, label) => `<span class="voyage-buy-cost">${mark.gp(media, text, short)}<span>${esc(label)}</span></span>`;
+/** The price band of every popup that charges (the buy confirm's): "Price", then the costs (costHtml) side by side. */
+export const priceBand = (costs) => `<div class="voyage-section voyage-buy-band"><div class="voyage-clock-head">${esc(getLangString('MOD_VOY_BUY_PRICE'))}</div><div class="voyage-buy-costs">${costs.join('')}</div></div>`;
 /**
  * A purchase on the Voyage page asks first (build .386; the user, 21 Oct 2026: Navigator's Charts, 300,000 GP and
  * 100 Pitch, went at once from a button beside the Shipwright's fold). The game's own "Show Shop Purchase
@@ -217,7 +245,7 @@ export const confirmBuy = ({ name, picture, didRender, costs, num: short }, yes)
   if (!ask) { yes(); return; }
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const num = typeof short === 'function' ? short : (n) => { try { return numberWithCommas(Math.floor(n)); } catch { return `${Math.floor(n)}`; } };
-  const row = (media, need, have, label) => `<span class="voyage-buy-cost">${mark.gp(media, num(need), have < need)}<span>${esc(label)}</span></span>`;
+  const row = (media, need, have, label) => costHtml(media, num(need), have < need, label);
   const rows = [];
   try {
     for (const { currency, quantity } of costs.getCurrencyQuantityArray()) if (quantity > 0) rows.push(row(currency.media, quantity, currency.amount, currency.name));
@@ -228,7 +256,7 @@ export const confirmBuy = ({ name, picture, didRender, costs, num: short }, yes)
     title: marked(t, 'MOD_VOY_BUY_TITLE', {}, { name: titleName(name) }),
     imageUrl: picture,
     ...MSG_IMAGE,
-    html: `<div class="voyage-section voyage-buy-band"><div class="voyage-clock-head">${esc(t('MOD_VOY_BUY_PRICE'))}</div><div class="voyage-buy-costs">${rows.join('')}</div></div>`,
+    html: priceBand(rows),
     showCancelButton: true,
     confirmButtonText: t('MOD_VOY_BUY_CONFIRM'),
     cancelButtonText: t('MOD_VOY_BUY_CANCEL'),

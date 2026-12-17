@@ -22,7 +22,7 @@ export function install(ctx, { state, EM, shipModel, helpLayout, rankName, short
     } catch {}
   };
   /** A Welcome Back line (the weather's list, told with the catch-up's other lines). */
-  const away = (html) => { try { state.weather?.tellAway?.(html); } catch {} };
+  const away = (html) => { try { state.weather?.tellAway?.(`<img class="skill-icon-xs mr-1" src="${esc(portrait() ?? hullPic())}" alt="">${html}`); } catch {} };
   const redraw = () => { const s = skill(); if (s !== undefined) s.renderQueue.page = true; try { state.onSettingsChange(); } catch {} };
   const { mark, marked } = helpLayout;
   /** The big ship's picture, the popup's subject at sea (the mod's icon when there is none). */

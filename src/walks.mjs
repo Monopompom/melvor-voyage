@@ -174,9 +174,9 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
    * A notice; `m` the map of the walk it is about. During the offline catch-up it waits for the Welcome Back box; while
    * you are on the other map it waits for your way back through the portal (the walk goes on meanwhile, unseen).
    */
-  const notify = (text, kind = 'info', m) => {
+  const notify = (text, kind = 'info', m, who) => {
     if (offline()) { tellAway(text, kind); return; }
-    if (awayFrom(m)) { tellElsewhere(m, text, kind); return; }
+    if (awayFrom(m)) { tellElsewhere(m, text, kind, who); return; }
     try {
       if (kind === 'danger') game.notifications.createErrorNotification('voyage:walk', text);
       else if (kind === 'success') game.notifications.createSuccessNotification('voyage:walk', text, ctx.getResourceUrl('assets/walking_orders.webp'));
@@ -283,7 +283,7 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     const where = placeText(dest, w.skillId, w.actionId);
     const skill = w.skillId === null ? undefined : game.skills.getObjectByID(w.skillId);
     const action = actionOf(w.skillId ?? '', w.actionId ?? '');
-    const say = (key, vars, kind) => { const text = t(key, { name: f.name, where, ...vars }); log(text); notify(text, kind, W.walkMap(w)); };
+    const say = (key, vars, kind) => { const text = t(key, { name: f.name, where, ...vars }); log(text); notify(text, kind, W.walkMap(w), f); };
     if (skill === undefined) { say('MOD_VOY_WALK_ARRIVED_IDLE', {}, 'info'); changed(); return; }
     // Another Folk took the skill while it walked: it waits. The one that held it when you sent it gives it up.
     const holder = a.skills().find((s) => s.id === w.skillId)?.holder ?? null;
@@ -333,16 +333,22 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
   let elsewhere = [];
   /** You are on the other map than `m` (a walk's map: 'abyss', or undefined for the world map). */
   const awayFrom = (m) => state.abyss !== undefined && (m === 'abyss' ? 'abyss' : undefined) !== state.mapM?.();
-  function tellElsewhere(m, text, kind) { if (elsewhere.length < 24) elsewhere.push({ m: m === 'abyss' ? 'abyss' : undefined, html: awayLine(text, kind) }); }
-  /** The lines kept for map `to`, the couriers' with them, and the walkers still on its roads; [] when nothing happened. */
+  /** One row of the box: the Folk's portrait (the walking orders when it has none) beside the line, its name bold. */
+  const elsewhereRow = (text, kind, folk) => {
+    const name = folk?.name === undefined || folk.name === '' ? undefined : esc(folk.name);
+    const html = name === undefined ? esc(text) : esc(text).replace(name, () => `<b>${name}</b>`);
+    return { media: folk?.portrait || ctx.getResourceUrl('assets/walking_orders.webp'), html: kind === 'danger' ? `<span class="text-warning">${html}</span>` : html };
+  };
+  function tellElsewhere(m, text, kind, folk) { if (elsewhere.length < 24) elsewhere.push({ m: m === 'abyss' ? 'abyss' : undefined, row: elsewhereRow(text, kind, folk) }); }
+  /** The rows kept for map `to` ({ media, html }), the couriers' with them, and the walkers still on its roads; [] when nothing happened. */
   const elsewhereLines = (to) => {
-    const mine = elsewhere.filter((x) => x.m === to).map((x) => x.html);
+    const mine = elsewhere.filter((x) => x.m === to).map((x) => x.row);
     elsewhere = elsewhere.filter((x) => x.m !== to);
     let trips = [];
     try { trips = state.couriers?.elsewhereLines?.(to) ?? []; } catch (e) { log('courier lines for the map failed', e); }
     const lines = [...mine, ...trips];
     if (lines.length === 0) return lines;
-    for (const { folk, walk } of walking()) if (walk.m === to) lines.push(awayLine(t('MOD_VOY_WALK_OFFLINE_STILL', { name: folk.name, to: walk.to, left: walk.leftText }), 'info'));
+    for (const { folk, walk } of walking()) if (walk.m === to) lines.push(elsewhereRow(t('MOD_VOY_WALK_OFFLINE_STILL', { name: folk.name, to: walk.to, left: walk.leftText }), 'info', folk));
     return lines;
   };
   const showElsewhere = (to) => {
@@ -354,7 +360,8 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
         didRender: state.popupDidRender,
         customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass(SWAL_CLASS) : SWAL_CLASS,
         title: t('MOD_VOY_MAP_AWAY_TITLE'),
-        html: `<div class="text-left">${lines.map((html) => `<h5 class="font-w600 mb-1">${html}</h5>`).join('')}</div>`,
+        html: helpLayout.picRowsHtml(lines),
+        width: helpLayout.HELP_WIDTH,
         confirmButtonText: t('MOD_VOY_BUTTON_OK'),
       });
     } catch (e) { log('the other map\'s lines not shown', e); }

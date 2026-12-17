@@ -180,14 +180,17 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     // The Abyss's part of a trip pays its own coin.
     if (task.ap > 0) try { state.apCurrency?.()?.add(task.ap); } catch (e) { log('task pieces failed', e); }
     // Handed in on the Abyss, a task pays abyssal Voyage XP (the skill tree's points), as its hexes do.
-    if (task.xp > 0) try { skill().payXP(task.xp, state.abyss?.here?.() === 'abyss' ? 'abyss' : undefined); } catch (e) { log('task XP failed', e); }
+    let paid = { xp: task.xp, abyssal: false };
+    // A late task pays no XP, and says which XP it missed.
+    try { const m = state.abyss?.here?.() === 'abyss' ? 'abyss' : undefined; paid = task.xp > 0 ? skill().payXP(task.xp, m) : skill().jobXP(0, m); } catch (e) { log('task XP failed', e); }
     let extra = '';
     if (rumour && Math.random() < CM.TASK_RUMOUR) {
       const item = state.charts?.giveRumour?.();
       if (item !== undefined) extra = ` ${t('MOD_VOY_TASK_AND_RUMOUR', { name: item.name })}`;
     }
-    notify(`${t(why, { gp: shortNumber(task.gp), xp: shortNumber(task.xp) })}${extra}`);
-    log(`task ${task.id} done: ${task.gp} GP, ${task.xp} XP${extra}`);
+    const abyssKey = { MOD_VOY_TASK_HANDED_IN_LATE: 'MOD_VOY_TASK_HANDED_IN_LATE_ABYSS', MOD_VOY_TASK_HANDED_IN: 'MOD_VOY_TASK_HANDED_IN_ABYSS', MOD_VOY_TASK_REACHED: 'MOD_VOY_TASK_REACHED_ABYSS' };
+    notify(`${t(paid.abyssal ? abyssKey[why] ?? why : why, { gp: shortNumber(task.gp), xp: shortNumber(paid.xp) })}${extra}`);
+    log(`task ${task.id} done: ${task.gp} GP, ${paid.xp} ${paid.abyssal ? 'abyssal ' : ''}XP${extra}`);
   };
   const waitText = (ms) => state.clock?.duration?.(ms) ?? `${Math.ceil(ms / 60000)}m`;
   const take = (id, poi) => {
@@ -307,7 +310,15 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
   };
   const payBlock = (n) => `<div class="voyage-cargo-pay"><div>${icon(game.gp.media)}${t('MOD_VOY_ENC_GP', { gp: `<b class="text-success">${shortNumber(n.gp)}</b>` })}</div>` +
     apLine(n.ap) +
-    `<div>${icon(skill()?.media)}<b class="text-success">${shortNumber(n.xp)}</b> <span data-no-skill-names>${esc(t('MOD_VOY_CARGO_XP'))}</span></div></div>`;
+    xpLine(n) + '</div>';
+  /** The task's XP as its board shows it: abyssal XP at the job scale when it ends on the Abyss. */
+  const xpLine = (n) => {
+    let job = { xp: n.xp, abyssal: false };
+    try { job = skill().jobXP(n.xp, abyssEnd(n) ? 'abyss' : undefined); } catch {}
+    return `<div>${icon(skill()?.media)}<b class="text-success">${shortNumber(job.xp)}</b> <span data-no-skill-names>${esc(t(job.abyssal ? 'MOD_VOY_CARGO_AXP' : 'MOD_VOY_CARGO_XP'))}</span></div>`;
+  };
+  /** A task ends on the Abyss: a Reach place there, or a Bring to an Abyss harbour. */
+  const abyssEnd = (n) => (n.k === 'reach' ? n.m === 'abyss' : ports.find((p) => p.poi === n.to)?.m === 'abyss');
   const row = (n, lines, act, cls = '') => `<div class="voyage-cargo-row ${cls}">${art(n)}<div class="voyage-cargo-mid">${lines.join('')}</div>${payBlock(n)}<div class="voyage-cargo-act">${act}</div></div>`;
 
   /** The task's deadline line: the time left, or late in red; '' with none. */

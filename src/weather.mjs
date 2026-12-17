@@ -365,7 +365,9 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
         if (lines.length === 0) return;
         const fire = () => SwalLocale.fire({
           title: t('MISC_STRING_3'),
-          html: helpLayout.msgHtml(lines),
+          // One band of rows, each with its picture (the line's own icon), as Worker Folks' away popup (17 Dec 2026).
+          html: helpLayout.picRowsHtml(lines.map(helpLayout.splitIcon)),
+          width: helpLayout.HELP_WIDTH,
           confirmButtonText: t('MOD_VOY_BUTTON_GOT_IT'),
           imageUrl: ctx.getResourceUrl('assets/icon.webp'),
           ...helpLayout.MSG_IMAGE,
@@ -444,8 +446,10 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
     stormAway = undefined;
     if (a !== undefined) {
       const red = (x) => `<span class="text-danger">${x}</span>`;
-      if (a.hexes > 0) lines.push(`${red(esc(t('MOD_VOY_STORM_AWAY_HEAD')))}: ${esc(t(a.pushes > 0 ? 'MOD_VOY_STORM_AWAY_PUSHED' : 'MOD_VOY_STORM_AWAY', { hexes: `${a.hexes}`, wear: `${a.wear}`, pushes: `${a.pushes}` }))}`);
-      for (const [kind, w] of Object.entries(a.lying)) lines.push(`${red(esc(t('MOD_VOY_STORM_AWAY_LYING_HEAD')))}: ${esc(t('MOD_VOY_STORM_AWAY_LYING', { hull: state.ship?.hullName?.(state.ship?.vessel?.(kind)) ?? '', wear: `${w}` }))}`);
+      // The hull's wear picture first, as every Welcome Back line has its icon (and the away popup's row its picture).
+      const pic = `<img class="skill-icon-xs mr-1" src="${esc(ctx.getResourceUrl('assets/hull_condition.webp'))}" alt="">`;
+      if (a.hexes > 0) lines.push(`${pic}${red(esc(t('MOD_VOY_STORM_AWAY_HEAD')))}: ${esc(t(a.pushes > 0 ? 'MOD_VOY_STORM_AWAY_PUSHED' : 'MOD_VOY_STORM_AWAY', { hexes: `${a.hexes}`, wear: `${a.wear}`, pushes: `${a.pushes}` }))}`);
+      for (const [kind, w] of Object.entries(a.lying)) lines.push(`${pic}${red(esc(t('MOD_VOY_STORM_AWAY_LYING_HEAD')))}: ${esc(t('MOD_VOY_STORM_AWAY_LYING', { hull: state.ship?.hullName?.(state.ship?.vessel?.(kind)) ?? '', wear: `${w}` }))}`);
     }
     return lines;
   }

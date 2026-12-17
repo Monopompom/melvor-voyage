@@ -659,12 +659,12 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
 
   // ---- Welcome Back: one line a courier, under the game's own -----------------------------------------------------
   /** One courier's line, as html: its trips to the bank, the items, the fares. Undefined for a Folk that is gone. */
-  const tallyLine = (id, x) => {
+  const tallyLine = (id, x, plain = false) => {
     const name = folksApi()?.folkById(id)?.name;
     if (name === undefined) return undefined;
     const media = esc(ctx.getResourceUrl('assets/couriers_licence.webp'));
     const good = (s) => `<span class="text-success">${esc(s)}</span>`;
-    const who = `<span class="text-nowrap"><img class="skill-icon-xs" src="${media}" alt=""> ${esc(name)}</span>`;
+    const who = plain ? `<b>${esc(name)}</b>` : `<span class="text-nowrap"><img class="skill-icon-xs" src="${media}" alt=""> ${esc(name)}</span>`;
     const gp = good(N.shortNumber(x.fares));
     return x.trips === 0 ? t('MOD_VOY_COURIER_OFFLINE_FARES_ONLY', { name: who, gp }) : t(x.fares > 0 ? 'MOD_VOY_COURIER_OFFLINE_FARES' : 'MOD_VOY_COURIER_OFFLINE', {
       name: who,
@@ -690,14 +690,17 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
       } catch (e) { log('courier offline lines failed', e); }
     });
   } catch (e) { log('courier offline summary not patched', e); }
-  /** The lines of the couriers that worked map `to` while you were on the other one, taken (walks.mjs shows them). */
+  /**
+   * The rows of the couriers that worked map `to` while you were on the other one, taken (walks.mjs shows them):
+   * { media: the Folk's portrait, or the licence; html }.
+   */
   const elsewhereLines = (to) => {
     const out = [];
     for (const [id, x] of [...elsewhereTally]) {
       if (x.m !== to) continue;
       elsewhereTally.delete(id);
-      const html = tallyLine(id, x);
-      if (html !== undefined && out.length < 12) out.push(html);
+      const html = tallyLine(id, x, true);
+      if (html !== undefined && out.length < 12) out.push({ media: folksApi()?.folkById(id)?.portrait || ctx.getResourceUrl('assets/couriers_licence.webp'), html });
     }
     return out;
   };

@@ -48,7 +48,7 @@ export async function register(ctx, { ita, log }) {
   }
 }
 
-export function install(ctx, { state, T, log, SWAL_CLASS }) {
+export function install(ctx, { state, T, helpLayout, log, SWAL_CLASS }) {
   const skill = state.voyageSkill?.();
   const tree = skill?.skillTrees?.getObjectByID(T.TREE_ID);
   if (skill === undefined || tree === undefined) { state.tree = undefined; return undefined; }
@@ -180,15 +180,19 @@ export function install(ctx, { state, T, log, SWAL_CLASS }) {
     const next = T.replanPrice(replans() + 1);
     const have = ap()?.amount ?? 0;
     const short = have < price;
-    const html = `<p class="mb-1">${esc(t('MOD_VOY_TREE_REPLAN_BODY', { points: fmt(back) }))}</p>` +
-      `<p class="mb-1">${esc(t('MOD_VOY_TREE_REPLAN_PRICE', { price: apText(price), next: apText(next) }))}</p>` +
-      (short ? `<p class="mb-0 text-danger">${esc(t('MOD_VOY_TREE_REPLAN_SHORT', { have: apText(have) }))}</p>` : '');
+    // What it does, then the price in a grey band as the shop's own confirm shows it (red when short), then the next one.
+    const coin = ap();
+    const html = helpLayout.msgHtml([esc(t('MOD_VOY_TREE_REPLAN_BODY', { points: fmt(back) }))])
+      + helpLayout.priceBand([helpLayout.costHtml(coin?.media ?? '', fmt(price), short, coin?.name ?? '')])
+      + helpLayout.msgHtml([esc(t('MOD_VOY_TREE_REPLAN_NEXT', { next: apText(next) })),
+        ...(short ? [`<span class="text-danger">${esc(t('MOD_VOY_TREE_REPLAN_SHORT', { have: apText(have) }))}</span>`] : [])]);
     // The tree window stays open beneath the popup; the game's own node popup does the same.
     SwalLocale.fire({
       didRender: state.popupDidRender,
       customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass(SWAL_CLASS) : SWAL_CLASS,
       title: getLangString('MOD_VOY_TREE_REPLAN_TITLE'),
       html,
+      width: helpLayout.HELP_WIDTH,
       showConfirmButton: !short,
       showCancelButton: true,
       confirmButtonText: getLangString('MOD_VOY_TREE_REPLAN_GO'),

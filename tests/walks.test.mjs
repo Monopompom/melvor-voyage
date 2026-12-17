@@ -63,7 +63,9 @@ function setup({ version = 17, onAbyss = true } = {}) {
     journal: { finds: () => [{ id: 'act', skillId: 'sk', action: { name: 'Ore' }, found: [{ q: 2, r: 0, m: 'abyss' }, { q: 2, r: 0 }] }] },
     mapSwitchHooks: hooks,
   };
-  const out = install(ctx, { state, W, S, C, helpLayout: {}, log: () => {} });
+  // The box's rows as the picture-row layout gets them: a picture and the line.
+  const helpLayout = { picRowsHtml: (rows) => rows.map((r) => `[${r.media}] ${r.html}`).join('\n'), HELP_WIDTH: 'min(38rem, 96vw)' };
+  const out = install(ctx, { state, W, S, C, helpLayout, log: () => {} });
   return { out, api, folks, skill, state, hooks, at: (t) => { now = t; } };
 }
 
@@ -90,7 +92,7 @@ test('a world walk ends while you are on the Abyss: no toast, one box on your wa
   folks.set('f2', { id: 'f2', name: 'Mira', tier: 'Newbie', travel: 'walking', place: { q: 0, r: 0 } });
   skill.record.walks = { f2: { from: { q: 0, r: 0 }, road: [{ q: 1, r: 0, cls: 'grasslands', ms: 1000 }], start: 0, skillId: null, seen: 0 } };
   // The couriers hand their lines over once, as courier.mjs does.
-  let courierLines = ['courier line'];
+  let courierLines = [{ media: 'mira.webp', html: 'courier line' }];
   state.couriers = { elsewhereLines: (to) => { if (to !== undefined) return []; const x = courierLines; courierLines = []; return x; } };
   notes.length = 0;
   boxes.length = 0;
@@ -106,7 +108,9 @@ test('a world walk ends while you are on the Abyss: no toast, one box on your wa
   assert.equal(boxes.length, 1);
   assert.equal(boxes[0].title, 'MOD_VOY_MAP_AWAY_TITLE');
   assert.match(boxes[0].html, /MOD_VOY_WALK_ARRIVED_IDLE/);
-  assert.match(boxes[0].html, /courier line/);
+  assert.match(boxes[0].html, /\[mira\.webp\] courier line/);
+  assert.match(boxes[0].html, /\[assets\/walking_orders\.webp\] MOD_VOY_WALK_ARRIVED_IDLE/, 'a Folk with no portrait gets the walking orders');
+  assert.match(boxes[0].html, /<b>Mira<\/b>/, 'the name bold');
   // Told once.
   for (const h of hooks) h('abyss', undefined);
   assert.equal(boxes.length, 1);

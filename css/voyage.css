@@ -336,6 +336,8 @@ div:has(> .voyage-stores-note:not(.d-none)) { flex-wrap: wrap; }
 .voyage-stores-icons img:first-child { margin-left: 0; }
 /* Each icon with its amount, never parted; the fuel's icon keeps its gap after the food. */
 .voyage-stores-pair { white-space: nowrap; }
+/* In a message line the pairs may part (a tent of 123M food at 375 px ran past the popup); each pair stays whole. */
+.voyage-msg .voyage-stores-icons { white-space: normal; }
 .voyage-stores-pair + .voyage-stores-pair img:first-child { margin-left: 4px; }
 /* The forage row in the Travel Cost box (build .554): its numbers a little off their icons, as the cost rows' are. */
 .voyage-stores-row .voyage-stores-pair img { margin-right: 4px; }
@@ -649,6 +651,16 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
    padding; on a page or the map panel they stay 8px. */
 .swal2-popup .voyage-section { padding: 20px; }
 .swal2-popup .voyage-section + .voyage-section { margin-top: 12px; }
+/* A message's lines, then its band (msgBand, priceBand), and back: 12px, as between bands (17 Dec 2026). */
+.swal2-popup .voyage-msg + .voyage-section, .swal2-popup .voyage-section + .voyage-msg { margin-top: 12px; }
+.swal2-popup .voyage-section small { text-wrap: pretty; }
+/* "What happened" rows in one band (picRowsHtml; the Folks "While you were away" look, 17 Dec 2026): the picture 48px
+   in a well, its line beside it, a soft rule between rows. */
+.voyage-pic-row { display: flex; align-items: center; gap: 12px; line-height: 1.45; }
+.voyage-pic-row + .voyage-pic-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--voyage-rule-soft); }
+.voyage-pic-well { flex: none; width: 48px; height: 48px; border-radius: 6px; background: var(--voyage-well); overflow: hidden; }
+.voyage-pic-well img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.voyage-pic-text { flex: 1; min-width: 0; text-wrap: pretty; }
 /* Skill names in popups: the skill's icon, then the name in bold (src/skill-names.mjs). */
 .voyage-skill-name { white-space: nowrap; }
 .voyage-skill-name-icon { width: 1.15em; height: 1.15em; margin-right: .25em; vertical-align: -0.2em; }

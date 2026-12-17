@@ -163,14 +163,23 @@ export function createVoyageClass({ model, log }) {
     }
 
     /**
-     * Pays a job's XP (a cargo run, a harbour task): on the Abyss (`m` 'abyss') as abyssal Voyage XP at the Abyss's
-     * scale, as its hexes are; elsewhere, or without abyssal levels, as Voyage XP. Returns true when it went abyssal.
+     * What a job's XP (a cargo run, a harbour task) pays on map `m`, without paying it: `{ xp, abyssal }`. On the Abyss
+     * ('abyss') abyssal Voyage XP at the job scale (voyage-model JOB_ABYSS_XP_SCALE); elsewhere, or without abyssal
+     * levels, Voyage XP.
      */
+    jobXP(xp, m = undefined) {
+      const abyssal = m === 'abyss' && this.hasAbyssalLevels === true;
+      return { xp: model.jobXP(xp, abyssal), abyssal };
+    }
+
+    /** Pays a job's XP on map `m` (as jobXP says) and returns what it paid: `{ xp, abyssal }`. */
     payXP(xp, m = undefined) {
-      if (!(xp > 0)) return false;
-      if (m === 'abyss' && this.hasAbyssalLevels === true) { this.addAbyssalXP(Math.round(xp * model.ABYSS_XP_SCALE)); return true; }
-      this.addXP(xp);
-      return false;
+      const paid = this.jobXP(xp, m);
+      if (paid.xp > 0) {
+        if (paid.abyssal) this.addAbyssalXP(paid.xp);
+        else this.addXP(paid.xp);
+      }
+      return paid;
     }
 
     /**

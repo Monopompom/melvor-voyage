@@ -64,6 +64,8 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   const regionsNow = () => (regionMap ??= M.regions(hexes));
   const portRec = new Map([...M.portsOf(hexes), ...harbours].map((p) => [p.poi, p]));
   const isHarbour = (poi) => portRec.get(poi)?.m === 'abyss';
+  /** What a job's XP pays when delivered at port `to`: abyssal XP at an Abyss harbour (voyage-skill jobXP). */
+  const jobXP = (xp, to) => { try { return skill().jobXP(xp, isHarbour(to) ? 'abyss' : undefined); } catch { return { xp, abyssal: false }; } };
   /** Whether a run between two ports goes through the portal. */
   const crosses = (a, b) => (portRec.get(a)?.m === 'abyss') !== (portRec.get(b)?.m === 'abyss');
   // A port's hexes are read on its own map's table and game map, wherever the player stands.
@@ -265,7 +267,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   const untilNext = () => {
     const ms = (M.seasonOf(Date.now()) + 1) * M.SEASON_MS - Date.now();
     const h = Math.max(1, Math.ceil(ms / 3600000));
-    return h >= 24 ? t('MOD_VOY_CARGO_IN_DAYS', { d: `${Math.floor(h / 24)}`, h: `${h % 24}` }) : t('MOD_VOY_CARGO_IN_HOURS', { h: `${h}` });
+    return h >= 48 ? t('MOD_VOY_CARGO_IN_DAYS', { d: `${Math.floor(h / 24)}`, h: `${h % 24}` }) : t('MOD_VOY_CARGO_IN_HOURS', { h: `${h}` });
   };
 
   /** A dungeon clear: a chance of one more request at a port near it. */
@@ -475,11 +477,11 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     // A blockade on the sea of either port (round 6): the run pays more while it holds.
     try { gp = state.happenings?.cargoPay?.(run, gp) ?? gp; } catch {}
     game.gp.add(gp);
-    // Delivered on the Abyss, the run pays abyssal Voyage XP (the skill tree's points), as its hexes do.
-    let abyssal = false;
-    if (xp > 0) try { abyssal = skill().payXP(xp, state.abyss?.here?.() === 'abyss' ? 'abyss' : undefined); } catch (e) { log('cargo XP failed', e); }
+    // Delivered on the Abyss, the run pays abyssal Voyage XP (the skill tree's points) at the job scale.
+    let paid = { xp, abyssal: false };
+    if (xp > 0) try { paid = skill().payXP(xp, state.abyss?.here?.() === 'abyss' ? 'abyss' : undefined); } catch (e) { log('cargo XP failed', e); }
     // On the receipt of the voyage that ended here (its XP line counts Voyage XP only).
-    try { state.clock?.paid?.(gp, abyssal ? 0 : xp); } catch {}
+    try { state.clock?.paid?.(gp, paid.abyssal ? 0 : xp); } catch {}
     if (M.finished(run)) c.runs = c.runs.filter((r) => r !== run);
     // Now and then the port's sea chart comes with the pay.
     try { state.charts?.rollDelivery?.(run.to); } catch (e) { log('delivery chart failed', e); }
@@ -487,8 +489,11 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     try { state.treasure?.rollWreck?.(run.to); } catch (e) { log('delivery map failed', e); }
     changed();
     usedPort(run.to, 'deliver');
-    notify(t(late ? 'MOD_VOY_CARGO_DELIVERED_LATE' : M.finished(run) ? 'MOD_VOY_CARGO_DELIVERED_DONE' : 'MOD_VOY_CARGO_DELIVERED', { n: `${k}`, what: containerWord(run.c, k), gp: shortNumber(gp), xp: shortNumber(xp) }), late ? 'info' : 'success');
-    log(`cargo ${run.id}: delivered ${k} for ${gp} GP, ${xp} XP${late ? ' (late)' : ''}`);
+    const key = late ? 'MOD_VOY_CARGO_DELIVERED_LATE' : M.finished(run) ? 'MOD_VOY_CARGO_DELIVERED_DONE' : 'MOD_VOY_CARGO_DELIVERED';
+    const abyssLate = late && state.abyss?.here?.() === 'abyss' && skill()?.hasAbyssalLevels === true;
+    const abyssKey = { MOD_VOY_CARGO_DELIVERED_LATE: 'MOD_VOY_CARGO_DELIVERED_LATE_ABYSS', MOD_VOY_CARGO_DELIVERED_DONE: 'MOD_VOY_CARGO_DELIVERED_DONE_ABYSS', MOD_VOY_CARGO_DELIVERED: 'MOD_VOY_CARGO_DELIVERED_ABYSS' };
+    notify(t(paid.abyssal || abyssLate ? abyssKey[key] : key, { n: `${k}`, what: containerWord(run.c, k), gp: shortNumber(gp), xp: shortNumber(paid.xp) }), late ? 'info' : 'success');
+    log(`cargo ${run.id}: delivered ${k} for ${gp} GP, ${paid.xp} ${paid.abyssal ? 'abyssal ' : ''}XP${late ? ' (late)' : ''}`);
     return true;
   };
   /** What dropping a run fetches, and why it can't be dropped here: { gp, k, why }. */
@@ -537,11 +542,12 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   // block's (the UI/UX review, 7 Dec 2026); a late run has no XP line.
   const payBlock = (q) => {
     const left = q.n - (q.done ?? 0);
+    const job = jobXP(left * q.xp, q.to);
     const run = q.done !== undefined;
     const basis = run ? (q.n > 1 ? t('MOD_VOY_CARGO_FOR_LEFT', { k: `${left}`, what: containerWord(q.c, left) }) : '')
       : q.n > 1 ? t('MOD_VOY_CARGO_PER', { what: containerWord(q.c, 1) }) : '';
     return `<div class="voyage-cargo-pay"><div>${icon(game.gp.media)}${t('MOD_VOY_ENC_GP', { gp: `<b class="text-success">${shortNumber(left * q.gp)}</b>` })}</div>` +
-      (q.xp > 0 ? `<div>${icon(skill()?.media)}<b class="text-success">${shortNumber(left * q.xp)}</b> <span data-no-skill-names>${esc(t('MOD_VOY_CARGO_XP'))}</span></div>` : '') +
+      (q.xp > 0 ? `<div>${icon(skill()?.media)}<b class="text-success">${shortNumber(job.xp)}</b> <span data-no-skill-names>${esc(t(job.abyssal ? 'MOD_VOY_CARGO_AXP' : 'MOD_VOY_CARGO_XP'))}</span></div>` : '') +
       (basis !== '' ? `<div class="text-muted">${esc(basis)}</div>` : '') + '</div>';
   };
   const button = (cls, label, attrs, why) => (why === undefined
@@ -796,10 +802,10 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
         const left = run.n - run.done;
         const late = M.isLate(run, Date.now());
         const pays = late ? t('MOD_VOY_CARGO_PAYS_LEFT_LATE', { gp: shortNumber(left * M.latePer(run)), k: `${left}`, what: containerWord(run.c, left) })
-          : t('MOD_VOY_CARGO_PAYS_LEFT', { gp: shortNumber(left * run.gp), xp: shortNumber(left * run.xp), k: `${left}`, what: containerWord(run.c, left) });
+          : t(jobXP(left * run.xp, run.to).abyssal ? 'MOD_VOY_CARGO_PAYS_LEFT_ABYSS' : 'MOD_VOY_CARGO_PAYS_LEFT', { gp: shortNumber(left * run.gp), xp: shortNumber(jobXP(left * run.xp, run.to).xp), k: `${left}`, what: containerWord(run.c, left) });
         // The pay as the game's icons and numbers at the row's right, its sentence the tooltip (the UI/UX scan, 15 Dec 2026).
-        pay = `<span class="voyage-errand-pay" title="${esc(pays)}">${icon(game.gp.media)}<b class="text-success">${shortNumber(left * (late ? M.latePer(run) : run.gp))}</b>`
-          + (late || !(run.xp > 0) ? '' : ` ${icon(skill()?.media)}<b class="text-success">${shortNumber(left * run.xp)}</b>`) + '</span>';
+        pay = `<span class="voyage-errand-pay" title="${esc(pays.replace(/<\/?b>/g, ''))}">${icon(game.gp.media)}<b class="text-success">${shortNumber(left * (late ? M.latePer(run) : run.gp))}</b>`
+          + (late || !(run.xp > 0) ? '' : ` ${icon(skill()?.media)}<b class="text-success">${shortNumber(jobXP(left * run.xp, run.to).xp)}</b>`) + '</span>';
         line = `<div class="text-muted">${toLoad ? esc(t('MOD_VOY_CARGO_TO_LOAD', { port: portName(run.from) })) : t(crosses(run.from, run.to) ? 'MOD_VOY_CARGO_HEXES_CROSS' : 'MOD_VOY_CARGO_HEXES', { hexes: `${run.hexes}` })}</div>`;
         act = `<button type="button" class="btn btn-sm btn-outline-info" data-cargo-page="plan" data-poi="${esc(goTo)}">${esc(planLabel)}</button>`;
       }

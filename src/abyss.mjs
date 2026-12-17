@@ -86,6 +86,14 @@ export function install(ctx, { state, terrainMod, map, table, zoneTable, log, SW
     return undefined;
   };
 
+  /** Lets go of the shown map's picked hex as the game does on a second tap: its highlight, panel and path go. */
+  const unselect = () => {
+    try {
+      const hex = cart()?.activeMap?.selectedHex;
+      if (hex !== undefined) cart().deselectHexOnClick(hex);
+    } catch (e) { log('hex unselect failed', e); }
+  };
+
   /** Steps through: the ship comes along (ship.mjs), the map and the realm switch. */
   const step = async (dir) => {
     const why = blocked();
@@ -96,6 +104,8 @@ export function install(ctx, { state, terrainMod, map, table, zoneTable, log, SW
     state.portalSwitching = { dir, from: from.playerPosition };
     try {
       try { state.ship?.beforePortal?.(dir); } catch (e) { log('ship before portal failed', e); }
+      // A hex picked on the map left behind would keep its panel open over the new map: let it go first.
+      unselect();
       // The game switches the map first and draws it after; the drawing throws when the map page was never opened
       // this session (its marker art isn't loaded). The switch stands then, so the ship and the rest still follow.
       try { await cart().goToWorldMapOnClick({ destination: dest }); } catch (e) {
@@ -107,6 +117,8 @@ export function install(ctx, { state, terrainMod, map, table, zoneTable, log, SW
       state.portalSwitching = undefined;
     }
     try { state.ship?.afterPortal?.(dir); } catch (e) { log('ship after portal failed', e); }
+    // And one the new map kept from the last visit.
+    unselect();
     state.knowledge?.bump?.();
     try {
       const realm = dir === 'in' ? realmOf(ABYSSAL_REALM) : game.defaultRealm;

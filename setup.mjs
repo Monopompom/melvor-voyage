@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-17.815';
+export const BUILD = '2026-12-17.817';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -625,7 +625,7 @@ export async function setup(ctx) {
   const installTree = () => {
     if (!treeOk || state.tree !== undefined) return;
     try {
-      if (treeMod.install(ctx, { state, T: treeModel, log, SWAL_CLASS: { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' } }) === undefined) log('skill tree not found yet');
+      if (treeMod.install(ctx, { state, T: treeModel, helpLayout, log, SWAL_CLASS: { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' } }) === undefined) log('skill tree not found yet');
     } catch (e) { console.error('[Voyage] the skill tree failed to install; its effects are off', e); state.tree = undefined; }
   };
   ctx.onModsLoaded(installTree);

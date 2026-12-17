@@ -357,6 +357,14 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
   /** The price as marked words (icon and figure per coin); the GP mark alone on the world map. */
   const towMark = (tow) => (tow.ap > 0 && apc() !== undefined
     ? `${mark.gp(apc().media, shortNumber(tow.ap), apc().amount < tow.ap)}${tow.gp > 0 ? `${esc(t('MOD_VOY_PRICE_PLUS'))}${gpMark(tow.gp)}` : ''}` : gpMark(tow.gp));
+  /** The price as the price band's rows: Abyssal Pieces first on the Abyss, then GP when any. */
+  const towCosts = (tow) => {
+    const pieces = tow.ap > 0 ? apc() : undefined;
+    return [
+      ...(pieces !== undefined ? [helpLayout.costHtml(pieces.media, shortNumber(tow.ap), pieces.amount < tow.ap, pieces.name)] : []),
+      ...(tow.gp > 0 || pieces === undefined ? [helpLayout.costHtml(game.gp.media, shortNumber(tow.gp), game.gp.amount < tow.gp, game.gp.name)] : []),
+    ];
+  };
   /** The price in plain words ("1,500 Abyssal Pieces + 2M GP"). */
   const towText = (tow) => state.clock?.priceText?.(tow) ?? t('MOD_VOY_PRICE_COIN', { n: shortNumber(tow.gp), coin: game.gp.name });
   /** Why the tow can't be paid, in the coins it costs. */
@@ -403,12 +411,11 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
     const name = portName(tow.port);
     swal({
       title: t('MOD_VOY_ADRIFT_TOW_TITLE'),
-      html: helpLayout.msgHtml([
-        tow.ap > 0
-          ? marked(t, 'MOD_VOY_ADRIFT_TOW_ASK_PRICE', { hexes: hexes(tow.hexes) }, { name: mark.name(name), time: mark.time(duration(tow.ms)), price: towMark(tow) })
-          : marked(t, 'MOD_VOY_ADRIFT_TOW_ASK', { hexes: hexes(tow.hexes) }, { name: mark.name(name), time: mark.time(duration(tow.ms)), gp: gpMark(tow.gp) }),
-        esc(t('MOD_VOY_ADRIFT_TOW_RULES')),
-      ]),
+      // The way as a message, the price in a grey band as the shop's own confirm shows it (red when short), then the rules.
+      html: helpLayout.msgHtml([marked(t, 'MOD_VOY_ADRIFT_TOW_WAY', { hexes: hexes(tow.hexes) }, { name: mark.name(name), time: mark.time(duration(tow.ms)) })])
+        + helpLayout.priceBand(towCosts(tow))
+        + helpLayout.msgHtml([esc(t('MOD_VOY_ADRIFT_TOW_RULES'))]),
+      width: helpLayout.HELP_WIDTH,
       imageUrl: hullArt(),
       ...helpLayout.MSG_IMAGE,
       showCancelButton: true,

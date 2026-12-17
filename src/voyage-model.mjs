@@ -27,6 +27,14 @@ export const DISCOVERY_XP = 100;
  * earns a few million an hour, as the game's abyssal skills do, and finding every hex pays about half of level 60.
  */
 export const ABYSS_XP_SCALE = 30000;
+/**
+ * A job's XP (a cargo run, a harbour task) paid on the Abyss as abyssal XP, times this (the user, 17 Dec 2026). A job
+ * pays far more world XP than a step, so the hexes' ×30,000 made one run worth ~1.9B, about the whole map. ×350 gives a
+ * job the same share of abyssal level 60 (4.48B) as of world level 99 (13.0M).
+ */
+export const JOB_ABYSS_XP_SCALE = 350;
+/** What a job pays: abyssal XP at the job scale when `abyssal`, else its own XP. Whole XP. */
+export const jobXP = (xp, abyssal) => (abyssal ? Math.round((xp > 0 ? xp : 0) * JOB_ABYSS_XP_SCALE) : Math.round(xp > 0 ? xp : 0));
 /** Each Voyage level cuts the game's hex travel cost by this many percent (4.26): -15% at 30, -49.5% at 99. */
 export const TRAVEL_DISCOUNT_PER_LEVEL = 0.5;
 /** The travel discount in percent at a Voyage level (a positive number; the modifier is its negative). */

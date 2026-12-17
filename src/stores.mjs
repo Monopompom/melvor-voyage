@@ -348,10 +348,11 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
    */
   const offerRescue = (help, lines) => {
     if (lines.length === 0) lines.push(t('MOD_VOY_PANEL_HUNGRY_HINT')); // from the panel: what is wrong first (.308, B-45)
-    lines.push(t('MOD_VOY_STORES_RESCUE', { hexes: hexes(help.steps), dir: t(`MOD_VOY_DIR_${help.dir}`) }));
     swal({
-      // The trader's own portrait, as in his stranded popup (trader.mjs; build .259, it was the "?" sign).
-      title: t('MOD_VOY_STORES_RESCUE_TITLE'), html: body(lines), showCancelButton: true, width: '36em', // as the trader's popup (.308, B-43/B-44)
+      // The trader's own portrait, as in his stranded popup (trader.mjs; build .259, it was the "?" sign). What is wrong
+      // as a message, his offer in a grey band under it; the trader's popup width (.308, B-43/B-44).
+      title: t('MOD_VOY_STORES_RESCUE_TITLE'), showCancelButton: true, width: helpLayout.HELP_WIDTH,
+      html: body(lines) + helpLayout.msgBand([t('MOD_VOY_STORES_RESCUE', { hexes: hexes(help.steps), dir: t(`MOD_VOY_DIR_${help.dir}`) })]),
       ...(state.trader?.art !== undefined ? { imageUrl: state.trader.art(), ...helpLayout.MSG_IMAGE, imageWidth: 112, imageHeight: 112 } : { icon: 'question' }),
       confirmButtonText: t('MOD_VOY_STORES_RESCUE_BUTTON'), cancelButtonText: t('MOD_VOY_TRADER_BUTTON_NOT_NOW'),
     }).then((r) => {
