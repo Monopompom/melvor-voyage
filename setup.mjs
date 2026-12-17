@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-17.826';
+export const BUILD = '2026-12-17.827';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -29,7 +29,7 @@ export async function setup(ctx) {
   console.info(`[Voyage] Far Shores — build ${BUILD}`);
   // Every player-facing text comes from languages/<code>.json (Translatable text); merged before anything reads it.
   const { mergeLang, overEnglish, quoteNamesFor, TEXT_ITEMS, TEXT_SHOP } = await ctx.loadModule('src/lang-merge.mjs');
-  await (await ctx.loadModule('src/lang.mjs')).install(ctx, { mergeLang, overEnglish, quoteNamesFor });
+  const { onLanguage } = await (await ctx.loadModule('src/lang.mjs')).install(ctx, { mergeLang, overEnglish, quoteNamesFor });
 
   // Hard requirement: Atlas of Discovery. Without it the mod registers nothing and never throws.
   const hasAoD = () => {
@@ -65,6 +65,8 @@ export async function setup(ctx) {
     ctx.gameData.buildPackage((pkg) => { pkg.skills.add(Voyage); }).add();
     await ctx.gameData.addPackage('data/skill.json');
     // Milestone names: MOD_VOY_MILESTONE_<n>, n = 1.. in model.COMPASS_STAGES order (data/skill.json keeps the English).
+    // Matched once by level and English name; each one's key is kept, so a language switch names it again.
+    const milestoneKeys = [];
     try {
       game.skills.getObjectByID(model.SKILL_ID)?.milestones.forEach((m) => {
         const i = model.COMPASS_STAGES.findIndex((stage) => stage.level === m.level);
@@ -72,7 +74,7 @@ export async function setup(ctx) {
         // Build .150: the brig (a purchase, not an upgrade) the same way.
         const up = Object.entries({ ...shipModel.UPGRADES, ...shipModel.BIG_SHIPS }).find(([, u]) => u.level === m.level && u.milestone === m._name);
         if (up !== undefined) {
-          m._name = getLangString(`MOD_VOY_MILESTONE_${up[0].toUpperCase()}`);
+          milestoneKeys.push([m, `MOD_VOY_MILESTONE_${up[0].toUpperCase()}`]);
           const url = ctx.getResourceUrl(shipModel.HULLS[up[0]].media);
           Object.defineProperty(m, 'media', { get: () => url, configurable: true });
         } else if (m._name === outpostModel.OUTPOST_MILESTONES.first || m._name === outpostModel.OUTPOST_MILESTONES.more) {
@@ -86,30 +88,31 @@ export async function setup(ctx) {
           Object.defineProperty(m, '_name', { get: () => getLangString(folksOn() ? key : noFolks), configurable: true });
           const url = ctx.getResourceUrl('assets/tent.webp');
           Object.defineProperty(m, 'media', { get: () => url, configurable: true });
-        } else if (i >= 0 && m._milestoneID === undefined && '_name' in m) m._name = getLangString(`MOD_VOY_MILESTONE_${i + 1}`);
+        } else if (i >= 0 && m._milestoneID === undefined && '_name' in m) milestoneKeys.push([m, `MOD_VOY_MILESTONE_${i + 1}`]);
         // The balance pass: 55 and 60 hold two milestones each, so these are matched by their English names too.
         else if (model.FREE_CHART_LEVELS.includes(m.level) && m._name === 'Journal: Chart one country') {
-          m._name = getLangString('MOD_VOY_MILESTONE_CHART');
+          milestoneKeys.push([m, 'MOD_VOY_MILESTONE_CHART']);
           // The game resolves a custom milestone's media against its own CDN (assets.getURI): the journal icon is ours.
           const url = ctx.getResourceUrl('assets/journal.webp');
           Object.defineProperty(m, 'media', { get: () => url, configurable: true });
         } else if (shipModel.HOLD_ROW_LEVELS.includes(m.level) && m._name === 'Hold: A new row of six crates') {
           // Build .134: the hold grows a row of six crates.
-          m._name = getLangString('MOD_VOY_MILESTONE_HOLD');
+          milestoneKeys.push([m, 'MOD_VOY_MILESTONE_HOLD']);
           const url = ctx.getResourceUrl('assets/hull_dinghy.webp');
           Object.defineProperty(m, 'media', { get: () => url, configurable: true });
         } else if (m.level === model.PLAN_LEVEL && '_name' in m) {
           // Build .133: Plan a voyage opens.
-          m._name = getLangString('MOD_VOY_MILESTONE_PLAN');
+          milestoneKeys.push([m, 'MOD_VOY_MILESTONE_PLAN']);
           const url = ctx.getResourceUrl('assets/icon.webp');
           Object.defineProperty(m, 'media', { get: () => url, configurable: true });
         } else if (m.level === model.NAVIGATOR_LEVEL && m._name === "Navigator's Charts: Sold at ports") {
           // Build .119: Navigator's Charts, Plan a voyage's Sail!.
-          m._name = getLangString('MOD_VOY_MILESTONE_NAVIGATOR');
+          milestoneKeys.push([m, 'MOD_VOY_MILESTONE_NAVIGATOR']);
           const url = ctx.getResourceUrl('assets/icon.webp');
           Object.defineProperty(m, 'media', { get: () => url, configurable: true });
         }
       });
+      onLanguage(() => { for (const [m, key] of milestoneKeys) m._name = getLangString(key); });
     } catch (e) { console.error('[Voyage] milestone names not translated', e); }
     voyageSkillOk = true;
   } catch (e) { console.error('[Voyage] the Voyage skill failed to register; the rules still run', e); }
@@ -131,7 +134,7 @@ export async function setup(ctx) {
   // A failure leaves the rest: no outfit in the shop, no relic set, no tablet.
   const gearModel = await ctx.loadModule('src/gear-model.mjs');
   const gearMod = await ctx.loadModule('src/gear.mjs');
-  try { await gearMod.register(ctx, { G: gearModel, log }); } catch (e) { console.error('[Voyage] gear data failed; no outfit, relics or Albatross', e); }
+  try { await gearMod.register(ctx, { G: gearModel, onLanguage, log }); } catch (e) { console.error('[Voyage] gear data failed; no outfit, relics or Albatross', e); }
   // The skill tree (Into the Abyss): abyssal Voyage levels, earned on the Abyss map, pay its points. With the map only.
   // After the gear: three of its nodes give the gear's own modifiers (cargo pay, fuel, hull wear).
   const treeModel = await ctx.loadModule('src/tree-model.mjs');
@@ -150,8 +153,8 @@ export async function setup(ctx) {
   // register unbuyable and hidden, so a save keeps one bought.
   try { await (await ctx.loadModule('src/abyss-shop.mjs')).register(ctx, { A: await ctx.loadModule('src/abyss-shop-model.mjs'), log }); } catch (e) { console.error('[Voyage] the Abyssal shop entries failed to register', e); }
   // Names that live in the data files come from the language file too (the English there is the fallback). The shop
-  // purchase takes its name and description from the item.
-  try {
+  // purchase takes its name and description from the item. Set again after a language switch.
+  onLanguage(() => {
     const compass = game.items.getObjectByID('voyage:Wayfinder_Compass');
     if (compass !== undefined) {
       compass._name = getLangString('MOD_VOY_ITEM_COMPASS_NAME');
@@ -199,7 +202,7 @@ export async function setup(ctx) {
     if (draught !== undefined) draught._name = getLangString('MOD_VOY_RECIPE_BITTER_DRAUGHT');
     const category = game.shop.categories.getObjectByID('voyage:Voyage');
     if (category !== undefined) category._name = getLangString('MOD_VOY_SHOP_CATEGORY');
-  } catch (e) { console.error('[Voyage] data names not translated', e); }
+  });
 
   // The loader calls a setting's onChange(newValue, oldValue) BEFORE it stores newValue, so section.get()
   // inside the handler still returns the old value. Each handler therefore records the new value itself.
@@ -576,7 +579,7 @@ export async function setup(ctx) {
   state.zoneTable = zoneTable;
   if (abyssMap !== undefined) {
     try {
-      abyssMod.install(ctx, { state, terrainMod, map: abyssMap, table: abyssTable, zoneTable: abyssZones, log, SWAL_CLASS: { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' } });
+      abyssMod.install(ctx, { state, terrainMod, onLanguage, map: abyssMap, table: abyssTable, zoneTable: abyssZones, log, SWAL_CLASS: { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' } });
       // The abyssal actions' zones join the table: their ids are their own, and each is judged only on the Abyss.
       if (zoneTable !== undefined && abyssZones !== undefined) {
         const skills = { ...zoneTable.skills };

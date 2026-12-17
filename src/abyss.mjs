@@ -32,7 +32,7 @@ export async function register(ctx, { log }) {
   return map;
 }
 
-export function install(ctx, { state, terrainMod, map, table, zoneTable, log, SWAL_CLASS }) {
+export function install(ctx, { state, terrainMod, onLanguage, map, table, zoneTable, log, SWAL_CLASS }) {
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // The game greys a skill in the sidebar when it has no work in the realm you are in (its "opacity for skill navs"
   // setting): Cartography has none in the Abyssal realm, yet the Abyss map is Cartography's. It is shown as usual
@@ -200,7 +200,8 @@ export function install(ctx, { state, terrainMod, map, table, zoneTable, log, SW
       });
     } catch (e) { console.error('[Voyage] Abyss names failed', e); }
   };
-  nameThings();
+  // Again after a language switch: the map's own name is set once; the places' names are read live.
+  if (typeof onLanguage === 'function') onLanguage(nameThings); else nameThings();
 
   /**
    * Which map an action or place belongs to: 'abyss' for an abyssal or eternal action and for a place on the Abyss

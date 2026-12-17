@@ -6,15 +6,15 @@
 // marks, and the pet. The numbers and the pure rules are src/gear-model.mjs.
 
 /** Adds the data packages. Called right after data/package.json, before any module reads the items. */
-export async function register(ctx, { G, log }) {
+export async function register(ctx, { G, onLanguage, log }) {
   await ctx.gameData.addPackage('data/gear.json');
   let toth = false;
   try { toth = game.registeredNamespaces.hasNamespace('melvorTotH'); } catch { toth = false; }
   if (toth) {
     try { await ctx.gameData.addPackage({ $schema: '', namespace: 'voyage', data: G.tothPackage() }); } catch (e) { log('Throne of the Herald synergies failed', e); }
   }
-  // Names from the language file (the English in the data is the fallback).
-  try {
+  // Names from the language file (the English in the data is the fallback), set again after a language switch.
+  const names = () => {
     for (const id of [...Object.keys(G.OUTFIT), G.LESSER_RELIC.id, G.FAMILIAR.item]) {
       const it = game.items.getObjectByID(`voyage:${id}`);
       if (it === undefined) continue;
@@ -36,7 +36,9 @@ export async function register(ctx, { G, log }) {
     }
     const pet = game.pets.getObjectByID(G.petId());
     if (pet !== undefined) { pet._name = getLangString('MOD_VOY_PET_NAME'); pet._hint = getLangString('MOD_VOY_PET_HINT'); }
-  } catch (e) { log('gear names failed', e); }
+  };
+  if (typeof onLanguage === 'function') onLanguage(names);
+  else try { names(); } catch (e) { log('gear names failed', e); }
   log(`gear registered${toth ? ', Throne of the Herald synergies and the Superior cape too' : ''}`);
 }
 

@@ -36,12 +36,27 @@ export async function install(ctx, { mergeLang, overEnglish, quoteNamesFor }) {
     } catch {}
   };
 
+  // Names the mod sets once on game objects (items, relics, shop entries, milestones) keep the language they were set
+  // in: setLanguage() switches in place, without a reload. Each naming step registers here and runs again once the new
+  // strings are in: setLanguage stores them, then calls updateUIForLanguageChange(), so the steps run first thing in
+  // that call (a timer after fetchLanguageJSON can fire too early, while another mod's wrapper still awaits).
+  const listeners = [];
+  const relabel = () => {
+    for (const fn of listeners) { try { fn(); } catch (e) { console.error('[Voyage] names not switched to the new language', e); } }
+  };
   const original = globalThis.fetchLanguageJSON;
   if (typeof original === 'function') {
     globalThis.fetchLanguageJSON = async (lang) => {
       const json = await original(lang);
       markLang(lang);
       return mergeLang(json, await load(lang));
+    };
+  }
+  const uiUpdate = globalThis.updateUIForLanguageChange;
+  if (typeof uiUpdate === 'function') {
+    globalThis.updateUIForLanguageChange = function (...args) {
+      relabel();
+      return uiUpdate.apply(this, args);
     };
   }
 
@@ -66,4 +81,6 @@ export async function install(ctx, { mergeLang, overEnglish, quoteNamesFor }) {
     mergeLang(loadedLangJson, await load(current));
     markLang(current);
   }
+  /** Runs `fn` now and again after every language switch. */
+  return { onLanguage(fn) { listeners.push(fn); try { fn(); } catch (e) { console.error('[Voyage] names not set', e); } } };
 }
