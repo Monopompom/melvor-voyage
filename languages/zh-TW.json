@@ -1051,6 +1051,7 @@
   "MOD_VOY_SHIP_PATH_HOP_AWAY": "快速旅行就是航行：請先把${hull}帶到這座港口的碼頭（它在${where}）。",
   "MOD_VOY_PANEL_HUNGRY": "給養",
   "MOD_VOY_PANEL_HUNGRY_HINT": "你的補給付不起前往較好走地形或可裝載之處的路。流浪交易商會帶你走出去。",
+  "MOD_VOY_STORES_RESCUE_WHY": "你的補給付不起走出這裡的路。",
   "MOD_VOY_STORES_RESCUE_BUTTON": "跟著他",
   "MOD_VOY_HELP_NONE": "—",
   "MOD_VOY_HELP_AT_SEA": "海上",

@@ -13,10 +13,11 @@
 const MOMENT_API = 13;
 const NAMES = ['ShortCut', 'Farmhouse', 'Traveller'];
 
-export function install(ctx, { state, RM, W, M, log }) {
+export function install(ctx, { state, RM, W, M, shortNumber, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const fmt = (n) => { try { return numberWithCommas(Math.round(n)); } catch { return `${Math.round(n)}`; } };
   const hours = (ms) => fmt(ms / 3600000);
+  const money = (n) => (typeof shortNumber === 'function' ? shortNumber(n) : fmt(n)); // a fee in the short form
   const gameNow = () => state.gameNow?.() ?? Date.now();
   const offlineNow = () => { try { return game._isInOnlineLoop === false; } catch { return false; } };
   const api = () => state.folksApi?.();
@@ -131,11 +132,11 @@ export function install(ctx, { state, RM, W, M, log }) {
         {
           id: 'guide',
           label: () => t('MOD_VOY_MOMENT_Traveller_YES'),
-          hint: () => t('MOD_VOY_MOMENT_Traveller_HINT', { gp: fmt(RM.GUIDE_GP), hours: hours(RM.GUIDE_MS) }),
+          hint: () => t('MOD_VOY_MOMENT_Traveller_HINT', { gp: money(RM.GUIDE_GP), hours: hours(RM.GUIDE_MS) }),
           apply: (view) => {
             if (!editRoad(view, (road, at) => RM.slow(road, at, RM.GUIDE_MS))) return;
             try { game.gp.add(RM.GUIDE_GP); } catch (e) { log('road moments: tip not paid', e); }
-            tell(t('MOD_VOY_MOMENT_Traveller_PAID', { name: view.name, gp: fmt(RM.GUIDE_GP) }));
+            tell(t('MOD_VOY_MOMENT_Traveller_PAID', { name: view.name, gp: money(RM.GUIDE_GP) }));
           },
         },
         { id: 'point', label: () => t('MOD_VOY_MOMENT_Traveller_NO'), ...cautious(waited, 'MOD_VOY_MOMENT_HINT_WAIT') },

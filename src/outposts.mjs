@@ -334,7 +334,10 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
     };
     const row = (kind) => {
       const label = t(kind === 'food' ? 'MOD_VOY_OUTPOST_STORE_FOOD' : 'MOD_VOY_OUTPOST_STORE_FUEL');
-      return `<div class="voyage-outpost-row"><label for="voyage-outpost-${kind}" class="font-w600">${esc(label)}</label>`
+      // "Food (HP)": the bracket stays with what it holds, so a narrow column breaks before "（", never after it.
+      const held = /^(.*?\s*)([(（].*[)）])$/u.exec(label);
+      const labelHtml = held === null ? esc(label) : `${esc(held[1])}<span class="text-nowrap">${esc(held[2])}</span>`;
+      return `<div class="voyage-outpost-row"><label for="voyage-outpost-${kind}" class="font-w600">${labelHtml}</label>`
         + `<input id="voyage-outpost-${kind}" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" class="form-control voyage-outpost-qty" maxlength="16" value="${boxText(kind, have[kind])}">`
         + `<span class="voyage-outpost-of text-muted">${esc(t('MOD_VOY_OUTPOST_STORE_OF', { n: kind === 'food' ? state.stores.hp(most[kind]) : state.stores.fuelText(most[kind]) }))}</span>`
         + `<span class="voyage-outpost-quick"><button type="button" class="btn btn-sm btn-info" data-outpost-fill="${kind}" data-value="${boxText(kind, most[kind])}">${esc(t('MOD_VOY_OUTPOST_STORE_TAKE_ALL'))}</button>`
@@ -367,6 +370,7 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
       ...helpLayout.MSG_IMAGE,
       title: o.name,
       html,
+      width: helpLayout.HELP_WIDTH, // a banded popup: the help popups' width
       showCancelButton: true,
       confirmButtonText: t('MOD_VOY_OUTPOST_STORE_BUTTON'),
       cancelButtonText: t('MOD_VOY_OUTPOST_CANCEL'),

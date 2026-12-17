@@ -1051,6 +1051,7 @@
   "MOD_VOY_SHIP_PATH_HOP_AWAY": "Schnellreisen ist Segeln: Bring dein Schiff (${hull}) zuerst zum Kai dieses Hafens (Standort: ${where}).",
   "MOD_VOY_PANEL_HUNGRY": "Verpflegung",
   "MOD_VOY_PANEL_HUNGRY_HINT": "Deine Vorräte reichen nicht für den Weg zu leichterem Gelände oder einem Ort zum Einladen. Ein fahrender Händler führt dich hinaus.",
+  "MOD_VOY_STORES_RESCUE_WHY": "Deine Vorräte reichen nicht für den Weg hier heraus.",
   "MOD_VOY_STORES_RESCUE_BUTTON": "Folge ihm",
   "MOD_VOY_HELP_NONE": "—",
   "MOD_VOY_HELP_AT_SEA": "Auf See",

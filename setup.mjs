@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-17.817';
+export const BUILD = '2026-12-17.822';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -579,8 +579,8 @@ export async function setup(ctx) {
     } catch (e) { console.error('[Voyage] the Abyss failed to install', e); state.abyss = undefined; }
   }
   gate.install(ctx, { state, rules, terrainMod, zones: zonesMod, helpLayout, slayerModel, log });
-  compassMod.install(ctx, { state, rules, terrainMod, model, helpLayout, log });
-  traderMod.install(ctx, { state, rules, terrainMod, stranded, helpLayout, log });
+  compassMod.install(ctx, { state, rules, terrainMod, model, helpLayout, shortNumber, log });
+  traderMod.install(ctx, { state, rules, terrainMod, stranded, helpLayout, shortNumber, log });
   state.herePanel = herePanel.install(ctx, { state, rules, terrainMod, storesModel, model, helpLayout, shortNumber, log });
   // The map's Places card (1.8.1): home, camps, ports and recent places under the Legend. A failure: no card.
   try { (await ctx.loadModule('src/places.mjs')).install(ctx, { state, PM: await ctx.loadModule('src/places-model.mjs'), terrainMod, log }); } catch (e) { console.error('[Voyage] places card failed to load', e); state.places = undefined; }
@@ -625,7 +625,7 @@ export async function setup(ctx) {
   const installTree = () => {
     if (!treeOk || state.tree !== undefined) return;
     try {
-      if (treeMod.install(ctx, { state, T: treeModel, helpLayout, log, SWAL_CLASS: { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' } }) === undefined) log('skill tree not found yet');
+      if (treeMod.install(ctx, { state, T: treeModel, helpLayout, shortNumber, log, SWAL_CLASS: { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' } }) === undefined) log('skill tree not found yet');
     } catch (e) { console.error('[Voyage] the skill tree failed to install; its effects are off', e); state.tree = undefined; }
   };
   ctx.onModsLoaded(installTree);
@@ -659,7 +659,7 @@ export async function setup(ctx) {
   } catch (e) { console.error('[Voyage] couriers failed to load; no Courier job', e); state.couriers = undefined; state.routeEditor = undefined; }
   // Cairns (round 5): what a Folk dying on the road had stays on its hex, through Worker Folks' death keeper.
   try {
-    state.cairns = (await ctx.loadModule('src/cairns.mjs')).install(ctx, { state, C: await ctx.loadModule('src/cairn-model.mjs'), log });
+    state.cairns = (await ctx.loadModule('src/cairns.mjs')).install(ctx, { state, C: await ctx.loadModule('src/cairn-model.mjs'), shortNumber, log });
   } catch (e) { console.error('[Voyage] cairns failed to load; Worker Folks keeps its own rule', e); state.cairns = undefined; }
   // Raids (round 5): a debt unpaid for 7 days brings its band to your tents and Folks on that ground once a day.
   try {
@@ -668,7 +668,7 @@ export async function setup(ctx) {
   } catch (e) { console.error('[Voyage] raids failed to load; debts bring no raids', e); state.raids = undefined; }
   // Road moments (round 5): small questions from couriers and walkers, through Worker Folks' moments. A failure: none.
   try {
-    state.roadMoments = (await ctx.loadModule('src/road-moments.mjs')).install(ctx, { state, RM: await ctx.loadModule('src/road-moments-model.mjs'), W: await ctx.loadModule('src/walk-model.mjs'), M: await ctx.loadModule('src/courier-model.mjs'), log });
+    state.roadMoments = (await ctx.loadModule('src/road-moments.mjs')).install(ctx, { state, RM: await ctx.loadModule('src/road-moments-model.mjs'), W: await ctx.loadModule('src/walk-model.mjs'), M: await ctx.loadModule('src/courier-model.mjs'), shortNumber, log });
   } catch (e) { console.error('[Voyage] road moments failed to load; Folks on the road ask nothing', e); state.roadMoments = undefined; }
   // Outposts (phase 6e): a Tent pitched where a Folk works makes the hex a camp with a store. A failure: no tents.
   try {
@@ -713,7 +713,7 @@ export async function setup(ctx) {
     if (s !== undefined) s.folkTraits = traits;
   } catch (e) { console.error('[Voyage] travel traits failed to load', e); state.folkTraits = undefined; }
   // The ship's hold (build .72): bank items kept aboard, reached at the ship.
-  holdMod.install(ctx, { state, shipModel, helpLayout, log });
+  holdMod.install(ctx, { state, shipModel, helpLayout, shortNumber, log });
   // Events that ask (the flat mechanics): a stowaway aboard. A failure: no events.
   try {
     const events = (await ctx.loadModule('src/events.mjs')).install(ctx, { state, EM: await ctx.loadModule('src/events-model.mjs'), shipModel, helpLayout, rankName: folksLink.rankName, shortNumber, log });
@@ -825,7 +825,7 @@ export async function setup(ctx) {
         (await ctx.loadModule('src/tasks.mjs')).install(ctx, { state, TM: tasksModel, CM: chartsModel, M: cargoModel, shipModel, terrainMod, stranded, hexes: table.hexes, shortNumber, log });
       } catch (e) { console.error('[Voyage] Voyage tasks failed to load; the rest runs', e); state.tasks = undefined; }
       try {
-        (await ctx.loadModule('src/contracts.mjs')).install(ctx, { state, SM: slayerModel, M: cargoModel, terrainMod, hexes: table.hexes, log });
+        (await ctx.loadModule('src/contracts.mjs')).install(ctx, { state, SM: slayerModel, M: cargoModel, terrainMod, hexes: table.hexes, shortNumber, log });
       } catch (e) { console.error('[Voyage] Slayer contracts failed to load; the rest runs', e); state.contracts = undefined; }
       try {
         const pilotageModel = await ctx.loadModule('src/pilotage-model.mjs');

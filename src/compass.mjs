@@ -28,7 +28,8 @@ const STARTER_GP = 2500;
 /** Reading words, coldest last; also the CSS class suffix (voyage-compass-<word>) and the key MOD_VOY_COMPASS_WORD_<WORD>. */
 const WORDS = ['hot', 'warm', 'cold', 'freezing'];
 
-export function install(ctx, { state, rules, terrainMod, model, helpLayout, log }) {
+export function install(ctx, { state, rules, terrainMod, model, helpLayout, shortNumber, log }) {
+  const money = (n) => (typeof shortNumber === 'function' ? shortNumber(n) : numberWithCommas(n)); // a money figure in the short form (4.7M)
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // Player-facing text comes from languages/<code>.json (Translatable text).
   const hexes = (n) => templateLangString(n === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${n}` });
@@ -141,7 +142,7 @@ export function install(ctx, { state, rules, terrainMod, model, helpLayout, log 
    * player who wanders off spends the purse before finding one). Elsewhere: get to a trading place.
    */
   const firstSteps = (purse) => {
-    const purseLine = purse > 0 ? [{ html: templateLangString('MOD_VOY_WELCOME_PURSE', { gp: numberWithCommas(purse) }), cls: 'text-success' }] : [];
+    const purseLine = purse > 0 ? [{ html: templateLangString('MOD_VOY_WELCOME_PURSE', { gp: money(purse) }), cls: 'text-success' }] : [];
     const trade = { head: getLangString('MOD_VOY_WELCOME_HEAD_FIRST'), body: [{ html: getLangString('MOD_VOY_WELCOME_TRADE') }, getLangString('MOD_VOY_WELCOME_TRADE_WHERE'), ...purseLine] };
     try {
       if (game.currentGamemode?.allowSkillUnlock !== true || !state.settings.combat()) return trade;
@@ -157,7 +158,7 @@ export function install(ctx, { state, rules, terrainMod, model, helpLayout, log 
           { cells: [getLangString('MOD_VOY_WELCOME_ROW_AREA'), road.area.name] },
           { cells: [getLangString('MOD_VOY_WELCOME_ROW_HEX'), `(${at})`] },
           { cells: [getLangString('MOD_VOY_WELCOME_ROW_WAY'), `${hexes(steps)} ${dir}`.trim()] },
-          { cells: [getLangString('MOD_VOY_WELCOME_ROW_ROAD'), templateLangString('MOD_VOY_ENC_GP', { gp: numberWithCommas(road.gp) })] },
+          { cells: [getLangString('MOD_VOY_WELCOME_ROW_ROAD'), templateLangString('MOD_VOY_ENC_GP', { gp: money(road.gp) })] },
         ] } },
         { html: getLangString('MOD_VOY_WELCOME_COMBAT_LINE') },
         getLangString('MOD_VOY_WELCOME_TRADE_WHERE'),

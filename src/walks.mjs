@@ -337,7 +337,7 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
   const elsewhereRow = (text, kind, folk) => {
     const name = folk?.name === undefined || folk.name === '' ? undefined : esc(folk.name);
     const html = name === undefined ? esc(text) : esc(text).replace(name, () => `<b>${name}</b>`);
-    return { media: folk?.portrait || ctx.getResourceUrl('assets/walking_orders.webp'), html: kind === 'danger' ? `<span class="text-warning">${html}</span>` : html };
+    return { media: folk?.portrait || ctx.getResourceUrl('assets/walking_orders.webp'), face: !!folk?.portrait, html: kind === 'danger' ? `<span class="text-warning">${html}</span>` : html };
   };
   function tellElsewhere(m, text, kind, folk) { if (elsewhere.length < 24) elsewhere.push({ m: m === 'abyss' ? 'abyss' : undefined, row: elsewhereRow(text, kind, folk) }); }
   /** The rows kept for map `to` ({ media, html }), the couriers' with them, and the walkers still on its roads; [] when nothing happened. */

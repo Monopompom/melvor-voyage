@@ -361,8 +361,8 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
   const towCosts = (tow) => {
     const pieces = tow.ap > 0 ? apc() : undefined;
     return [
-      ...(pieces !== undefined ? [helpLayout.costHtml(pieces.media, shortNumber(tow.ap), pieces.amount < tow.ap, pieces.name)] : []),
-      ...(tow.gp > 0 || pieces === undefined ? [helpLayout.costHtml(game.gp.media, shortNumber(tow.gp), game.gp.amount < tow.gp, game.gp.name)] : []),
+      ...(pieces !== undefined ? [helpLayout.costHtml(pieces.media, shortNumber(tow.ap), pieces.amount < tow.ap, pieces.name, numberWithCommas(tow.ap))] : []),
+      ...(tow.gp > 0 || pieces === undefined ? [helpLayout.costHtml(game.gp.media, shortNumber(tow.gp), game.gp.amount < tow.gp, game.gp.name, numberWithCommas(tow.gp))] : []),
     ];
   };
   /** The price in plain words ("1,500 Abyssal Pieces + 2M GP"). */

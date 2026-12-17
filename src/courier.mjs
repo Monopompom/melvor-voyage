@@ -700,7 +700,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
       if (x.m !== to) continue;
       elsewhereTally.delete(id);
       const html = tallyLine(id, x, true);
-      if (html !== undefined && out.length < 12) out.push({ media: folksApi()?.folkById(id)?.portrait || ctx.getResourceUrl('assets/couriers_licence.webp'), html });
+      if (html !== undefined && out.length < 12) { const face = folksApi()?.folkById(id)?.portrait; out.push({ media: face || ctx.getResourceUrl('assets/couriers_licence.webp'), face: !!face, html }); }
     }
     return out;
   };

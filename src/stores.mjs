@@ -347,7 +347,8 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
    * GP and items are paid as usual when you have them; when you don't, he lets it go (the GP floor).
    */
   const offerRescue = (help, lines) => {
-    if (lines.length === 0) lines.push(t('MOD_VOY_PANEL_HUNGRY_HINT')); // from the panel: what is wrong first (.308, B-45)
+    // From the panel: what is wrong first (.308, B-45), without the way out, which the offer's band tells (.818).
+    if (lines.length === 0) lines.push(t('MOD_VOY_STORES_RESCUE_WHY'));
     swal({
       // The trader's own portrait, as in his stranded popup (trader.mjs; build .259, it was the "?" sign). What is wrong
       // as a message, his offer in a grey band under it; the trader's popup width (.308, B-43/B-44).

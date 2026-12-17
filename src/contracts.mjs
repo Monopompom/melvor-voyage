@@ -11,7 +11,8 @@
 
 const NO_CONTRACTS = ['FakePort'];
 
-export function install(ctx, { state, SM, M, terrainMod, hexes, log }) {
+export function install(ctx, { state, SM, M, terrainMod, hexes, shortNumber, log }) {
+  const money = (n) => (typeof shortNumber === 'function' ? shortNumber(n) : numberWithCommas(n)); // a money figure in the short form (4.7M)
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const skill = () => state.voyageSkill?.();
@@ -103,7 +104,7 @@ export function install(ctx, { state, SM, M, terrainMod, hexes, log }) {
     const costs = game.combat.slayerTask.getRollCosts(tier);
     const ok = costs.checkIfOwned();
     const parts = costs.isFree ? [`<b class="text-success">${esc(getLangString('COMBAT_MISC_COST_FREE'))}</b>`]
-      : costs.getCurrencyQuantityArray().map(({ currency, quantity }) => `${icon(currency.media)}<b class="${ok ? 'text-success' : 'text-danger'}">${numberWithCommas(quantity)}</b>`);
+      : costs.getCurrencyQuantityArray().map(({ currency, quantity }) => `${icon(currency.media)}<b class="${ok ? 'text-success' : 'text-danger'}"${money(quantity) === numberWithCommas(quantity) ? '' : ` title="${esc(numberWithCommas(quantity))}"`}>${money(quantity)}</b>`);
     return { html: `<div class="voyage-cargo-pay">${parts.map((p) => `<div>${p}</div>`).join('')}</div>`, ok };
   };
   const row = (c, poi, rec) => {

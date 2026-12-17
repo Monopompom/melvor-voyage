@@ -1051,6 +1051,7 @@
   "MOD_VOY_SHIP_PATH_HOP_AWAY": "Le déplacement rapide se fait à la voile : amenez d'abord votre ${hull} au quai de ce port (${where}).",
   "MOD_VOY_PANEL_HUNGRY": "Provisions",
   "MOD_VOY_PANEL_HUNGRY_HINT": "Vos réserves ne couvrent pas le chemin vers un terrain plus facile ou un lieu où charger. Un négociant ambulant vous sortira de là.",
+  "MOD_VOY_STORES_RESCUE_WHY": "Vos réserves ne couvrent pas le chemin pour sortir d'ici.",
   "MOD_VOY_STORES_RESCUE_BUTTON": "Le suivre",
   "MOD_VOY_HELP_NONE": "—",
   "MOD_VOY_HELP_AT_SEA": "En mer",

@@ -48,7 +48,7 @@ export async function register(ctx, { ita, log }) {
   }
 }
 
-export function install(ctx, { state, T, helpLayout, log, SWAL_CLASS }) {
+export function install(ctx, { state, T, helpLayout, shortNumber, log, SWAL_CLASS }) {
   const skill = state.voyageSkill?.();
   const tree = skill?.skillTrees?.getObjectByID(T.TREE_ID);
   if (skill === undefined || tree === undefined) { state.tree = undefined; return undefined; }
@@ -150,7 +150,9 @@ export function install(ctx, { state, T, helpLayout, log, SWAL_CLASS }) {
   const ap = () => { try { return state.apCurrency?.() ?? game.currencies.getObjectByID(T.AP_ID); } catch { return undefined; } };
   const replans = () => skill.record?.replans ?? 0;
   // The glossary's name from the language file: the game's own name for the currency read "AP" in Chinese (17 Dec 2026).
-  const apText = (n) => templateLangString('MOD_VOY_AP_AMOUNT', { n: fmt(n) });
+  // Prices in the short form the shop and the tow use ("2.5M", "268T"); points stay whole.
+  const short = (n) => (typeof shortNumber === 'function' ? shortNumber(n) : fmt(n));
+  const apText = (n) => templateLangString('MOD_VOY_AP_AMOUNT', { n: short(n) });
 
   /** Every node back unbought and every point back; the price taken. Returns false when refused. */
   const replan = () => {
@@ -179,13 +181,15 @@ export function install(ctx, { state, T, helpLayout, log, SWAL_CLASS }) {
     const price = T.replanPrice(replans());
     const next = T.replanPrice(replans() + 1);
     const have = ap()?.amount ?? 0;
-    const short = have < price;
+    const lacking = have < price;
     // What it does, then the price in a grey band as the shop's own confirm shows it (red when short), then the next one.
     const coin = ap();
+    // The next price only while it still rises (at the cap it would repeat this one); what you have when it is short.
+    const tail = [...(next > price ? [esc(t('MOD_VOY_TREE_REPLAN_NEXT', { next: apText(next) }))] : []),
+      ...(lacking ? [`<span class="text-danger">${esc(t('MOD_VOY_TREE_REPLAN_SHORT', { have: apText(have) }))}</span>`] : [])];
     const html = helpLayout.msgHtml([esc(t('MOD_VOY_TREE_REPLAN_BODY', { points: fmt(back) }))])
-      + helpLayout.priceBand([helpLayout.costHtml(coin?.media ?? '', fmt(price), short, coin?.name ?? '')])
-      + helpLayout.msgHtml([esc(t('MOD_VOY_TREE_REPLAN_NEXT', { next: apText(next) })),
-        ...(short ? [`<span class="text-danger">${esc(t('MOD_VOY_TREE_REPLAN_SHORT', { have: apText(have) }))}</span>`] : [])]);
+      + helpLayout.priceBand([helpLayout.costHtml(coin?.media ?? '', short(price), lacking, coin?.name ?? '', fmt(price))])
+      + (tail.length > 0 ? helpLayout.msgHtml(tail) : '');
     // The tree window stays open beneath the popup; the game's own node popup does the same.
     SwalLocale.fire({
       didRender: state.popupDidRender,
@@ -193,7 +197,7 @@ export function install(ctx, { state, T, helpLayout, log, SWAL_CLASS }) {
       title: getLangString('MOD_VOY_TREE_REPLAN_TITLE'),
       html,
       width: helpLayout.HELP_WIDTH,
-      showConfirmButton: !short,
+      showConfirmButton: !lacking,
       showCancelButton: true,
       confirmButtonText: getLangString('MOD_VOY_TREE_REPLAN_GO'),
       cancelButtonText: getLangString('MOD_VOY_TREE_REPLAN_KEEP'),

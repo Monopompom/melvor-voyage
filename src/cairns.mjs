@@ -15,7 +15,7 @@ export const CAIRN_REACH = 1;
 /** Why Collect waits, by `collectWhy`. */
 export const CAIRN_WHY = { moving: 'MOD_VOY_CAIRN_WHY_MOVING', band: 'MOD_VOY_CAIRN_WHY_BAND' };
 
-export function install(ctx, { state, C, log }) {
+export function install(ctx, { state, C, shortNumber, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const now = () => state.gameNow?.() ?? state.clockNow?.() ?? Date.now();
   const record = () => { const s = state.voyageSkill?.(); return s !== undefined && s.futureRaw === undefined ? s.record : undefined; };
@@ -23,6 +23,7 @@ export function install(ctx, { state, C, log }) {
   // A cairn keeps the map it fell on (none: the world map); you on the other map are never near it.
   const hexDist = (a, b) => (state.mOf?.(a) !== state.mOf?.(b) ? Infinity : (Math.abs(a.q - b.q) + Math.abs(a.q + a.r - b.q - b.r) + Math.abs(a.r - b.r)) / 2);
   const count = (n) => { try { return numberWithCommas(n); } catch { return `${n}`; } };
+  const money = (n) => (typeof shortNumber === 'function' ? shortNumber(n) : count(n)); // a purse in the short form (4.7M)
   const hexText = (h) => { try { const o = new HexCoords(h.q, h.r).to_oddq(); return `(${o.col}, ${o.row})`; } catch { return `(${h.q}, ${h.r})`; } };
 
   /** The save's cairns, cleaned once per list read from the save. */
@@ -160,7 +161,7 @@ export function install(ctx, { state, C, log }) {
     if (c.items.length > TIP_ITEMS) lines.push(t('MOD_VOY_CAIRN_MORE', { n: `${c.items.length - TIP_ITEMS}` }));
     for (const p of c.purse) {
       const cu = cur(p.id);
-      lines.push({ text: t('MOD_VOY_CAIRN_TIP_PURSE', { name: cu?.name ?? p.id, n: count(p.amount) }), media: cu?.media });
+      lines.push({ text: t('MOD_VOY_CAIRN_TIP_PURSE', { name: cu?.name ?? p.id, n: money(p.amount) }), media: cu?.media });
     }
     return lines;
   };

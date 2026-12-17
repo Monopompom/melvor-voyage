@@ -1051,6 +1051,7 @@
   "MOD_VOY_SHIP_PATH_HOP_AWAY": "ファストトラベルは船旅です：まず${hull}をこの港の波止場に回してください（現在${where}にあります）。",
   "MOD_VOY_PANEL_HUNGRY": "糧食",
   "MOD_VOY_PANEL_HUNGRY_HINT": "備蓄では、楽な土地や積み込める場所までの道のりをまかなえません。旅の行商人が連れ出してくれます。",
+  "MOD_VOY_STORES_RESCUE_WHY": "備蓄では、ここから抜け出す道のりをまかなえません。",
   "MOD_VOY_STORES_RESCUE_BUTTON": "ついて行く",
   "MOD_VOY_HELP_NONE": "—",
   "MOD_VOY_HELP_AT_SEA": "海上",

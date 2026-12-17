@@ -579,7 +579,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       row('MOD_VOY_JOURNAL_RIVAL_ROW_DREW', numberWithCommas(r.drew)),
       row('MOD_VOY_JOURNAL_RIVAL_ROW_CARDS', r.deck.map((id) => t(`MOD_VOY_RIVAL_CARD_${id.toUpperCase()}`)).join(getLangString('MOD_VOY_GATE_LIST_SEP'))),
       ...(r.wins > 0 ? [row('MOD_VOY_JOURNAL_RIVAL_ROW_BEATEN', numberWithCommas(r.wins))] : []),
-      row('MOD_VOY_JOURNAL_RIVAL_ROW_BOUNTY', t('MOD_VOY_ENC_GP', { gp: numberWithCommas(r.bounty) })),
+      row('MOD_VOY_JOURNAL_RIVAL_ROW_BOUNTY', t('MOD_VOY_ENC_GP', { gp: shortNumber(r.bounty) })),
       ...(r.out ? (sea === '' ? [] : [row('MOD_VOY_JOURNAL_RIVAL_ROW_SEEN', t('MOD_VOY_JOURNAL_RIVAL_SEA', { sea }))])
         // Stacked on a phone, the "So far" head would sit over his state now: this row's value goes unlabelled.
         : [[{ text: t('MOD_VOY_JOURNAL_RIVAL_ROW_NOW') }, { text: t('MOD_VOY_JOURNAL_RIVAL_AWAY', { n: numberWithCommas(r.backIn) }), th: '' }]]),
@@ -595,16 +595,16 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const n = (x) => `${Math.round(x)}`;
     const V = en.V;
     const rival = V === undefined ? {} : { rivalAfter: n(V.FIRST_AFTER), rivalOdds: n(1 / V.CHANCE), rivalStep: n(V.CARD_STEP * 100), rivalMax: n(E.RIVAL_START.length + E.RIVAL_GAINS.length),
-      rivalBase: numberWithCommas(V.BOUNTY_BASE), rivalPer: numberWithCommas(V.BOUNTY_STEP), rivalBack: n(V.RETURN_AFTER), rivalWin: numberWithCommas(V.BOUNTY_WIN), rivalTricorn: n((1 - E.TRICORN_NERVE) * 100) };
+      rivalBase: shortNumber(V.BOUNTY_BASE), rivalPer: shortNumber(V.BOUNTY_STEP), rivalBack: n(V.RETURN_AFTER), rivalWin: shortNumber(V.BOUNTY_WIN), rivalTricorn: n((1 - E.TRICORN_NERVE) * 100) };
     // Road moments and cairns (round 5): their numbers from their models, when those loaded (their lines need Worker Folks).
     const RM = state.roadMoments?.RM;
     const moments = RM === undefined ? {} : { shortOdds: n(RM.SHORT_ODDS * 3), shortHexes: n(RM.SHORT_HEXES), shortLost: n(RM.LOST_MS / 3600000), ignoreHours: n(RM.IGNORED_MS / 3600000), innBelow: n(RM.INN_BELOW * 100),
-      innHeal: n(RM.INN_HEAL * 100), innHours: n(RM.INN_MS / 3600000), guideHours: n(RM.GUIDE_MS / 3600000), guideGp: numberWithCommas(RM.GUIDE_GP) };
+      innHeal: n(RM.INN_HEAL * 100), innHours: n(RM.INN_MS / 3600000), guideHours: n(RM.GUIDE_MS / 3600000), guideGp: shortNumber(RM.GUIDE_GP) };
     const cairnMax = state.cairns?.max === undefined ? {} : { cairnMax: n(state.cairns.max) };
     return { ...rival, ...moments, ...cairnMax, encHideout: n(R.HIDEOUT_REACH), encBreather: n(R.BREATHER), encDebtPct: n(R.DEBT_PCT), encRaidDays: n(R.RAID_AFTER_MS / (24 * 3600 * 1000)), encTollLow: n(R.TOLL_PCT[1]),
       encTollHigh: n(R.TOLL_PCT[R.MAX_TIER]), encFare: n(R.FARE_HEXES), encHold: n(R.HOLD_SHARE * 100), encWear: n(en.runWear()),
       encRunLand: n(R.RUN_LAND_DROP * 100), encRounds: n(E.MAX_ROUNDS), encHand: n(E.HAND), encPlays: n(E.PLAYS), encTilt: n(R.TILT_GAP),
-      encEdge: n(E.EDGE_MAX), encPurseLow: numberWithCommas(R.purseOf('land', 1)), encPurseHigh: numberWithCommas(R.purseOf('sea', R.MAX_TIER)),
+      encEdge: n(E.EDGE_MAX), encPurseLow: shortNumber(R.purseOf('land', 1)), encPurseHigh: shortNumber(R.purseOf('sea', R.MAX_TIER)),
       encCardDrop: n(L.CARD_DROP * 100), encPressDrop: n(L.CARD_DROP_PRESS * 100), encLoss: n(R.LOSS_SHARE * 100), encBatter: n(E.BATTER),
       encBatterMax: n(E.BATTER * E.BATTER_MAX), encRestH: n(R.REST_MS / 3600000), encPatch: n(R.PATCH_FOOD), encDeckMin: n(E.DECK_MIN),
       encDeckMax: n(E.DECK_MAX), encCharms: n(D.CHARM_SLOTS), encPresets: n(D.PRESETS_MAX), encAwayCap: n(R.AWAY_CAP),

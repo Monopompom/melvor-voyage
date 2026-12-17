@@ -30,7 +30,7 @@ export const msgBand = (lines) => `<div class="voyage-section voyage-msg text-ce
 export const picRowsHtml = (rows) => '<div class="voyage-section voyage-pic-rows text-left">'
   + rows.map((r) => {
     const src = r.src ?? (r.media ? esc(r.media) : undefined);
-    return `<div class="voyage-pic-row"><span class="voyage-pic-well">${src ? `<img src="${src}" alt="">` : ''}</span><div class="voyage-pic-text">${r.html}</div></div>`;
+    return `<div class="voyage-pic-row"><span class="voyage-pic-well${r.face ? ' voyage-pic-face' : ''}">${src ? `<img src="${src}" alt="">` : ''}</span><div class="voyage-pic-text">${r.html}</div></div>`;
   }).join('') + '</div>';
 /**
  * A Welcome Back line (its icon first, `<img class="skill-icon-xs …" src="…" alt="">`, as the game writes them) split
@@ -71,7 +71,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 export const mark = {
   name: (s) => `<b>${esc(s)}</b>`,
   time: (s) => `<b class="text-info">${esc(s)}</b>`,
-  gp: (media, text, short = false) => `<img class="voyage-skill-name-icon" src="${esc(media)}" alt=""><b class="${short ? 'text-danger' : 'text-warning'}">${esc(text)}</b>`,
+  // `exact`: the whole figure (4,719,461), a tooltip on a short amount (4.7M) that hides digits.
+  gp: (media, text, short = false, exact = '') => `<img class="voyage-skill-name-icon" src="${esc(media)}" alt=""><b class="${short ? 'text-danger' : 'text-warning'}"${exact !== '' && exact !== text ? ` title="${esc(exact)}"` : ''}>${esc(text)}</b>`,
 };
 /**
  * A place's name in a popup title (build .262): kept on one line when it fits the popup, else broken between its words
@@ -228,7 +229,7 @@ export const helpHtml = (sections, { notice = false } = {}) => `<div class="text
   + `${s.head ? `<div class="voyage-help-head">${esc(s.head)}</div>` : ''}${s.body.map(item).join('')}</div>`).join('') + '</div>';
 
 /** One cost in a price band: its icon, the amount bold amber (red when `short`) and its name. `text` plain. */
-export const costHtml = (media, text, short, label) => `<span class="voyage-buy-cost">${mark.gp(media, text, short)}<span>${esc(label)}</span></span>`;
+export const costHtml = (media, text, short, label, exact = '') => `<span class="voyage-buy-cost">${mark.gp(media, text, short, exact)}<span>${esc(label)}</span></span>`;
 /** The price band of every popup that charges (the buy confirm's): "Price", then the costs (costHtml) side by side. */
 export const priceBand = (costs) => `<div class="voyage-section voyage-buy-band"><div class="voyage-clock-head">${esc(getLangString('MOD_VOY_BUY_PRICE'))}</div><div class="voyage-buy-costs">${costs.join('')}</div></div>`;
 /**
@@ -245,7 +246,7 @@ export const confirmBuy = ({ name, picture, didRender, costs, num: short }, yes)
   if (!ask) { yes(); return; }
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const num = typeof short === 'function' ? short : (n) => { try { return numberWithCommas(Math.floor(n)); } catch { return `${Math.floor(n)}`; } };
-  const row = (media, need, have, label) => costHtml(media, num(need), have < need, label);
+  const row = (media, need, have, label) => costHtml(media, num(need), have < need, label, numberWithCommas(need));
   const rows = [];
   try {
     for (const { currency, quantity } of costs.getCurrencyQuantityArray()) if (quantity > 0) rows.push(row(currency.media, quantity, currency.amount, currency.name));

@@ -18,7 +18,8 @@ const HALF = 0.5;
 /** How long the panel's stranded status is kept while the hex, the bank's stacks and the GP stand. */
 const STATUS_MEMO_MS = 5000;
 
-export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, log }) {
+export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, shortNumber, log }) {
+  const money = (n) => (typeof shortNumber === 'function' ? shortNumber(n) : numberWithCommas(n)); // a money figure in the short form (4.7M)
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // Keyed with the map (a game hex by its own, a record by its m): the trader met on a world hex is not on its Abyss twin.
   const keyOf = (hex) => terrainMod.hexKey(hex.q, hex.r, state.mOf?.(hex));
@@ -266,15 +267,15 @@ export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, l
     }
     if (coins?.combat) {
       lines.push(templateLangString('MOD_VOY_TRADER_SPARES_COMBAT', {
-        gp: numberWithCommas(coins.gp), area: esc(coins.to), at: coins.at, hexes: hexes(coins.steps), dir: esc(getLangString(`MOD_VOY_DIR_${coins.dir}`)),
+        gp: money(coins.gp), area: esc(coins.to), at: coins.at, hexes: hexes(coins.steps), dir: esc(getLangString(`MOD_VOY_DIR_${coins.dir}`)),
       }));
     } else if (coins !== undefined) {
-      lines.push(templateLangString('MOD_VOY_TRADER_SPARES_STEP', { gp: numberWithCommas(coins.gp), dir: esc(getLangString(`MOD_VOY_DIR_SHORT_${coins.dir}`)) }));
+      lines.push(templateLangString('MOD_VOY_TRADER_SPARES_STEP', { gp: money(coins.gp), dir: esc(getLangString(`MOD_VOY_DIR_SHORT_${coins.dir}`)) }));
     } else if (v.canSell === false) {
       lines.push(getLangString('MOD_VOY_TRADER_NO_ROAD'));
     }
     // On the Abyss the road is paid in Abyssal Pieces first: say what it takes from the purse besides his GP.
-    if (coins?.ap > 0) lines.push(templateLangString('MOD_VOY_TRADER_ROAD_AP', { ap: numberWithCommas(coins.ap) }));
+    if (coins?.ap > 0) lines.push(templateLangString('MOD_VOY_TRADER_ROAD_AP', { ap: money(coins.ap) }));
     const hasOffer = coins !== undefined || v.canSell !== false;
     try {
       SwalLocale.fire({

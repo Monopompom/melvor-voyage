@@ -7,7 +7,8 @@
 //
 // The items are in the mod's save data: removing the mod loses them, which the "?" and the README say.
 
-export function install(ctx, { state, shipModel, helpLayout, log }) {
+export function install(ctx, { state, shipModel, helpLayout, shortNumber, log }) {
+  const money = (n) => (typeof shortNumber === 'function' ? shortNumber(n) : numberWithCommas(n)); // a money figure in the short form (4.7M)
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const skill = () => state.voyageSkill?.();
@@ -122,7 +123,7 @@ export function install(ctx, { state, shipModel, helpLayout, log }) {
         didRender: state.popupDidRender,
         customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass(SWAL_CLASS) : SWAL_CLASS,
         title: getLangString('BANK_STRING_23'),
-        html: msgHtml([`${esc(numberWithCommas(n))} × ${mark.name(item.name)}`, mark.gp(currency.media, currency.formatAmount(numberWithCommas(price)))]),
+        html: msgHtml([`${esc(numberWithCommas(n))} × ${mark.name(item.name)}`, mark.gp(currency.media, currency.formatAmount(money(price)), false, currency.formatAmount(numberWithCommas(price)))]),
         imageUrl: item.media,
         ...MSG_IMAGE,
         showCancelButton: true,
