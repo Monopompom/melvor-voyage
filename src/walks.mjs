@@ -227,6 +227,8 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
 
   /** The Folk arriving now (its work is given from afar: the guards let it through), or undefined. */
   let arrivingId;
+  /** The action it was sent for, while it arrives: its own realm's map is the one judged, not the realm you are in. */
+  let arrivingAction;
   const ending = (id) => { counted.delete(id); const { [id]: _gone, ...rest } = walks(); setWalks(rest); };
 
   /**
@@ -291,12 +293,13 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     if (why !== undefined) { say('MOD_VOY_WALK_ARRIVED_CANT', { why }, 'danger'); changed(); return; }
     let started = false;
     arrivingId = id;
+    arrivingAction = action;
     try {
       // Started through the skill's own buttons, as the planner does on arrival; a skill already running (you on it)
       // waits for its next start.
       const pl = state.planner;
       if (a.assign(id, w.skillId) && action !== undefined && pl?.startable?.(w.skillId) && !skill.isActive) started = pl.startAction(w.skillId, action) === true;
-    } catch (e) { log('walk arrival failed', e); } finally { arrivingId = undefined; }
+    } catch (e) { log('walk arrival failed', e); } finally { arrivingId = undefined; arrivingAction = undefined; }
     if (a.folkById(id)?.skillId === w.skillId) say(started ? 'MOD_VOY_WALK_ARRIVED_WORKS' : 'MOD_VOY_WALK_ARRIVED_HOLDS', { skill: skill.name }, 'success');
     else say('MOD_VOY_WALK_ARRIVED_CANT', { why: t('MOD_VOY_WALK_REFUSED', { skill: skill.name }) }, 'danger');
     changed();
@@ -357,7 +360,16 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     } catch (e) { log('the other map\'s lines not shown', e); }
   };
   // After the portal: the map you arrived on is the one whose news waits. A load onto a map has nothing waiting.
-  state.mapSwitchHooks?.push((_from, to) => { try { showElsewhere(to === 'abyss' ? 'abyss' : undefined); } catch (e) { log('map switch summary failed', e); } });
+  // The game's own "Entering … Realm" box opens once the portal step is over (the realm switches after the map) and
+  // would replace this one: it waits for the step to end, then for that box to close.
+  state.mapSwitchHooks?.push((_from, to) => {
+    const show = () => { try { showElsewhere(to === 'abyss' ? 'abyss' : undefined); } catch (e) { log('map switch summary failed', e); } };
+    const later = (tries = 0) => {
+      if (state.portalSwitching !== undefined && tries < 100) { setTimeout(() => later(tries + 1), 100); return; }
+      if (typeof state.whenNoModal === 'function') state.whenNoModal(show); else show();
+    };
+    later();
+  });
 
   // ---- the clock (the Voyage skill's passive tick, online and offline) ----------------------------------------------
   // `due` caches the next moment anything happens (a hex entered, an arrival), so a tick with nothing due is one
@@ -781,6 +793,7 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     /** The Journal's door: the work set, the Folk picked in the dialog. */
     askHere: (actionId, done) => askSend(undefined, done, actionId),
     arriving: () => arrivingId,
+    arrivingAction: () => arrivingAction,
     /** Forgets the cached next moment (the dev console moved a walk's start). */
     reschedule: schedule,
     /** A road moment's answer (round 5): `fn(walk, now)` gives the changed walk, kept when the save can read it. */

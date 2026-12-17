@@ -32,7 +32,7 @@ const AP_DEPTH = 0.1;
 /** The names of the Abyss's towns (no point of interest of the game's names them). */
 const TOWN_NAMES = { CrimsonVillage: 'MOD_VOY_ABYSS_TOWN_CrimsonVillage' };
 
-export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log }) {
+export function install(ctx, { state, MM, PM, C, rules, hexes, helpLayout, shortNumber, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -322,9 +322,9 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
   /** A kind's name after "for" mid-sentence: the ones led by an adjective have their own form (German "für rohen Fisch"). */
   const FOR_FORM = { MOD_VOY_MARKET_CAT_FISH: 'MOD_VOY_MARKET_CAT_FISH_FOR', MOD_VOY_MARKET_CAT_FISH_DONE: 'MOD_VOY_MARKET_CAT_FISH_DONE_FOR', MOD_VOY_MARKET_CAT_OTHER: 'MOD_VOY_MARKET_CAT_OTHER_FOR' };
   /** A percent as each language writes it (French and German put a no-break space before "%"). */
-  const pctOf = (n) => t('MOD_VOY_PERCENT', { n: `${n}` });
+  const { pctOf } = helpLayout;
   /** A pressed share as the percent it takes off ("−18%"), amber while the price is below 90% of the list's. */
-  const glutHtml = (press) => `<span class="${press < 0.9 ? 'text-warning' : ''} font-w600">\u2212${pctOf(Math.max(1, Math.round((1 - press) * 100)))}</span>`;
+  const glutHtml = (press) => `<span class="${press < 0.9 ? 'text-warning' : ''} font-w600">${helpLayout.pctDown(Math.max(1, Math.round((1 - press) * 100)))}</span>`;
   /** Low, usual, high: amber below the usual price, plain at it, green above (a percent and the price it gives). */
   const tone = (p) => (p > 100 ? 'text-success' : p < 100 ? 'text-warning' : '');
   const pctHtml = (p) => `<span class="${tone(p)} font-w600">${pctOf(p)}</span>`;
@@ -361,13 +361,13 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
         let short = false;
         try { short = state.happenings?.shortageAt?.(m.id, item.id) !== undefined; } catch {}
         if (c !== undefined && !short) parts.push(`<div>${t(p === 100 ? 'MOD_VOY_MARKET_HERE_USUAL' : p > 100 ? 'MOD_VOY_MARKET_HERE_DEAR' : 'MOD_VOY_MARKET_HERE_CHEAP', { pct: pctHtml(p), market: `<b>${esc(name(m.id))}</b>`, goods: esc(forGoods) })}</div>`);
-        // A shortage or a festival here (round 6).
-        try { for (const l of state.happenings?.sellLines?.(m, item) ?? []) parts.push(`<div>${l}</div>`); } catch (e) { log('happening sell lines failed', e); }
-        if (short) parts.push(`<div class="voyage-market-after">${t('MOD_VOY_MARKET_PAST_SHORTAGE', { pct: pctHtml(Math.round(p * press)) })}</div>`);
+        // A shortage or a festival here (round 6); a shortage's line ends with the price past it (the 1.11.0 scan's
+        // seven-line block, cut to four: no market name in lines that are always about here, best and worst on one).
+        try { for (const l of state.happenings?.sellLines?.(m, item, pctHtml(Math.round(p * press))) ?? []) parts.push(`<div>${l}</div>`); } catch (e) { log('happening sell lines failed', e); }
         // Pressed (round 6): what it takes off, for which goods, and when the full price is back.
         if (press < 1) {
           const time = duration(backIn(m, kindOf(item)));
-          parts.push(`<div>${t(time === undefined ? 'MOD_VOY_MARKET_GLUT_NOW' : 'MOD_VOY_MARKET_GLUT', { pct: glutHtml(press), market: `<b>${esc(name(m.id))}</b>`, goods: esc(forGoods), time: `<span class="voyage-time">${esc(time ?? '')}</span>` })}</div>`);
+          parts.push(`<div>${t(time === undefined ? 'MOD_VOY_MARKET_GLUT_NOW' : 'MOD_VOY_MARKET_GLUT', { pct: glutHtml(press), goods: esc(forGoods), time: `<span class="voyage-time">${esc(time ?? '')}</span>` })}</div>`);
         }
         // No "GP each" line: the game's own Sell total below is what a sale pays, the bank's sale bonuses counted (a
         // price each here left them out and read 125 beside the game's 187; the UI/UX review, 7 Dec 2026).
@@ -379,13 +379,16 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
         const sale = m === undefined && state.trader?.present?.() !== true ? state.folkTraits?.outpostSale?.() : undefined;
         if (sale !== undefined) parts.push(`<div>${t('MOD_VOY_MARKET_MERCHANT', { name: `<b>${esc(sale.folk.name)}</b>`, pct: pctHtml(Math.round(sale.rate * 100)), outpost: esc(sale.outpost.name ?? '') })}</div>`);
         const h = m === undefined ? undefined : state.folkTraits?.haggle?.();
-        if (h !== undefined) parts.push(`<div>${t('MOD_VOY_MARKET_HAGGLER', { name: `<b>${esc(h.folk.name)}</b>`, pct: `<span class="text-success font-w600">+${pctOf(h.pct)}</span>` })}</div>`);
+        if (h !== undefined) parts.push(`<div>${t('MOD_VOY_MARKET_HAGGLER', { name: `<b>${esc(h.folk.name)}</b>`, pct: `<span class="text-success font-w600">${helpLayout.pctUp(h.pct)}</span>` })}</div>`);
       } catch {}
       // Compared among the markets of the item's coin: the Abyss's for abyssal goods, the world's for the rest.
       const bw = c === undefined ? undefined : MM.bestAndWorst(known().filter((km) => (km.coin ?? 'gp') === coin), c[0], c[1], (km, pct) => Math.round(pct * pressNow(km, c[0])));
       if (bw !== undefined) {
-        parts.push(`<div>${t('MOD_VOY_MARKET_BEST', { market: `<b>${esc(name(bw.best.id))}</b>`, pct: pctHtml(bw.best.percent) })}</div>`);
-        if (bw.worst.id !== bw.best.id) parts.push(`<div>${t('MOD_VOY_MARKET_WORST', { market: `<b>${esc(name(bw.worst.id))}</b>`, pct: pctHtml(bw.worst.percent) })}</div>`);
+        // One market known for the goods is both: the line then names it once.
+        const one = bw.worst.id === bw.best.id;
+        // Each market's name kept whole (Chinese broke 绯|红村 at 375 px, 17 Dec 2026): the line wraps between parts.
+        parts.push(`<div>${t(one ? 'MOD_VOY_MARKET_BEST' : 'MOD_VOY_MARKET_BEST_WORST', { best: `<b class="text-nowrap">${esc(name(bw.best.id))}</b>`, bestPct: pctHtml(bw.best.percent),
+          worst: one ? '' : `<b class="text-nowrap">${esc(name(bw.worst.id))}</b>`, worstPct: one ? '' : pctHtml(bw.worst.percent) })}</div>`);
       }
       line.innerHTML = parts.length > 0 ? `<div class="voyage-market-box">${parts.join('')}</div>` : '';
       line.classList.toggle('d-none', parts.length === 0);
@@ -446,6 +449,8 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, shortNumber, log 
     // For the port happenings (src/happenings.mjs): every market, its size and depth, the goods and their kinds.
     all: () => [...byId.values()], sizeOf, depth, pressable, coinOf, kindOf, goods: categories, catName, pctHtml,
     redrawSell: () => redrawSellSoon(),
+    // The pressure's rules, for the Journal's numbers.
+    PM,
   };
   state.market = api;
   return api;

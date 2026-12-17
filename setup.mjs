@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-16.803';
+export const BUILD = '2026-12-17.808';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -756,7 +756,7 @@ export async function setup(ctx) {
   try {
     const journalModel = await ctx.loadModule('src/journal-model.mjs');
     const journalFigures = await ctx.loadModule('src/journal-figures-model.mjs');
-    (await ctx.loadModule('src/journal.mjs')).install(ctx, { state, model, journalModel, courierModel: await ctx.loadModule('src/courier-model.mjs'), figures: journalFigures, shipModel, storesModel, rules, terrainMod, shortNumber, decimal, log });
+    (await ctx.loadModule('src/journal.mjs')).install(ctx, { state, model, journalModel, courierModel: await ctx.loadModule('src/courier-model.mjs'), figures: journalFigures, shipModel, storesModel, rules, terrainMod, helpLayout, shortNumber, decimal, log });
   } catch (e) { console.error('[Voyage] the journal failed to load; the rest runs', e); state.journal = undefined; }
   // The journal's heat maps (build .114); without them the entries simply have no heat map button.
   try { (await ctx.loadModule('src/heatmap.mjs')).install(ctx, { state, terrainMod, log }); } catch (e) { log('heat maps failed to load', e); state.heatmap = undefined; }
@@ -801,7 +801,7 @@ export async function setup(ctx) {
   // Markets with prices (phase 4): sale prices by market, the bank's Sell line, the journal's ledger.
   try {
     const marketModel = await ctx.loadModule('src/market-model.mjs');
-    (await ctx.loadModule('src/market.mjs')).install(ctx, { state, MM: marketModel, PM: await ctx.loadModule('src/market-pressure-model.mjs'), C: await ctx.loadModule('src/clock-model.mjs'), rules, hexes: table.hexes, shortNumber, log });
+    (await ctx.loadModule('src/market.mjs')).install(ctx, { state, MM: marketModel, PM: await ctx.loadModule('src/market-pressure-model.mjs'), C: await ctx.loadModule('src/clock-model.mjs'), rules, hexes: table.hexes, helpLayout, shortNumber, log });
   } catch (e) { console.error('[Voyage] market prices failed to load; the rest runs', e); state.market = undefined; }
   // Port happenings (round 6): shortages and festivals in the prices, on the boards, the Here panel and Places.
   if (state.market !== undefined) {

@@ -23,9 +23,9 @@ const ROOT_ID = 'voyage-journal';
 /** Skills that work anywhere, named on the crafts page. */
 const ANYWHERE = ['melvorD:Agility', 'melvorD:Prayer', 'melvorAoD:Cartography', 'melvorD:Astrology'];
 
-export function install(ctx, { state, model, journalModel: jm, courierModel, figures, shipModel, storesModel, rules, terrainMod, shortNumber, decimal, log }) {
+export function install(ctx, { state, model, journalModel: jm, courierModel, figures, shipModel, storesModel, rules, terrainMod, helpLayout, shortNumber, decimal, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
-  const pctOf = (n) => t('MOD_VOY_PERCENT', { n: `${n}` });
+  const { pctOf } = helpLayout;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const iconUrl = ctx.getResourceUrl('assets/journal.webp');
   const start = state.zoneTable?.start;
@@ -522,7 +522,23 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       signLevel: `${state.landModel?.SIGN.level ?? 35}`, map: state.settings.mapKey?.() || '',
       quay: state.settings.quayKey?.() || '', places: state.settings.placesKey?.() || '',
       stowShare: num(em?.STOWAWAY_PRICE_SHARE * 100), hungryPct: num(storesModel?.HUNGRY_GP * 100),
-      stormWaitH: num((state.clock?.stormWaitMax ?? NaN) / 3600000), ...gearVars(), ...crewVars(), ...encVars(), ...abyssVars(), ...(state.weather?.hintVars?.() ?? {}) };
+      stormWaitH: num((state.clock?.stormWaitMax ?? NaN) / 3600000), ...gearVars(), ...crewVars(), ...encVars(), ...abyssVars(), ...worldVars(), ...(state.weather?.hintVars?.() ?? {}) };
+  };
+  /**
+   * The world moves chapter's numbers (round 6), from the happenings, treasure and market pressure models, so a tuned
+   * number shows as it is. Blank when a module did not load (its lines describe something that is not running then).
+   */
+  const worldVars = () => {
+    const H = state.happenings?.H;
+    const T = state.treasure?.T;
+    const PM = state.market?.PM;
+    const n = (x) => (Number.isFinite(x) ? `${Math.round(x)}` : '');
+    const hours = (ms) => n(ms / 3600000);
+    return { worldPressH: hours(PM?.RECOVER_MS), worldShortPct: n(H?.SHORTAGE_PCT), worldShortH: hours(H?.SHORTAGE_MS),
+      worldFestH: hours(H?.FESTIVAL_MS), worldFestMult: H === undefined ? '' : decimal(H.FESTIVAL_MULT, 2),
+      worldBlockH: hours(H?.BLOCKADE_MS), worldBlockWins: n(H?.BLOCKADE_WINS), worldCargoPct: n((H?.CARGO_BONUS ?? NaN) * 100),
+      worldNewsMin: n((H?.NEWS_HEX_MS ?? NaN) / 60000), worldReadMid: n(T?.READ_LEVEL?.[2]), worldReadTop: n(T?.READ_LEVEL?.[3]),
+      worldDigMin: n((T?.DIG_MS?.[1] ?? NaN) / 60000), worldDigMidH: hours(T?.DIG_MS?.[2]), worldDigLongH: hours(T?.DIG_MS?.[3]) };
   };
   /**
    * The Abyss chapter's names, in the player's language (build .791): the portal and the gate, the world map, the
@@ -537,7 +553,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     try { homeRealm = game.defaultRealm?.name ?? ''; } catch { homeRealm = ''; }
     const buy = (id) => (A === undefined ? '' : shopPurchase(id)?.name ?? '');
     return { portal: n.portal ?? '', gate: n.gate ?? '', home: n.home ?? '', abyssRealm: A === undefined ? '' : realm('melvorItA:Abyssal'), homeRealm,
-      ap: A === undefined ? '' : state.apCurrency?.()?.name ?? '', village: t('MOD_VOY_ABYSS_TOWN_CrimsonVillage'),
+      ap: A === undefined ? '' : getLangString('MOD_VOY_AP_NAME'), village: t('MOD_VOY_ABYSS_TOWN_CrimsonVillage'),
       eternalRealm: A === undefined ? '' : realm('melvorItA:Eternal'), abyssWeather: t('MOD_VOY_SETTING_ABYSS_WEATHER'),
       abyssHexes: `${A?.table?.meta?.hexCount ?? ''}`, roadHexes: `${A?.table?.meta?.portage?.road?.length ?? ''}`,
       harbours: A === undefined ? '' : `${(state.cargo?.allPorts?.() ?? []).filter((p) => p.m === 'abyss').length}`,

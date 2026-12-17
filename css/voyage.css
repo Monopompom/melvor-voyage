@@ -379,6 +379,10 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
 /* The hold's stow block in the bank's selected-item panel, laid out like the game's Sell block. */
 .voyage-hold-stow { text-align: left; width: 100%; } /* in its col-12, a full line under Sell */
 .voyage-hold-stow .voyage-hold-title { display: flex; align-items: center; }
+/* A long title and count (French "Arrimer à bord" + "0 / 18 emplacements" at 375 px, 17 Dec 2026) share the line when
+   they fit, else the count goes under, right-aligned: never past the card's edge. */
+.voyage-hold-stow > .block-header { flex-wrap: wrap; column-gap: .5rem; }
+.voyage-hold-stow > .block-header > .block-options { margin-left: auto; min-width: 0; }
 .voyage-hold-stow-body { padding-bottom: 8px; } /* the bank block is Sell's own grid (hold.mjs) */
 /* The Voyage page's amount forms (Load, Take): amount box, presets, then the main button. */
 /* The action row (build .157, the user): amount box and blue presets left, the green button right on the same line;
@@ -2465,3 +2469,5 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-errand-bar > i.aboard { background: repeating-linear-gradient(135deg, var(--voyage-sea) 0 2px, transparent 2px 4px); }
 /* A refusal's numbers as a small table under its lead line. */
 .voyage-msg-table { margin-top: 8px; text-align: left; }
+/* The skill tree window: Re-plan stacked under the zoom buttons at their width; the two zoom buttons share a wider one (17 Dec 2026). */
+.voyage-tree-zoom > .btn-group > .btn { flex: 1 1 0; }

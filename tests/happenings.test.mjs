@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as H from '../src/happenings-model.mjs';
 import { install } from '../src/happenings.mjs';
+import * as helpLayout from '../src/help-layout.mjs';
 
 const HOUR = 60 * 60 * 1000;
 globalThis.getLangString = (k) => k;
@@ -71,7 +72,7 @@ state.pilotage = {
 };
 state.charts = { seaAt: () => 'Port', seaName: (s) => s };
 const terrainMod = { hexDistance: (a, b) => Math.abs(a.q - b.q) + Math.abs(a.r - b.r) };
-const api = install(ctx, { state, H, terrainMod, shortNumber: (n) => `${n}`, log: () => {} });
+const api = install(ctx, { state, H, terrainMod, helpLayout, shortNumber: (n) => `${n}`, log: () => {} });
 const setHappen = (h) => { record.happen = h; api.current(); };
 const slot = () => H.slotOf(now);
 

@@ -21,8 +21,9 @@ const DIG_WHY = {
 export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNumber, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  /** A band's bold head and the gap after it: none after Chinese full-width punctuation ("：", "。" carry their own room). */
-  const bandHead = (key) => { const h = t(key); return `<b>${esc(h)}</b>${/[\uFF1A\u3002]$/.test(h) ? '' : ' '}`; };
+  const { bandHead } = helpLayout;
+  /** A Voyage popup's classes, through the game's own helper when it has one. */
+  const SWAL_CLASS = (buttons) => { const c = { popup: 'voyage-ui', ...buttons }; return typeof createSwalCustomClass === 'function' ? createSwalCustomClass(c) : c; };
   const skill = () => state.voyageSkill?.();
   const usable = () => { const s = skill(); return s !== undefined && s.futureRaw === undefined; };
   const notify = (text, kind = 'success') => { try { notifyPlayer(skill(), text, kind); } catch {} };
@@ -30,11 +31,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
   const offlineNow = () => { try { return game._isInOnlineLoop === false; } catch { return false; } };
   const seedOf = () => { try { return game.characterName ?? 'captain'; } catch { return 'captain'; } };
   const count = (n) => (typeof shortNumber === 'function' ? shortNumber(n) : numberWithCommas(n));
-  // A time never breaks across lines ("(1h" / "0m)" in a narrow popup, .742): its spaces are non-breaking.
-  const duration = (ms) => {
-    const m = Math.max(1, Math.ceil(ms / 60000));
-    return (m >= 60 ? t('MOD_VOY_CLOCK_H_M', { h: `${Math.floor(m / 60)}`, m: `${m % 60}` }) : t('MOD_VOY_CLOCK_M', { m: `${m}` })).replace(/ /g, ' ');
-  };
+  const duration = helpLayout.shortDuration;
   const byKey = new Map(hexes.map((h) => [`${h.q},${h.r}`, h]));
   // A map, its dig and a prize saved with no map are the world map's; the Abyss's carry `m: 'abyss'`. A hex with the
   // same numbers on the other map is another place (state.mOf: a game hex by its map, a coordinate by its m).
@@ -202,7 +199,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
         width: helpLayout.HELP_WIDTH,
         html: helpLayout.helpHtml(sections, { notice: true }),
         confirmButtonText: t('MOD_VOY_BUTTON_GOT_IT'),
-        customClass: (() => { const c = { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1' }; return typeof createSwalCustomClass === 'function' ? createSwalCustomClass(c) : c; })(),
+        customClass: SWAL_CLASS({ confirmButton: 'btn btn-success m-1' }),
       });
     } catch (e) { log('treasure popup failed', e); }
   };
@@ -518,7 +515,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
   /** Dig here with more than one map that may be dug: pick which, each with its clue. */
   const pick = (list, done) => {
     try {
-      const rows = list.map((m) => `<div class="voyage-map-pick-row text-left mb-2"><div class="d-flex justify-content-between align-items-center"><b>${esc(mapName(m))}</b>`
+      const rows = list.map((m) => `<div class="voyage-section voyage-map-pick-row text-left"><div class="d-flex justify-content-between align-items-center"><b>${esc(mapName(m))}</b>`
         + `<button type="button" class="btn btn-sm btn-success voyage-map-pick" data-map="${esc(m.id)}">${esc(t('MOD_VOY_MAP_DIG'))}</button></div>${clueHtml(m)}`
         + `<small class="d-block text-muted">${esc(t('MOD_VOY_MAP_DIG_TAKES', { time: duration(T.DIG_MS[m.grade]) }))}</small></div>`).join('');
       // The map's own picture on top, as the popup that read it (static audit H).
@@ -531,7 +528,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
         showConfirmButton: false,
         showCancelButton: true,
         cancelButtonText: t('MOD_VOY_OUTPOST_CANCEL'),
-        customClass: (() => { const c = { popup: 'voyage-ui', cancelButton: 'btn btn-outline-info m-1' }; return typeof createSwalCustomClass === 'function' ? createSwalCustomClass(c) : c; })(),
+        customClass: SWAL_CLASS({ cancelButton: 'btn btn-outline-info m-1' }),
         didRender: (el) => {
           try { state.popupDidRender?.(el); } catch {}
           for (const b of (el ?? document).querySelectorAll('.voyage-map-pick')) {
@@ -627,6 +624,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
   };
 
   const api = {
+    T,
     held, mapById, mapName, mapNameLines, itemName, factText, clueHtml, isOld, read, readWhy, giveMap, rollWreck,
     /** A held map's map: 'abyss' for one read there, undefined for the world map's. */
     mapOf,

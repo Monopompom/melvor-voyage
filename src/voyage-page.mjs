@@ -18,7 +18,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
   const wideParen = () => t('MOD_VOY_PAREN', { name: '', detail: '' }).startsWith('（');
   const br = (html) => (wideParen() ? `（${html}）` : `(${html})`);
   const sp = () => (wideParen() ? '' : ' ');
-  const pctOf = (n) => t('MOD_VOY_PERCENT', { n: `${n}` });
+  const { pctOf } = helpLayout;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   /** A name of three words or more never leaves its last word alone on a line. */
   const keepEnd = (x) => String(x).replace(/^(\S+ .*\S) (\S+)$/, '$1\u00a0$2');
@@ -1196,7 +1196,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
           { table: { cols: xpCols, rows: [
             { cells: [t('MOD_VOY_HELP_LAND_HEX'), `${model.XP_PER_HEX.land}`] },
             { cells: [t('MOD_VOY_HELP_WATER_HEX'), `${model.XP_PER_HEX.water}`] },
-            { cells: [t('MOD_VOY_HELP_LIT_HEX'), `+${pctOf(Math.round(model.STAR_XP * 100))}`], cls: ['text-success'] },
+            { cells: [t('MOD_VOY_HELP_LIT_HEX'), helpLayout.pctUp(Math.round(model.STAR_XP * 100))], cls: ['text-success'] },
             { cells: [t('MOD_VOY_HELP_FIRST_HEX'), `+${model.DISCOVERY_XP}`], cls: ['text-success'] },
           ] } },
           t('MOD_VOY_HELP_XP_FAST_TRAVEL'),

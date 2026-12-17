@@ -23,6 +23,17 @@ export const msgHtml = (lines) => '<div class="voyage-msg text-center">'
 export const timeHtml = (time) => `<span class="voyage-time"><i class="fa fa-hourglass-half" aria-hidden="true"></i>${esc(time)}</span>`;
 /** A sentence with a duration in its `${time}` ("turns in ${time}"): escaped, the time marked with the hourglass. */
 export const withTime = (key, vars) => esc(templateLangString(key, { ...vars, time: '\u0001' })).replace('\u0001', timeHtml(vars.time));
+/** A percent as each language writes it (French and German put a no-break space before "%"), and signed: "+25%", "−18%". */
+export const pctOf = (n) => templateLangString('MOD_VOY_PERCENT', { n: `${n}` });
+export const pctUp = (n) => templateLangString('MOD_VOY_PERCENT_UP', { n: `${n}` });
+export const pctDown = (n) => templateLangString('MOD_VOY_PERCENT_DOWN', { n: `${n}` });
+/** A band's bold head and the gap after it: none after Chinese full-width punctuation ("：", "。" carry their own room). */
+export const bandHead = (key) => { const h = getLangString(key); return `<b>${esc(h)}</b>${/[\uFF1A\u3002]$/.test(h) ? '' : ' '}`; };
+/** Minutes, or hours and minutes, for a short wait (a dig, a fitting); its spaces never break ("(1h" / "0m)", .742). */
+export const shortDuration = (ms) => {
+  const m = Math.max(1, Math.ceil(ms / 60000));
+  return (m >= 60 ? templateLangString('MOD_VOY_CLOCK_H_M', { h: `${Math.floor(m / 60)}`, m: `${m % 60}` }) : templateLangString('MOD_VOY_CLOCK_M', { m: `${m}` })).replace(/ /g, '\u00a0');
+};
 /** The picture on top of a message popup: the action, area or coin it is about, as large as a Folk's portrait. */
 export const MSG_IMAGE = { imageWidth: 64, imageHeight: 64, imageAlt: '' };
 

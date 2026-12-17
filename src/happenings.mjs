@@ -24,7 +24,7 @@ const FEST_KEYS = {
 
 export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, decimal, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
-  const pctOf = (n) => t('MOD_VOY_PERCENT', { n: `${n}` });
+  const { pctOf } = helpLayout;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const M = () => state.market;
   const on = () => state.mode !== 'dormant' && M()?.enabled?.() === true;
@@ -211,15 +211,16 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
   const MULT_HTML = () => `<span class="text-success font-w600">${multOf()}</span>`;
 
   /** The Sell block's lines for an item at the market here (HTML): a shortage, a festival. */
-  const sellLines = (m, item) => {
+  /** The Sell block's lines for this market (the block is always here, so no market name); `after` is the price past a shortage. */
+  const sellLines = (m, item, after = '') => {
     if (!on() || !M().pressable(item, m)) return [];
     const { now } = current();
     const out = [];
     const sh = shortageAt(m.id, item.id);
-    if (sh !== undefined) out.push(t('MOD_VOY_HAPPEN_SELL_SHORTAGE', { market: `<b>${esc(M().name(m.id))}</b>`, pct: PCT_HTML(), item: esc(item.name), n: esc(shortNumber(leftCount(sh, item))), time: timeHtml(sh, now) }));
+    if (sh !== undefined) out.push(t('MOD_VOY_HAPPEN_SELL_SHORTAGE', { pct: PCT_HTML(), after, n: esc(shortNumber(leftCount(sh, item))), time: timeHtml(sh, now) }));
     const f = festivalAt(m.id, item);
     // A shortage's own price replaces the festival's while it wants more: only its line shows (the user, 28 Nov 2026).
-    if (f !== undefined && sh === undefined) out.push(t('MOD_VOY_HAPPEN_SELL_FEST', { festival: `<b>${esc(festName(f))}</b>`, market: `<b>${esc(M().name(m.id))}</b>`, mult: MULT_HTML(), time: timeHtml(f, now) }));
+    if (f !== undefined && sh === undefined) out.push(t('MOD_VOY_HAPPEN_SELL_FEST', { festival: `<b>${esc(festName(f))}</b>`, mult: MULT_HTML(), time: timeHtml(f, now) }));
     return out;
   };
 
@@ -290,7 +291,7 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
       return {
         title: t('MOD_VOY_HAPPEN_ROW_BLOCKADE', { band: bandName(h.band), sea }),
         line: t('MOD_VOY_HAPPEN_ROW_BLOCKADE_LINE', { won: `${h.wins}`, need: `${H.BLOCKADE_WINS}`, time: timeLeft(h, now) }),
-        more: t('MOD_VOY_HAPPEN_ROW_BLOCKADE_CARGO', { port: m === undefined ? sea : M().name(m.id), pct: `+${pctOf(Math.round(H.CARGO_BONUS * 100))}` }),
+        more: t('MOD_VOY_HAPPEN_ROW_BLOCKADE_CARGO', { port: m === undefined ? sea : M().name(m.id), pct: helpLayout.pctUp(Math.round(H.CARGO_BONUS * 100)) }),
       };
     }
     const market = M().name(m.id);
@@ -343,7 +344,7 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
         else if (x.h.kind === 'blockade') {
           lead = `<div class="text-warning">${esc(t('MOD_VOY_HAPPEN_BLOCKADE_SHORT'))}</div>`;
           chips = chip(esc(t('MOD_VOY_HAPPEN_FIGHTS', { won: `${x.h.wins}`, need: `${H.BLOCKADE_WINS}` }))) + timeChip
-            + chip(esc(t('MOD_VOY_HAPPEN_CHIP_CARGO', { pct: `+${pctOf(Math.round(H.CARGO_BONUS * 100))}` })), ' voyage-cost-ok') + whereChip;
+            + chip(esc(t('MOD_VOY_HAPPEN_CHIP_CARGO', { pct: helpLayout.pctUp(Math.round(H.CARGO_BONUS * 100)) })), ' voyage-cost-ok') + whereChip;
         } else { lead = `<div class="text-muted">${esc(w.line)}</div>`; chips = whereChip; }
         const tip = [w.line, w.more].filter((y) => y !== undefined && y !== '').join('\n');
         return `<div class="voyage-cargo-row" title="${esc(tip)}">${art}<div class="voyage-cargo-mid"><div><b>${esc(w.title)}</b></div>${lead}${chips === '' ? '' : `<div class="voyage-here-chips">${chips}</div>`}</div><div class="voyage-cargo-pay"><div>${pay}</div></div><div class="voyage-cargo-act"></div></div>`;
@@ -472,7 +473,7 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
     list() { return { save: data(), now: current() }; },
   };
 
-  const api = { current, shortageAt, festivalAt, depthFactor, adjust, sold, sellLines, heard, boardHtml, hereWords, panelHtml, markAt, blockadeOn, wonAt, cargoPay, rumourPick, force };
+  const api = { H, current, shortageAt, festivalAt, depthFactor, adjust, sold, sellLines, heard, boardHtml, hereWords, panelHtml, markAt, blockadeOn, wonAt, cargoPay, rumourPick, force };
   state.happenings = api;
   return api;
 }

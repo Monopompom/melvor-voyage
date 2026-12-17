@@ -35,7 +35,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   /** No space after full-width punctuation (Chinese, Japanese): "拠点：" runs straight on. */
   const gap = (s) => (/[。！？：、）」]$/.test(s) ? '' : ' ');
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
-  const pctOf = (n) => t('MOD_VOY_PERCENT', { n: `${n}` });
+  const { pctOf } = helpLayout;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const skill = () => state.voyageSkill?.();
   const usable = () => { const s = skill(); return s !== undefined && s.futureRaw === undefined; };

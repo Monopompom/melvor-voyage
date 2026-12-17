@@ -194,7 +194,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
    * The Abyss (abyss.mjs): a skill set to the other realm's work is done on the other map. 'abyss' or 'world' when the
    * skill's realm belongs to the map `where` is not ('world' or 'abyss'; the map you are on by default), else undefined.
    */
-  const awayFor = (skillId, where) => {
+  const awayFor = (skillId, where, action) => {
     const a = state.abyss;
     if (a === undefined) return undefined;
     let m;
@@ -202,7 +202,10 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       const skill = game.skills.getObjectByID(skillId);
       // Only skills with work in both realms: Voyage, Cartography and the like are done anywhere.
       const opts = typeof skill?.getRealmOptions === 'function' ? skill.getRealmOptions() : [];
-      m = opts.some((r) => a.abyssRealm(r)) ? a.mapOfSkill(skill) : undefined;
+      // An action named (a Folk's work on its own hex) belongs to its own realm's map: the skill's realm follows the
+      // realm you are in, so a Melvor tree read as Abyss work while you stood on the Abyss (17 Dec 2026).
+      const own = action === undefined || action === null ? undefined : a.mapOfAction(action);
+      m = opts.some((r) => a.abyssRealm(r)) ? own ?? a.mapOfSkill(skill) : undefined;
     } catch { m = undefined; }
     return m !== undefined && m !== (where ?? a.here()) ? m : undefined;
   };
@@ -214,9 +217,9 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   /** Worker Folks keeps a place's map (its API v17): Folks may be hired, put down and work on the Abyss. */
   const folksMapOk = () => state.folksMapOk?.() === true;
   /** undefined when the skill may start here (or the gate is off); otherwise the position and its record. */
-  const lockedAt = (skillId, pos, where) => {
+  const lockedAt = (skillId, pos, where, action) => {
     if (!on() || pos === undefined || pos === null) return undefined;
-    const away = awayFor(skillId, where);
+    const away = awayFor(skillId, where, action);
     if (away !== undefined) return { pos, rec: state.recordAt(pos) ?? { q: pos.q, r: pos.r, t: 'grasslands' }, away };
     if (!rules.isGated(skillId)) return undefined;
     // A saved place with no map is a world hex, a game hex reads its own map: recordAt keeps them apart.
@@ -1360,7 +1363,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       if (action === 'job' && jobId === COURIER && state.couriers?.hasRoute?.(folk?.id)) return walkingRefusal(folk);
       // A Folk arriving from a walk (6d) is given the work it was sent for: only the hex it reached has to allow it.
       if (action === 'assign' && arriving(folk)) {
-        const locked = lockedAt(skillId, folk.place, folkMap(folk));
+        const locked = lockedAt(skillId, folk.place, folkMap(folk), state.walks?.arrivingAction?.());
         return locked === undefined ? undefined : { reason: folkWorkText(skillId, { ...locked, folk }) };
       }
       const walking = walkingRefusal(folk);
@@ -1543,7 +1546,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     const yours = yoursAlone(folk, skillId);
     if (yours !== undefined) return yours.reason;
     // Judged on the hex's own map: a walk may end on the map you are not on.
-    const locked = lockedAt(skillId, hex, state.mOf?.(hex) === 'abyss' ? 'abyss' : 'world');
+    const locked = lockedAt(skillId, hex, state.mOf?.(hex) === 'abyss' ? 'abyss' : 'world', action);
     if (locked !== undefined) return folkWorkText(skillId, { ...locked, folk });
     if (skillId === ARCHAEOLOGY && action !== undefined && digLockedAt(action, hex) !== undefined) return folkDigText(action, { folk });
     const z = zoneLockedAt(action, hex);

@@ -21,8 +21,7 @@ const CARTOGRAPHY_ID = 'melvorAoD:Cartography';
 export function install(ctx, { state, C, W, model, storesModel: S, shipModel, rules, terrainMod, helpLayout, shortNumber, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  /** A band's bold head and the gap after it: none after Chinese full-width punctuation ("：", "。" carry their own room). */
-  const bandHead = (key) => { const h = t(key); return `<b>${esc(h)}</b>${/[\uFF1A\u3002]$/.test(h) ? '' : ' '}`; };
+  const { bandHead } = helpLayout;
   const num = (n) => numberWithCommas(Math.floor(n));
   const skill = () => state.voyageSkill?.();
   const usable = () => { const s = skill(); return s !== undefined && s.futureRaw === undefined; };
@@ -895,7 +894,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       }
       if (apc !== undefined) {
         costRow(`<img class="voyage-stores-lead-img" src="${esc(apc.media)}" alt="">`, t('MOD_VOY_TRAVEL_AP_TIP', { have: shortNumber(apc.amount) }),
-          `<span class="${apc.amount >= apAll ? 'text-success' : 'text-danger'}">${esc(shortNumber(apAll))}</span>`, '', apc.name);
+          `<span class="${apc.amount >= apAll ? 'text-success' : 'text-danger'}">${esc(shortNumber(apAll))}</span>`, '', getLangString('MOD_VOY_AP_NAME'));
       }
     }
     if (pl?.spent !== undefined && fog === undefined) {

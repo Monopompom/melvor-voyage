@@ -12,7 +12,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
   const gap = (s) => (/[。！？：、）」]$/.test(s) ? '' : ' ');
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // Display text comes from languages/<code>.json; the English labels in terrain.mjs/rules.mjs are for tests and logs.
-  const pctOf = (n) => templateLangString('MOD_VOY_PERCENT', { n: `${n}` });
+  const { pctOf } = helpLayout;
   const classLabel = (cls) => (terrainMod.CLASS_INFO[cls] !== undefined ? getLangString(terrainMod.classKey(cls)) : cls);
   const featureLabel = (f) => (terrainMod.FEATURE_INFO[f] !== undefined ? getLangString(terrainMod.featureKey(f)) : f);
 

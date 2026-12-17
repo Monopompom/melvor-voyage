@@ -370,7 +370,7 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
       `<div class="text-muted">${esc(t('MOD_VOY_TASK_WANTED_NOTE'))}</div>`,
     ];
     const art = `<span class="voyage-cargo-art"><img class="voyage-cargo-box" src="${esc(ctx.getResourceUrl('assets/trophy_tricorn.webp'))}" alt=""></span>`;
-    const pay = `<div class="voyage-cargo-pay"><div>${icon(game.gp.media)}${t('MOD_VOY_ENC_GP', { gp: `<b class="text-success">${shortNumber(r.bounty)}</b>` })}</div></div>`;
+    const pay = `<div class="voyage-cargo-pay"><div>${icon(game.gp.media)}${t('MOD_VOY_ENC_GP', { gp: `<b class="text-success" title="${esc(numberWithCommas(r.bounty))}">${shortNumber(r.bounty)}</b>` })}</div></div>`;
     return `<div class="voyage-cargo-head">${esc(t('MOD_VOY_TASK_WANTED'))}</div><div class="voyage-cargo-row">${art}<div class="voyage-cargo-mid">${lines.join('')}</div>${pay}<div class="voyage-cargo-act"></div></div>`;
   };
   /** The Notices tab of the port `poi`'s harbour board. */
