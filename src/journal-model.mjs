@@ -115,7 +115,7 @@ export const JOURNAL_ASIDES = { stores: 'LIMES', travels: 'KNOTS', tricks: 'MILK
 export const JOURNAL_NOTES = ['foreword', 'lands', 'stores', 'ship', 'hold', 'travels', 'compass', 'settings', 'lighthouse', 'crew_pay'];
 
 /** The book's bookmark tabs, in order (src/journal.mjs). */
-export const JOURNAL_TABS = ['how', 'resources', 'places', 'guide', 'crew'];
+export const JOURNAL_TABS = ['how', 'story', 'resources', 'places', 'guide', 'crew'];
 
 /**
  * Worker Folks: Hiring's numbers for the crew pages, as of its versions 1.1.0 to 1.3.0 (its src/pricing.mjs, wages.mjs,

@@ -241,6 +241,7 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     const abyssKey = { MOD_VOY_TASK_HANDED_IN_LATE: 'MOD_VOY_TASK_HANDED_IN_LATE_ABYSS', MOD_VOY_TASK_HANDED_IN: 'MOD_VOY_TASK_HANDED_IN_ABYSS', MOD_VOY_TASK_REACHED: 'MOD_VOY_TASK_REACHED_ABYSS', MOD_VOY_TASK_PASS_DONE: 'MOD_VOY_TASK_PASS_DONE_ABYSS', MOD_VOY_TASK_PASS_LATE_DONE: 'MOD_VOY_TASK_PASS_LATE_DONE_ABYSS' };
     notify(`${t(paid.abyssal ? abyssKey[why] ?? why : why, { ...vars, gp: shortNumber(task.gp), xp: shortNumber(paid.xp) })}${extra}`);
     log(`task ${task.id} done: ${task.gp} GP, ${paid.xp} ${paid.abyssal ? 'abyssal ' : ''}XP${extra}`);
+    try { state.story?.note?.({ k: 'notice' }); } catch (e) { log('story notice failed', e); }
   };
   const waitText = (ms) => state.clock?.duration?.(ms) ?? `${Math.ceil(ms / 60000)}m`;
   const take = (id, poi) => {
@@ -301,6 +302,8 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     d.cur = null;
     changed();
     if (cur.k === 'reach') { pay(cur, 'MOD_VOY_TASK_REACHED'); return; }
+    // The storyline's passenger pays nothing here: the story's own scene follows.
+    if (state.story?.isStoryPass?.(cur.id) === true) { notify(t('MOD_VOY_STORY_PASS_DONE', { name: cur.name, place: placeName(cur) })); state.story.passArrived(cur); return; }
     const vars = { name: cur.name, place: placeName(cur) };
     // Late (timed travel): half the fare, no XP, no rumour.
     if (TM.isLate(cur, Date.now())) pay({ ...cur, ...TM.lateFare(cur), xp: 0 }, 'MOD_VOY_TASK_PASS_LATE_DONE', false, vars);
@@ -529,7 +532,30 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     changed();
     return n;
   };
-  const api = { html, onClick, errandHtml, errandWords, passenger, devPassenger, resetAsk: () => { dropAsk = false; }, has: () => data()?.cur != null };
+  /**
+   * The storyline's passenger (src/story.mjs): why it can't be taken at `poi` now ('' when it can), by the board's own
+   * rules: one task at a time, the wait after a drop, a berth free.
+   */
+  const storyWhy = (poi) => {
+    const d = data();
+    if (d === undefined || here() !== poi) return t('MOD_VOY_STORY_KIT_NOT_HERE');
+    if (d.cur !== null) return t('MOD_VOY_TASK_ONE');
+    const wait = TM.waitLeft(d.wait, Date.now());
+    if (wait > 0) return t('MOD_VOY_TASK_WAIT', { time: waitText(wait) });
+    return berthWhy() ?? '';
+  };
+  /** Takes the storyline's passenger `task` at `poi` (no deadline, no fare): true when taken. */
+  const takeStory = (task, poi) => {
+    const why = storyWhy(poi);
+    if (why !== '') { notify(why, 'danger'); return false; }
+    data().cur = TM.takeTask(task, poi, 0, Date.now(), 0);
+    changed();
+    notify(t('MOD_VOY_TASK_PASS_TAKEN', { name: task.name }), 'info');
+    log(`story passenger ${task.id} taken at ${poi}`);
+    checkReach();
+    return true;
+  };
+  const api = { html, onClick, errandHtml, errandWords, passenger, devPassenger, resetAsk: () => { dropAsk = false; }, has: () => data()?.cur != null, cur: () => data()?.cur ?? null, storyWhy, takeStory };
   state.tasks = api;
   return api;
 }

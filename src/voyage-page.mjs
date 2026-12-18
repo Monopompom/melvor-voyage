@@ -60,6 +60,12 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         b.setAttribute('aria-label', name === '' ? t('MOD_VOY_HELP_BUTTON') : t('MOD_VOY_HELP_BUTTON_OF', { name }));
         b.onclick = () => { if (state.journal !== undefined) state.journal.open({ chapter: b.dataset.voyageHelp }); else showHelp(b.dataset.voyageHelp); };
       });
+      // The storyline's pill opens its tab in the Captain's Journal.
+      const storyRow = part('story-row');
+      const openStory = (e) => { if (e.target instanceof Element && e.target.closest('[data-voyage-story="open"]') !== null) state.story?.openBook?.(); };
+      if (storyRow !== null) storyRow.onclick = openStory;
+      const storyCard = part('story-card');
+      if (storyCard !== null) storyCard.onclick = openStory;
       // The status row's second line (compass and travels, build .146) folds; the time stays. Open or closed is a
       // per-browser choice.
       const toggle = part('status-toggle');
@@ -588,6 +594,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     return section(`<div class="d-flex align-items-center"><img class="voyage-hull-icon mr-2" src="${ctx.getResourceUrl(hull.media)}" alt="">` +
         `<div><div class="voyage-big-head my-0">${esc(t('MOD_VOY_PAGE_UPGRADE_COST', { hull: word }))}</div>${hullChips(hull.id)}</div></div>` +
       `<div class="voyage-cost-cells mt-2">${costs.join('')}</div>` +
+      (info.yard > 0 ? `<small class="d-block text-center text-muted mt-1">${esc(t('MOD_VOY_STORY_YARD_LINE', { gp: numberWithCommas(info.yard) }))}</small>` : '') +
       // Blue, not green: spending to make the ship better for good is an upgrade (the user, 8 Dec 2026).
       (blocker !== undefined
         ? (why === 'cost' ? '' : `<div class="text-warning mt-2">${esc(blocker)}</div>`)
@@ -1624,6 +1631,21 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       storesPart.querySelectorAll('.voyage-store-well').forEach((w, i) => { if (scrolled[i]) w.scrollTop = scrolled[i]; });
     }
 
+    const storyRow = part('story-row');
+    if (storyRow !== null) {
+      let html = '';
+      try { html = state.story?.pillHtml?.() ?? ''; } catch (e) { log('story pill failed', e); }
+      put(storyRow, html);
+      storyRow.classList.toggle('d-none', html === '');
+    }
+    const storyCard = part('story-card');
+    if (storyCard !== null) {
+      let html = '';
+      try { html = state.story?.cardHtml?.() ?? ''; } catch (e) { log('story card failed', e); }
+      put(storyCard, html);
+      storyCard.classList.toggle('d-none', html === '');
+    }
+
     const travels = part('travels');
     if (travels !== null) {
       const ticon = part('travels-icon');
@@ -1634,6 +1656,9 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         const html = milestonePill();
         put(tpill, html);
         tpill.classList.toggle('d-none', html === '');
+        // Beside the Compass the pill keeps to the title's line and cuts its text: the whole of it on hover.
+        const full = tpill.querySelector('.voyage-head-pill-text')?.textContent ?? '';
+        if ((tpill.dataset.tipText ?? tpill.getAttribute('title')) !== full) tpill.setAttribute('title', full); // the tooltip helper keeps it as data-tip-text
       }
       put(travels,
         // One grey band, like the compass stages beside it (the user, build .146: "and grayish box").

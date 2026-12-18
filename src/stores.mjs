@@ -694,6 +694,7 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     draw(kind, plan.parts, now);
     // up to the limit: the last item may spill over (loadCount)
     if (kind === 'food') set(Math.min(cap.food, s.food + added), s.fuel); else set(s.food, Math.min(cap.fuel, s.fuel + added));
+    try { if (added > 0) state.story?.note?.({ k: 'load', food: kind === 'food', fuel: kind === 'fuel' }); } catch (e) { log('story load failed', e); }
     log(`loaded ${n} ${item.id}: +${added} ${kind} at ${plan.parts.map((p) => `${p.place} ${p.key} ${p.added}`).join(', ')}`);
     return { kind, added, n, parts: plan.parts };
   };

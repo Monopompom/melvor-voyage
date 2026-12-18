@@ -686,7 +686,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
   const placeBox = (status, pos) => {
     let blockade = '';
     try { blockade = state.happenings?.panelHtml?.() ?? ''; } catch {}
-    const inner = (state.abyss?.panelHtml?.() ?? '') + tradeLine(status) + debtLine() + harbourLine() + fightLine() + blockade + folksLine(pos) + (state.cairns?.panelHtml?.() ?? '') + (state.treasure?.panelHtml?.() ?? '') + (state.haul?.panelHtml?.() ?? '') + signLine() + homeLine() + pilotLine(pos) + (state.outposts?.panelHtml?.() ?? '');
+    const inner = (state.abyss?.panelHtml?.() ?? '') + tradeLine(status) + debtLine() + harbourLine() + fightLine() + blockade + folksLine(pos) + (state.cairns?.panelHtml?.() ?? '') + (state.treasure?.panelHtml?.() ?? '') + (state.story?.panelHtml?.() ?? '') + (state.haul?.panelHtml?.() ?? '') + signLine() + homeLine() + pilotLine(pos) + (state.outposts?.panelHtml?.() ?? '');
     if (inner === '') return '';
     const toggle = `<button type="button" class="voyage-legend-toggle voyage-place-toggle" aria-expanded="${placeOpen}">` +
       `<i class="fa fa-caret-${placeOpen ? 'down' : 'right'} mr-1"></i>${esc(getLangString('MOD_VOY_PANEL_PLACE_TITLE'))}</button>`;
@@ -1275,6 +1275,9 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
       // Dig here and its Stop (round 6, src/treasure.mjs).
       const digBtn = e.target instanceof Element ? e.target.closest('.voyage-dig-btn') : null;
       if (digBtn !== null) { e.preventDefault(); state.treasure?.click(digBtn, render); render(); return; }
+      // The storyline's row (src/story.mjs): I.2's action, Kit's passage.
+      const storyBtn = e.target instanceof Element ? e.target.closest('.voyage-story-btn') : null;
+      if (storyBtn !== null) { e.preventDefault(); state.story?.panelClick?.(storyBtn); render(); return; }
       // The haul: Restock a Folk's room.
       const haulBtn = e.target instanceof Element ? e.target.closest('.voyage-haul-btn') : null;
       if (haulBtn !== null) { e.preventDefault(); state.haul?.click(haulBtn); return; }
