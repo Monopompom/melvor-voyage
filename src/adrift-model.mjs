@@ -199,12 +199,13 @@ export function cleanAdrift(a) {
 /**
  * How the last spell adrift ended, for the page's note until closed: { how: 'ashore' (the drift or the Sea Noodle put
  * you next to the coast) | 'clear' (you can pay your way again, or a setting lifted it), by (a rescue id, '' none), at
- * (ms), drifted (hexes), where (the hex's words), closed }.
+ * (ms), drifted (hexes), where (the hex's words when it ended), closed, and since build .831 the hex itself (q, r, and
+ * m 'abyss' on the Abyss map) so the note names it in the language shown now; `where` stays for older saves }.
  */
 export function cleanAdriftEnd(e) {
   if (e == null || typeof e !== 'object') return null;
   const str = (s) => (typeof s === 'string' ? s.slice(0, 200) : '');
-  return {
+  const out = {
     how: ['ashore', 'clear'].includes(e.how) ? e.how : 'ashore',
     by: RESCUES.some((r) => r.id === e.by) ? e.by : '',
     at: Number.isFinite(e.at) ? e.at : 0,
@@ -212,4 +213,10 @@ export function cleanAdriftEnd(e) {
     where: str(e.where),
     closed: e.closed === true,
   };
+  if (isInt(e.q) && isInt(e.r)) {
+    out.q = e.q;
+    out.r = e.r;
+    if (e.m === 'abyss') out.m = 'abyss';
+  }
+  return out;
 }

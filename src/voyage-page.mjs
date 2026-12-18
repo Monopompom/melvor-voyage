@@ -1634,6 +1634,9 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         const html = milestonePill();
         put(tpill, html);
         tpill.classList.toggle('d-none', html === '');
+        // Beside the Compass the pill keeps to the title's line and cuts its text: the whole of it on hover.
+        const full = tpill.querySelector('.voyage-head-pill-text')?.textContent ?? '';
+        if ((tpill.dataset.tipText ?? tpill.getAttribute('title')) !== full) tpill.setAttribute('title', full); // the tooltip helper keeps it as data-tip-text
       }
       put(travels,
         // One grey band, like the compass stages beside it (the user, build .146: "and grayish box").
@@ -1745,7 +1748,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const pitch = game.items.getObjectByID('voyage:Pitch');
     let allLogs = 0;
     try { game.firemaking.actions.forEach((a) => { if (a.log !== undefined) allLogs += game.bank.getQty(a.log); }); } catch {}
-    return `${held.length}:${held.reduce((n, e) => n + e.qty, 0)}|${sh?.q},${sh?.r},${sh?.m},${sh?.cond},${sh?.aboard}|${bg?.q},${bg?.r},${bg?.m},${bg?.cond}|${pitch === undefined ? 0 : game.bank.getQty(pitch)}|${allLogs}|${game.gp.amount}|${logs}|${p?.q},${p?.r},${p?.map?.id}|${state.compass?.owned?.()}|${state.active()}|${st?.food},${st?.fuel}|${game.bank.items.size}|${pickedQty}|${skill()?.level}|${state.stores?.night?.()}|${state.planner?.signature?.()}|${state.land?.tier?.()}|${state.land?.signOwned?.()}|${state.land?.signPoi?.()?.id}|${state.land?.signAction?.()}|${state.cargo?.count?.()}`;
+    return `${held.length}:${held.reduce((n, e) => n + e.qty, 0)}|${sh?.q},${sh?.r},${sh?.m},${sh?.cond},${sh?.aboard}|${bg?.q},${bg?.r},${bg?.m},${bg?.cond}|${pitch === undefined ? 0 : game.bank.getQty(pitch)}|${allLogs}|${game.gp.amount}|${logs}|${p?.q},${p?.r},${p?.map?.id}|${state.compass?.owned?.()}|${state.active()}|${st?.food},${st?.fuel}|${game.bank.items.size}|${pickedQty}|${skill()?.level}|${state.stores?.night?.()}|${state.planner?.signature?.()}|${state.land?.tier?.()}|${state.land?.signOwned?.()}|${state.land?.signPoi?.()?.id}|${state.land?.signAction?.()}|${state.cargo?.count?.()}|${typeof setLang === 'string' ? setLang : ''}`; // the language: a live switch draws the page again
   };
 
   return { render, signature, helpSections };

@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-18.828';
+export const BUILD = '2026-12-18.831';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -152,6 +152,15 @@ export async function setup(ctx) {
   // The Abyss's own shop entries: after data/package.json, whose purchases they need. Without Into the Abyss they
   // register unbuyable and hidden, so a save keeps one bought.
   try { await (await ctx.loadModule('src/abyss-shop.mjs')).register(ctx, { A: await ctx.loadModule('src/abyss-shop-model.mjs'), log }); } catch (e) { console.error('[Voyage] the Abyssal shop entries failed to register', e); }
+  // The page header's title: the game writes it only on a page change, so after a language switch the open page keeps
+  // the old name. With the Voyage page open it is written again from the skill's name (read live).
+  onLanguage(() => {
+    const title = document.getElementById('header-title');
+    const page = game.openPage;
+    if (title === null || page?.id !== 'voyage:Voyage') return;
+    title.textContent = page.name;
+    title.classList.replace(...(page.name.length > 16 ? ['font-size-sm-mobile', 'font-size-xs-mobile'] : ['font-size-xs-mobile', 'font-size-sm-mobile']));
+  });
   // Names that live in the data files come from the language file too (the English there is the fallback). The shop
   // purchase takes its name and description from the item. Set again after a language switch.
   onLanguage(() => {

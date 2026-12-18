@@ -174,6 +174,10 @@ test('cleanAdrift / cleanAdriftEnd: bad data out, defaults in', () => {
   assert.equal(cleanAdriftEnd(null), null);
   assert.deepEqual(cleanAdriftEnd({ how: 'x', by: 'noodle', drifted: 3, where: 'Open sea' }), { how: 'ashore', by: 'noodle', at: 0, drifted: 3, where: 'Open sea', closed: false });
   assert.equal(cleanAdriftEnd({ how: 'clear', by: 'bogus' }).by, '');
+  // The hex it ended on, so the note can name it in the language shown now; the Abyss is the only other map.
+  assert.deepEqual(cleanAdriftEnd({ where: 'Hex (9, 21)', q: 9, r: 16, m: 'abyss' }), { how: 'ashore', by: '', at: 0, drifted: 0, where: 'Hex (9, 21)', closed: false, q: 9, r: 16, m: 'abyss' });
+  assert.equal(cleanAdriftEnd({ q: 9, r: 16, m: 'moon' }).m, undefined);
+  assert.equal(cleanAdriftEnd({ q: 9.5, r: 16 }).q, undefined);
 });
 
 test('cleanAdrift keeps the Abyss as the spell\'s map, and nothing else', () => {

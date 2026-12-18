@@ -1838,7 +1838,9 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     if (el === null) return;
     const v = cur();
     const e = ending();
-    const sig = v === null ? `e|${e?.at}|${e?.closed}|${state.adrift?.sig?.() ?? ''}|${state.trader?.status?.() ?? ''}` : `v|${v.at}|${v.walk.length}|${v.chain.length}|${v.fog === true}|${v.tow?.kind ?? ''}`;
+    // The language is in it: after a live switch the block is drawn again in the new words.
+    const lang = typeof setLang === 'string' ? setLang : '';
+    const sig = lang + (v === null ? `e|${e?.at}|${e?.closed}|${state.adrift?.sig?.() ?? ''}|${state.trader?.status?.() ?? ''}` : `v|${v.at}|${v.walk.length}|${v.chain.length}|${v.fog === true}|${v.tow?.kind ?? ''}`);
     if (sig !== blockSig) {
       blockSig = sig;
       const html = on() || v !== null ? blockHtml() : '';

@@ -2447,6 +2447,14 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-pill-row { row-gap: 6px; }
 .voyage-head-pill-wrap { margin-left: auto; max-width: 100%; white-space: normal; }
 .voyage-head-pill-wrap .voyage-head-pill-long { white-space: normal; }
+/* Two columns (Compass beside Travels): the pill stays on the title's line, so both columns start level; its text is
+   cut short, the whole of it in the tooltip. Under 768px the column is full width and a long pill may still drop. */
+@media (min-width: 768px) {
+  .voyage-pill-row { flex-wrap: nowrap !important; }
+  .voyage-pill-row > h5 { flex: none; }
+  .voyage-pill-row > .voyage-head-pill-wrap { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+  .voyage-pill-row > .voyage-head-pill-wrap .voyage-head-pill-long { white-space: nowrap; }
+}
 @media (max-width: 575.98px) {
   .voyage-head-pill-wrap { margin-left: 0; flex: 1 1 100%; }
   .voyage-folded .voyage-block-head .voyage-head-pill { display: none; }

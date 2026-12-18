@@ -12,11 +12,17 @@ const UNITS = [
 const whole = (n) => (typeof numberWithCommas === 'function' ? numberWithCommas(n) : `${n}`);
 const tenth = (n) => (typeof formatFixed === 'function' ? formatFixed(n, 1) : n.toFixed(1));
 
-/** The game's own letter for a unit (its short form of a hundred of them, digits stripped), so a translation carries over, with the space the game puts before it ("127 Mio."). Ten thousand stays whole in some languages, so ten of a unit can show no letter. */
+/**
+ * The game's own letter for a unit (its short form of a hundred of them, digits stripped), so a translation carries
+ * over, with the space the game puts before it ("127 Mio."). Ten thousand stays whole in some languages, so ten of a
+ * unit can show no letter. A Chinese or Japanese unit comes straight after the digits, where a line may break
+ * ("21.2" | "千"): a word joiner (U+2060, unseen) holds them together. A Latin letter never parts from its digits.
+ */
 function suffix(unit) {
   if (typeof formatNumber !== 'function') return unit.fallback;
   const s = String(formatNumber(unit.size * 100)).replace(/^[-\d.,']+/, '').replace(/^\s+/, '\u00a0');
-  return s.trim() === '' ? unit.fallback : s;
+  if (s.trim() === '') return unit.fallback;
+  return /^[\u3040-\u30ff\u3400-\u9fff]/.test(s) ? `\u2060${s}` : s;
 }
 
 /**
@@ -40,7 +46,7 @@ export function shortNumber(value) {
  * True when a short number is too wide for a count on a 64px tile at full size: a whole word for the unit, as in
  * "23,4 Mio." or "127百万". A Han or kana character counts as two.
  */
-export const wideCount = (text) => [...String(text)].reduce((w, c) => w + (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(c) ? 2 : 1), 0) > 6;
+export const wideCount = (text) => [...String(text).replace(/\u2060/g, '')].reduce((w, c) => w + (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(c) ? 2 : 1), 0) > 6;
 
 /**
  * A fraction with at most `digits` decimals and no trailing zeros, in the player's decimal mark: "0.5", "1.25", "2"

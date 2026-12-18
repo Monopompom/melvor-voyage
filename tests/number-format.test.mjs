@@ -42,7 +42,11 @@ test('the short form keeps the letter and the space the game uses in each langua
     assert.equal(shortNumber(127000000), '127\u00a0Mio.');
     assert.equal(shortNumber(273000), '273\u00a0Tsd.');
     globalThis.formatNumber = (n) => (n >= 1e8 ? `${n / 1e6}百万` : n >= 1e5 ? `${n / 1e3}千` : `${n}`);
-    assert.equal(shortNumber(273000), '273千');
+    // A word joiner keeps a Chinese or Japanese unit on the digits' line; a Latin letter needs none.
+    assert.equal(shortNumber(273000), '273\u2060千');
+    assert.equal(shortNumber(21200000), '21.2\u2060百万');
+    globalThis.formatNumber = (n) => `${n / 1e6}M`;
+    assert.equal(shortNumber(21200000), '21.2M');
   } finally {
     if (saved === undefined) delete globalThis.formatNumber; else globalThis.formatNumber = saved;
   }
@@ -50,5 +54,5 @@ test('the short form keeps the letter and the space the game uses in each langua
 
 test('a count with a word for its unit is wide, a letter is not', () => {
   for (const text of ['23,4\u00a0Mio.', '127\u00a0Tsd.', '23.4百万', '127百万', '127万ゴールド']) assert.equal(wideCount(text), true, text);
-  for (const text of ['23.4M', '9,999', '100K', '273千', '58']) assert.equal(wideCount(text), false, text);
+  for (const text of ['23.4M', '9,999', '100K', '273千', '273\u2060千', '58']) assert.equal(wideCount(text), false, text);
 });

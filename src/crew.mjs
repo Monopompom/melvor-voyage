@@ -149,8 +149,13 @@ export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, log
     const v = state.ship?.vessel?.(r.vessel);
     const hull = v == null ? t('MOD_VOY_SHIP_BOAT') : state.ship.hullName(v);
     // With a passenger aboard, the refusal names them apart from the Folks (who are the ones to put ashore).
-    const key = passenger() > 0 ? (r.berths === 1 ? 'MOD_VOY_CREW_REFUSE_BERTHS_ONE_PASS' : 'MOD_VOY_CREW_REFUSE_BERTHS_PASS') : r.berths === 1 ? 'MOD_VOY_CREW_REFUSE_BERTHS_ONE' : 'MOD_VOY_CREW_REFUSE_BERTHS';
-    return t(key, { hull, berths: `${r.berths}`, crew: `${count()}` });
+    // One Folk is named alone ("your Folk", "put it ashore"), never "your 1 Folks".
+    const crew = count();
+    const keys = crew === 1
+      ? ['MOD_VOY_CREW_REFUSE_BERTHS_SOLO', 'MOD_VOY_CREW_REFUSE_BERTHS_ONE_SOLO', 'MOD_VOY_CREW_REFUSE_BERTHS_PASS_SOLO', 'MOD_VOY_CREW_REFUSE_BERTHS_ONE_PASS_SOLO']
+      : ['MOD_VOY_CREW_REFUSE_BERTHS', 'MOD_VOY_CREW_REFUSE_BERTHS_ONE', 'MOD_VOY_CREW_REFUSE_BERTHS_PASS', 'MOD_VOY_CREW_REFUSE_BERTHS_ONE_PASS'];
+    const key = keys[(passenger() > 0 ? 2 : 0) + (r.berths === 1 ? 1 : 0)];
+    return t(key, { hull, berths: `${r.berths}`, crew: `${crew}` });
   };
   const refuseBerths = (r) => notify(berthWhy(r), 'danger');
   /** After a move landed: every hungry step costs each Folk with you a tenth of its max HP; hunger can kill. */

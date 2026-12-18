@@ -247,7 +247,7 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
     if (a === null) return;
     const here = map()?.playerPosition;
     setCur(null);
-    setEnd(A.cleanAdriftEnd({ how, by, at: state.clockNow?.() ?? Date.now(), drifted: a.drifted, where: here === undefined ? '' : placeWords(here) }));
+    setEnd(A.cleanAdriftEnd({ how, by, at: state.clockNow?.() ?? Date.now(), drifted: a.drifted, where: here === undefined ? '' : placeWords(here), ...(here === undefined ? {} : { q: here.q, r: here.r, m: a.m }) }));
     try { state.clock?.closeEnding?.(); } catch {} // one ending notice at a time (build .386)
     // The voyage's own "adrift" ending is stale now: this note says how it ended.
     try { const s = skill(); if (s?.record.ending?.how === 'adrift') s.record.ending = { ...s.record.ending, closed: true, seen: true }; } catch {}
@@ -616,12 +616,22 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
     if (s !== undefined) s.renderQueue.page = true;
     try { state.onSettingsChange(); } catch {}
   };
-  /** What the page block shows changed when this does. */
+  /** Where the last spell ended, in the language shown now: from its hex where the save has it, else as written then. */
+  const endWords = (e) => {
+    if (e.q === undefined) return e.where;
+    try {
+      const m = e.m === 'abyss' ? state.abyss?.map : game.cartography.worldMaps.getObjectByID('melvorAoD:Melvor');
+      const hex = m?.getHex(new HexCoords(e.q, e.r));
+      return hex === undefined ? e.where : placeWords(hex) || e.where;
+    } catch { return e.where; }
+  };
+  /** What the page block shows changed when this does (the language too: its words are drawn here). */
   const sig = () => {
+    const lang = typeof setLang === 'string' ? setLang : '';
     const a = shown();
-    if (a !== null) return `a|${a.why}|${a.drifted}|${map()?.playerPosition?.q},${map()?.playerPosition?.r}|${(() => { const tw = paidTow(); return tw === undefined ? 'none' : towShort(tw); })()}|${game.activeAction === game.fishing}`;
+    if (a !== null) return `a|${lang}|${a.why}|${a.drifted}|${map()?.playerPosition?.q},${map()?.playerPosition?.r}|${(() => { const tw = paidTow(); return tw === undefined ? 'none' : towShort(tw); })()}|${game.activeAction === game.fishing}`;
     const e = lastEnd();
-    return e === null || e.closed ? '' : `e|${e.at}`;
+    return e === null || e.closed ? '' : `e|${e.at}|${lang}`;
   };
   const pct = (x) => `${Math.max(0, Math.min(100, Math.round(x * 1000) / 10))}%`;
   /** The Adrift block (amber; the Under way block's layout) or the last spell's note, or ''. */
@@ -632,7 +642,7 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
       const e = lastEnd();
       if (e === null || e.closed) return '';
       const by = e.by === '' ? '' : ` ${t(`MOD_VOY_ADRIFT_ENDED_BY_${e.by.toUpperCase()}`)}`;
-      const text = e.how === 'ashore' ? t('MOD_VOY_ADRIFT_ENDED_ASHORE', { where: e.where, time: clockAt(e.at), hexes: hexes(e.drifted) }) : t('MOD_VOY_ADRIFT_ENDED_CLEAR', { time: clockAt(e.at) });
+      const text = e.how === 'ashore' ? t('MOD_VOY_ADRIFT_ENDED_ASHORE', { where: endWords(e), time: clockAt(e.at), hexes: hexes(e.drifted) }) : t('MOD_VOY_ADRIFT_ENDED_CLEAR', { time: clockAt(e.at) });
       return `<div class="voyage-clock-ended"><div class="voyage-clock-ended-text"><div>${esc(text + by)}</div></div>`
         + `<button type="button" class="btn btn-sm btn-outline-info" data-voyage-adrift-do="close">${esc(t('MOD_VOY_CLOCK_CLOSE'))}</button></div>`;
     }
