@@ -99,6 +99,15 @@ export const CARDS = {
     fx: (s, n, c) => { const k = spendEdge(s); if (k) draw(s, Math.min(3, k)); if (k >= 3) callOff(s, c.key); },
     ai: (s) => ({ draw: Math.min(3, s.edge), calloff: s.edge >= 3 }) },
   rally: { suit: 'steel', skill: 'Voyage', lvl: 60, src: 'milestone', n: 6, fx: (s, n) => heal(s, n), ai: (s, n) => ({ heal: n }) },
+  // Voyage's late cards (build .837): Weather Gauge at 85 for everyone, Raking Fire at 115 with the Throne of the Herald
+  // (`toth`: listed only when the expansion is on, as Voyage passes 99 only with it). Scored on the plain strategy, two
+  // copies for two Slashes: the free call-off cut losses 28.6 points, past every card; at 3 Resolve it is 14.6, beside
+  // Stand Firm's 20. Raking Fire at 5 a point won 13.8 more, at 4 it is 8.3, still the best finisher.
+  gauge: { suit: 'wits', skill: 'Voyage', lvl: 85, src: 'milestone',
+    fx: (s, n, c) => { callOff(s, c.key); s.you.resolve = Math.max(1, s.you.resolve - 3); log(s, 'band', 'MOD_VOY_ENC_LOG_WINDWARD', { n: 3 }); draw(s, 1); },
+    ai: () => ({ calloff: true, draw: 1 }) },
+  rake: { suit: 'powder', skill: 'Voyage', lvl: 115, src: 'milestone', n: 4, finisher: true, toth: true,
+    fx: (s, n, c) => { const k = spendEdge(s); if (k) hit(s, n * k, c); }, ai: (s, n) => ({ dmg: n * s.edge }) },
 
   bribe: { suit: 'coin', skill: 'Thieving', src: 'shop', n: 6, gp: 2,
     fx: (s, n) => { coinHit(s, n); if (s.intents[0].kind === 'call') callOff(s, 'MOD_VOY_ENC_WHY_LOOKOUT'); },

@@ -414,6 +414,8 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     const s = vessel(kind);
     const up = s == null ? undefined : shipModel.upgradeFor(s);
     if (up === undefined) return undefined;
+    // The clipper is Throne of the Herald's (its level is past 99, its goods the expansion's): no upgrade without it.
+    if (shipModel.TOTH_HULLS.includes(up[0]) && state.toth?.() !== true) return undefined;
     const [id, base] = up;
     // Kit's yard note (the storyline's Act I): GP off the longboat, once.
     const yard = kind === 'boat' ? Math.min(base.gp, state.story?.yardOff?.(id) ?? 0) : 0;

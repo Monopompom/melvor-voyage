@@ -13,7 +13,7 @@ export const DUTIES = {
   bosun: { id: 'bosun', skill: 'melvorD:Woodcutting', big: false },
 };
 export const DUTY_IDS = Object.keys(DUTIES);
-const BIG = ['brig', 'galleon'];
+const BIG = ['brig', 'galleon', 'clipper'];
 const HULLS = ['dinghy', 'longboat', ...BIG];
 
 /** The Worker Folks job id of a duty, and back. */

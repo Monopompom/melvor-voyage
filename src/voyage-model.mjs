@@ -4,11 +4,11 @@
 export const SKILL_ID = 'voyage:Voyage';
 /** Marks the start of Voyage's own data inside the skill's save region ("VOYG"). */
 export const SAVE_MAGIC = 0x564f5947;
-export const SAVE_VERSION = 39;
+export const SAVE_VERSION = 40;
 
 /**
- * Base XP per hex entered (decided 15 Oct 2026: XP per hex travelled, water worth more). Placeholders for the balance
- * pass: level 10 is about 58 land hexes, level 25 about 440. Global XP modifiers apply through Skill.addXP.
+ * Base XP per hex entered (decided 15 Oct 2026: XP per hex travelled, water worth more), before the level's xpFactor.
+ * Global XP modifiers apply through Skill.addXP.
  */
 export const XP_PER_HEX = { land: 20, water: 40 };
 /** A hex lit at night (phase 3e) gives 25% more: the stars pay for the light. */
@@ -59,10 +59,61 @@ export function capIncreaseModifications({ hasAoD = false, hasTotH = false, abys
 export const JOB_ABYSS_XP_SCALE = 350;
 /** What a job pays: abyssal XP at the job scale when `abyssal`, else its own XP. Whole XP. */
 export const jobXP = (xp, abyssal) => (abyssal ? Math.round((xp > 0 ? xp : 0) * JOB_ABYSS_XP_SCALE) : Math.round(xp > 0 ? xp : 0));
+/**
+ * The XP curve (18 Dec 2026, the user: "a proper curve like in a base game from 0-120", counted for a captain who
+ * travels nonstop "like passive skill"; Fishing picked as the skill to match). Every world Voyage XP (steps, discovery,
+ * jobs; not abyssal) is multiplied by xpFactor: Fishing's best catch an hour at the level (XP_CURVE_REF, the game's
+ * fish without bonuses) over what travel pays an hour before the factor, XP_CURVE_BASE while there is new ground to
+ * find and XP_CURVE_BASE_LATE from XP_CURVE_LATE_FROM, when the map is found and the steps alone pay. Nonstop, a level
+ * then takes about the hours of travel Fishing takes to it: 60 in about 11, 99 in about 123, 120 in about 530. Build .837
+ * raised XP_CURVE_BASE_LATE from 800 to 1050: the Clipper at 105 and the pace perk at 100 sail the late hexes faster, and
+ * the old divisor had 120 land in 434 h; the Griffin at 90 leaves 99 about 8% ahead of Fishing, as its reward.
+ */
+export const XP_CURVE_REF = [
+  [1, 3000], [5, 6000], [8, 7855], [10, 9000], [15, 13846], [35, 20571], [40, 24000], [45, 32727], [50, 42353],
+  [55, 61714], [75, 93913], [85, 104824], [95, 118286], [100, 150218], [101, 171491], [104, 188682], [105, 189257],
+  [106, 211418], [110, 227829], [115, 257040], [118, 261960],
+];
+export const XP_CURVE_BASE = 1300;
+export const XP_CURVE_BASE_LATE = 1050;
+export const XP_CURVE_LATE_FROM = 100;
+export const XP_CURVE_TOP = 120;
+/** The game's XP to reach `level` (exp.levelToXP, mirrored for the tests and tools). */
+export function levelXP(level) {
+  let sum = 0;
+  for (let L = 2; L <= level; L++) sum += Math.floor(L - 1 + 300 * 2 ** ((L - 1) / 7));
+  return Math.floor(sum / 4);
+}
+/** The XP factor at a Voyage level (1 to XP_CURVE_TOP; anything else reads as the nearest end): one decimal under 10, whole above. */
+export function xpFactor(level) {
+  const L = Math.max(1, Math.min(XP_CURVE_TOP, Math.floor(level) || 1));
+  let ref = XP_CURVE_REF[0][1];
+  for (const [at, rate] of XP_CURVE_REF) if (at <= L) ref = rate;
+  const raw = ref / (L >= XP_CURVE_LATE_FROM ? XP_CURVE_BASE_LATE : XP_CURVE_BASE);
+  return raw < 10 ? Math.round(raw * 10) / 10 : Math.round(raw);
+}
 /** Each Voyage level cuts the game's hex travel cost by this many percent (4.26): -15% at 30, -49.5% at 99. */
 export const TRAVEL_DISCOUNT_PER_LEVEL = 0.5;
 /** The travel discount in percent at a Voyage level (a positive number; the modifier is its negative). */
-export const travelDiscount = (level) => TRAVEL_DISCOUNT_PER_LEVEL * Math.max(0, Math.min(99, Math.floor(level) || 0));
+export const travelDiscount = (level) => TRAVEL_DISCOUNT_PER_LEVEL * Math.max(0, Math.min(XP_CURVE_TOP, Math.floor(level) || 0));
+
+/**
+ * Perks (18 Dec 2026, the user: "we lack dopamine hit caused by unlocking something after lvl 60"): from these Voyage
+ * levels the skill gives these modifiers, the skillcape's kind (voyage-skill addProvidedStats). 100 and 110 are Throne
+ * of the Herald's levels. The fitting slot at 80 is fittings-model PERK_SLOT_LEVEL.
+ */
+export const LEVEL_PERKS = [
+  { level: 65, mods: { 'voyage:cargoPay': 10 } },
+  { level: 95, mods: { 'voyage:wearCut': 10 } },
+  { level: 100, mods: { 'voyage:paceCut': 5 } },
+  { level: 110, mods: { 'voyage:pirateCut': 15 } },
+];
+/** The perks' modifiers at a level, summed: { 'voyage:cargoPay': 10, ... }. */
+export function perkMods(level) {
+  const out = {};
+  for (const p of LEVEL_PERKS) if (Math.floor(level) >= p.level) for (const [k, v] of Object.entries(p.mods)) out[k] = (out[k] ?? 0) + v;
+  return out;
+}
 
 /**
  * Visited hexes (save v11): one bit per hex of the AoD map, kept as base64. The map is 32 columns (q 0..31) of 30
@@ -144,7 +195,7 @@ export function journalHexes(journal) {
 }
 
 /** Compass detail by Voyage level. Level 1 is today's reading: temperature and direction (decided 15 Oct 2026). */
-export const COMPASS_LEVELS = { steps: 10, name: 25 };
+export const COMPASS_LEVELS = { steps: 10, name: 25, unknown: 80, time: 110 };
 
 /**
  * `boat` is the small boat (dinghy or longboat), `{ hull, q, r, cond, hold, aboard }` or null; `ship` the big ship
@@ -202,7 +253,7 @@ export function defaultSave() {
 }
 
 /** The guide pages, in the order the journal lists them. Each is written the first time its rule matters. */
-export const JOURNAL_GUIDES = ['terrain', 'zone', 'grace', 'trade', 'combat', 'dig', 'compass', 'stranded', 'supply', 'spoil', 'dinghy', 'island', 'longboat', 'brig', 'galleon', 'planning', 'cargo', 'board', 'ports', 'market', 'notices', 'charts', 'rumour', 'stars', 'adrift', 'weather', 'bands', 'outfit', 'albatross', 'relics', 'happenings', 'treasure', 'shipcrew'];
+export const JOURNAL_GUIDES = ['terrain', 'zone', 'grace', 'trade', 'combat', 'dig', 'compass', 'stranded', 'supply', 'spoil', 'dinghy', 'island', 'longboat', 'brig', 'galleon', 'planning', 'cargo', 'board', 'ports', 'market', 'notices', 'charts', 'rumour', 'stars', 'adrift', 'weather', 'bands', 'outfit', 'albatross', 'relics', 'happenings', 'treasure', 'shipcrew', 'clipper'];
 /**
  * Kinds of place the journal records. `island`: a named island (ship-model ISLANDS) or the mainland, at the first hex
  * you stood on it; `port`: a port whose harbour board you used (phase 4 wrap-up).
@@ -319,6 +370,8 @@ export const MIGRATIONS = {
   37: (rec) => ({ ...rec, v: 38, replans: 0 }),
   // the storyline: nothing read yet; its own module cleans the record (src/story-model.mjs) and seeds the week from the save
   38: (rec) => ({ ...rec, v: 39, story: {} }),
+  // 18 Dec 2026: the clipper may be saved, and a fourth fitting slot; an older build keeps the record whole
+  39: (rec) => ({ ...rec, v: 40 }),
 };
 
 const count = (n) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
@@ -362,11 +415,13 @@ function cleanVessel(v, hulls) {
  * Fitting slots by hull (round 7, save v36; fittings-model.mjs SLOTS, kept in step by a test). The save keeps each
  * slot's fitting id or null; which id fits which hull is checked by fittings-model cleanFit where it is read.
  */
-export const FIT_SLOTS = { dinghy: 1, longboat: 2, brig: 2, galleon: 3 };
+export const FIT_SLOTS = { dinghy: 1, longboat: 2, brig: 2, galleon: 3, clipper: 4 };
+/** The perk's slot at Voyage 80 (fittings-model PERK_SLOT_LEVEL): the save keeps room for it on every hull. */
+export const FIT_PERK_SLOTS = 1;
 function cleanFitSlots(fit, hull) {
   const list = Array.isArray(fit) ? fit : [];
   const out = [];
-  for (let i = 0; i < (FIT_SLOTS[hull] ?? 0); i++) out.push(typeof list[i] === 'string' && /^[a-z]{1,20}$/.test(list[i]) ? list[i] : null);
+  for (let i = 0; i < (FIT_SLOTS[hull] === undefined ? 0 : FIT_SLOTS[hull] + FIT_PERK_SLOTS); i++) out.push(typeof list[i] === 'string' && /^[a-z]{1,20}$/.test(list[i]) ? list[i] : null);
   return out;
 }
 /** The boat: aboard only with a big ship to ride on, and then on its hex. */
@@ -456,7 +511,7 @@ export const FREE_UNLOCKS = ['cartography', 'voyage'];
 /** The start chosen on the first load (start-model.mjs CHOICES; modules here can't import each other). */
 export const START_CHOICES = ['', 'game', 'random'];
 export const BOAT_IDS = ['dinghy', 'longboat'];
-export const SHIP_IDS = ['brig', 'galleon'];
+export const SHIP_IDS = ['brig', 'galleon', 'clipper'];
 export const HULL_IDS = [...BOAT_IDS, ...SHIP_IDS];
 
 function clean(rec) {
@@ -786,17 +841,35 @@ export function backfillXP(hexesTravelled) {
 
 /** What the compass reading includes at a Voyage level. */
 export function compassDetail(level) {
-  return { steps: level >= COMPASS_LEVELS.steps, name: level >= COMPASS_LEVELS.name };
+  return { steps: level >= COMPASS_LEVELS.steps, name: level >= COMPASS_LEVELS.name, unknown: level >= COMPASS_LEVELS.unknown, time: level >= COMPASS_LEVELS.time };
 }
+
+/**
+ * The late unlocks' milestones that are not a compass stage or a hull (build .837): matched by level and English name in
+ * setup.mjs, named by MOD_VOY_MILESTONE_<key>. `toth`: past 99, so shown only with Throne of the Herald.
+ */
+export const LATE_MILESTONES = [
+  { level: 65, key: 'PERK_CARGO', name: 'Perk: +10% GP from cargo runs and harbour tasks', media: 'assets/crate.webp' },
+  { level: 80, key: 'FIT_SLOT', name: 'Fittings: One more slot on every vessel', media: 'assets/fit_galley_stove.webp' },
+  { level: 85, key: 'CARD_GAUGE', name: 'Deck: The Weather Gauge card', media: 'assets/compass.webp' },
+  { level: 90, key: 'GRIFFIN', name: 'Griffin: Sold in the shop', media: 'assets/land_griffin.webp' },
+  { level: 95, key: 'PERK_WEAR', name: 'Perk: -10% hull wear', media: 'assets/hull_condition.webp' },
+  { level: 100, key: 'PERK_PACE', name: 'Perk: -5% time per hex on a timed voyage', media: 'assets/icon.webp', toth: true },
+  { level: 110, key: 'PERK_PIRATE', name: 'Perk: Bands ask 15% less toll', media: 'assets/trophy_tricorn.webp', toth: true },
+  { level: 115, key: 'CARD_RAKE', name: 'Deck: The Raking Fire card', media: 'assets/grapeshot.webp', toth: true },
+];
 
 /** Every compass stage, for the skill page and the milestones. */
 export const COMPASS_STAGES = [
   { level: 1, text: 'How close and which way' },
   { level: COMPASS_LEVELS.steps, text: 'Also how many hexes away' },
   { level: COMPASS_LEVELS.name, text: 'Also the name of the place' },
+  // 18 Dec 2026 (the user: unlocks after 60, "Keep compass stages too"); 110 is Throne of the Herald's.
+  { level: COMPASS_LEVELS.unknown, text: 'Also the nearest place you have never been' },
+  { level: COMPASS_LEVELS.time, text: 'Also how long the trip there takes', toth: true },
 ];
 
-/** The next compass stage above `level`, or undefined at the top. */
-export function nextCompassStage(level) {
-  return COMPASS_STAGES.find((s) => s.level > level);
+/** The next compass stage above `level`, or undefined at the top (`toth` false: the Throne of the Herald stage left out). */
+export function nextCompassStage(level, toth = true) {
+  return COMPASS_STAGES.find((s) => s.level > level && (toth || s.toth !== true));
 }

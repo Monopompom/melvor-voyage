@@ -750,9 +750,13 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     // Worker Folks up to 1.3.0: +3% a Foreman, 15% at most, no Hiring 99 step.
     const cbCap = cb?.topMax > cb?.max ? t('MOD_VOY_JOURNAL_CREW_CB_TOP', { max: `${cb.max}`, top: `${cb.topMax}`, level: `${cb.topLevel}` }) : pctOf(cb?.max ?? 15);
     const vars = { promoLevel: `${r?.promotionLevel ?? 10}`, masteryGates: orList(gates), promoShare: `${Math.round((r?.promotionCostRate ?? 0.6) * 100)}`, slotCaps: caps.join(getLangString('MOD_VOY_GATE_LIST_SEP')),
-      xpPerHour: byRank(r?.hiringXPPerHour), qualLevels: byRank(r?.qualification), qualLower: `${r?.qualificationLowering ?? ''}`, sevSteps: sev,
+      // Worker Folks API v18 (.400): Folk work pays the tier's base XP times a factor that grows with the Hiring level;
+      // `hiringXPPerHourNow` is that rate at the current level. Older Worker Folks have the flat base table only.
+      // The level-adjusted rate has decimals (579.98); the short number would cut it to 579, so round it first.
+      xpPerHour: byRank(r?.hiringXPPerHour), xpPerHourNow: byRank(Array.isArray(r?.hiringXPPerHourNow) ? r.hiringXPPerHourNow.map((x) => Math.round(x)) : undefined),
+      qualLevels: byRank(r?.qualification), qualLower: `${r?.qualificationLowering ?? ''}`, sevSteps: sev,
       cbPer: `${cb?.per ?? 3}`, cbCap, ordersLevel: `${r?.workOrdersLevel ?? ''}`, marksLevel: `${r?.marksLevel ?? ''}`, marksPct: Number.isFinite(r?.marksShare) ? pct(r.marksShare) : '' };
-    vars.wfHas = { xp: vars.xpPerHour !== '', qual: vars.qualLevels !== '' && vars.qualLower !== '', sev: sev !== '',
+    vars.wfHas = { xp: vars.xpPerHour !== '' && vars.xpPerHourNow === '', xpnow: vars.xpPerHourNow !== '', qual: vars.qualLevels !== '' && vars.qualLower !== '', sev: sev !== '',
       orders: vars.ordersLevel !== '', marks: vars.marksLevel !== '' && vars.marksPct !== '',
       // A Worker Folks that keeps a place's map: Folks work, walk and run routes on the Abyss too.
       maps: state.folksMapOk?.() === true };
@@ -1007,10 +1011,10 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const item = (id) => { try { return game.items.getObjectByID(id); } catch { return undefined; } };
     /** GP short (2.5M), item counts exact. */
     const cost = (media, n, name, fmt = numberWithCommas) => `<span class="vj-cost">${media ? `<img src="${media}" alt="">` : ''}${esc(fmt(n))} ${esc(name)}</span>`;
-    const rows = shipModel.shipBill(state.ship?.canFish?.() !== false).map((b) => {
+    const rows = shipModel.shipBill(state.ship?.canFish?.() !== false, state.toth?.() === true).map((b) => {
       const key = b.id.toUpperCase();
       const mine = b.id === boat || b.id === big;
-      const rebuiltAs = b.id === 'dinghy' && boat === 'longboat' ? 'LONGBOAT' : b.id === 'brig' && big === 'galleon' ? 'GALLEON' : undefined;
+      const rebuiltAs = b.id === 'dinghy' && boat === 'longboat' ? 'LONGBOAT' : b.id === 'brig' && (big === 'galleon' || big === 'clipper') ? 'GALLEON' : b.id === 'galleon' && big === 'clipper' ? 'CLIPPER' : undefined;
       const mark = mine ? `<span class="vj-yes">${esc(t('MOD_VOY_JOURNAL_ROAD_YOURS'))}</span>`
         : rebuiltAs !== undefined ? `<span class="vj-bill-line vj-bill-rebuilt">${esc(t(`MOD_VOY_JOURNAL_BILL_REBUILT_${rebuiltAs}`))}</span>` : '';
       const reach = Number.isFinite(b.reach) ? t('MOD_VOY_JOURNAL_BILL_REACH', { reach: `${b.reach}`, hold: `${b.hold}` }) : t('MOD_VOY_JOURNAL_BILL_ANY_SEA', { hold: `${b.hold}` });

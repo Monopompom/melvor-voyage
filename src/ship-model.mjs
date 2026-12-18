@@ -27,7 +27,14 @@ export const HULLS = {
     id: 'galleon', tier: 4, name: 'Galleon', media: 'assets/hull_galleon.webp', reach: Infinity,
     blurb: 'A three-masted ship of the line. She sails any sea, however far from land and under cloud too, and ties up only at ports. Your small boat rides aboard and rows you ashore anywhere else.',
   },
+  /** The galleon's upgrade at 105, Throne of the Herald only (18 Dec 2026, the user: unlocks after 60, and something new for expansion owners). */
+  clipper: {
+    id: 'clipper', tier: 5, name: 'Clipper', media: 'assets/hull_clipper.webp', reach: Infinity, toth: true,
+    blurb: 'A long, low three-master under a cloud of sail, the fastest hull afloat. She sails any sea, however far from land and under cloud too, and ties up only at ports. Your small boat rides aboard and rows you ashore anywhere else.',
+  },
 };
+/** Hulls only Throne of the Herald brings (its levels past 99): left out of every list without it. */
+export const TOTH_HULLS = ['clipper'];
 /** The big ships: a second vessel beside the small boat. */
 export const BIG_TIER = 3;
 export const isBig = (v) => tierOf(v) >= BIG_TIER;
@@ -73,11 +80,18 @@ export const UPGRADES = {
   },
   /** The big ship's upgrade (build .152); the GP in days of fares since build .397 (was 600,000). */
   galleon: {
-    from: 'brig', level: 60, gp: 50000000,
+    from: 'brig', level: 70, gp: 50000000, // 70 since 18 Dec 2026 (was 60: the unlocks spread past 60)
     items: [{ id: 'melvorD:Yew_Logs', quantity: 500 }, { id: 'melvorD:Mithril_Bar', quantity: 150 }, { id: 'voyage:Pitch', quantity: 150 },
       // Big Bones (build .177, the user): 550 for the biggest.
       { id: 'melvorD:Big_Bones', quantity: 550 }],
     milestone: 'Galleon: Built at a port',
+  },
+  /** The galleon's upgrade (18 Dec 2026), Throne of the Herald only: its level is past 99 and its goods are the expansion's. */
+  clipper: {
+    from: 'galleon', level: 105, gp: 200000000,
+    items: [{ id: 'melvorTotH:Elderwood_Logs', quantity: 600 }, { id: 'melvorTotH:Augite_Bar', quantity: 200 }, { id: 'voyage:Pitch', quantity: 250 },
+      { id: 'melvorTotH:Infernal_Bones', quantity: 800 }],
+    milestone: 'Clipper: Built at a port',
   },
 };
 /** The upgrade open to a ship's hull, as [id, upgrade], or undefined. */
@@ -112,7 +126,7 @@ export const ISLANDS = [
 ];
 
 /** Hull names by tier, for "needs a longboat" before those hulls exist. */
-export const TIER_NAMES = { 1: 'dinghy', 2: 'longboat', 3: 'brig', 4: 'galleon' };
+export const TIER_NAMES = { 1: 'dinghy', 2: 'longboat', 3: 'brig', 4: 'galleon', 5: 'clipper' };
 
 /**
  * Language keys (languages/en.json) for the names above. The English stays here for the tests; the game shows
@@ -613,7 +627,7 @@ export function portageMooring(rec, portage, ahead) {
  * of HOLD_ROW at a time (build .134, the user: the Voyage page draws them as crates, six to a row): one row at each of
  * HOLD_ROW_LEVELS (skill milestones). Bigger hulls add rows later, and cargo runs use the same slots.
  */
-export const HOLD_SLOTS = { dinghy: 6, longboat: 12, brig: 18, galleon: 24 };
+export const HOLD_SLOTS = { dinghy: 6, longboat: 12, brig: 18, galleon: 24, clipper: 30 };
 export const HOLD_ROW = 6;
 export const HOLD_ROW_LEVELS = [35, 55]; // the balance pass; was 40, 80
 /** A carpenter's locker fitted (round 7) takes this many crates of the hold (fittings-model LOCKER, kept in step by a test). */
@@ -628,9 +642,10 @@ export function holdSlots(ship, voyageLevel = 1) {
  * with its price as the code has it (DINGHY_BUILD, UPGRADES, BIG_SHIPS), so a price change shows in the book unasked.
  * `level` 0 = no level needed; `from` = the hull it is built out of; `bought` = bought outright, not built.
  */
-export const BILL_ORDER = ['dinghy', 'longboat', 'brig', 'galleon'];
-export function shipBill(canFish = true) {
-  return BILL_ORDER.map((id) => {
+export const BILL_ORDER = ['dinghy', 'longboat', 'brig', 'galleon', 'clipper'];
+/** `toth`: Throne of the Herald is on (else its hulls are left out). */
+export function shipBill(canFish = true, toth = true) {
+  return BILL_ORDER.filter((id) => toth || !TOTH_HULLS.includes(id)).map((id) => {
     const spec = id === 'dinghy' ? dinghyBuild(canFish) : UPGRADES[id] ?? BIG_SHIPS[id];
     return { id, level: spec.level ?? 0, gp: spec.gp, items: spec.items, from: spec.from, bought: BIG_SHIPS[id] !== undefined, reach: HULLS[id].reach, hold: HOLD_SLOTS[id] };
   });

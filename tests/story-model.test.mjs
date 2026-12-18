@@ -218,13 +218,13 @@ test("Act I's places and Kit's route exist on the map, and every reward is a san
 });
 
 test('the save (v39): a story record, an older save starts with an empty one, and it survives a save and load', () => {
-  assert.equal(SAVE_VERSION, 39);
+  assert.ok(SAVE_VERSION >= 39);
   assert.deepEqual(defaultSave().story, {});
   const old = { ...defaultSave(), v: 38 };
   delete old.story;
   const { save, report } = loadSave(JSON.stringify(old));
   assert.deepEqual(save.story, {});
-  assert.deepEqual(report.applied, [38]);
+  assert.equal(report.applied[0], 38);
   const story = S.settle(S.note(S.defaultStory(), { k: 'trade' }).story).story;
   const again = loadSave(serializeSave({ ...defaultSave(), story })).save;
   assert.deepEqual(S.cleanStory(again.story), story);

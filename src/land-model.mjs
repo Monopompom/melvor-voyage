@@ -5,18 +5,20 @@
 // standing buffs (`SIGN_POIS`) and carries those buffs to the character wherever they are. A path's price on either map
 // (`pricePath`): the Abyss's hexes in Abyssal Pieces first, GP for what they don't cover.
 
-/** The four land upgrades, in order. `id` is the shop purchase's local id (namespace `voyage`). */
+/** The five land upgrades, in order. `id` is the shop purchase's local id (namespace `voyage`). The Griffin came at 90
+ * (18 Dec 2026, the user: something to unlock after level 60). */
 export const MOUNTS = [
   { id: 'Sturdy_Boots', level: 5, cut: 0.1, speed: 1.25, media: 'assets/land_boots.webp' },
   { id: 'Pack_Yak', level: 25, cut: 0.2, speed: 1.5, media: 'assets/land_yak.webp' },
   { id: 'Riding_Horse', level: 45, cut: 0.3, speed: 2, media: 'assets/land_horse.webp' },
   { id: 'Unicorn', level: 60, cut: 0.4, speed: 3, media: 'assets/land_unicorn.webp' },
+  { id: 'Griffin', level: 90, cut: 0.5, speed: 4, media: 'assets/land_griffin.webp' },
 ];
 /** On foot: tier 0, no cut. */
 export const ON_FOOT = { id: '', level: 0, cut: 0, speed: 1, media: 'assets/marker_traveller_figure.webp' };
 
 /**
- * The tier the player travels at: the number of upgrades owned in order, 0 (on foot) to 4. One missing breaks the
+ * The tier the player travels at: the number of upgrades owned in order, 0 (on foot) to 5. One missing breaks the
  * chain (the shop sells them only in order, so that means a save edited by hand or a purchase refunded).
  */
 export function mountTier(owned) {

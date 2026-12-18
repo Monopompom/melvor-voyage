@@ -19,10 +19,13 @@ test('copies: starter 3, a milestone 2 once its skill is at its level, dropped c
   for (const id of ['bribe', 'hotmeal', 'broadside', 'brace', 'slip', 'dread', 'nope']) assert.equal(capOf(id, high, E), 0, id);
 });
 
-test('every milestone card names a skill and a level of 30, 60 or 90, and the builder lists them by level', () => {
+test('every milestone card names a skill and a level of 30, 60 or 90 (Voyage\'s also 85 and 115), and the builder lists them by level', () => {
   const ms = groupCards('milestone', E);
   assert.ok(ms.length > 0);
-  for (const id of ms) assert.ok([30, 60, 90].includes(E.CARDS[id].lvl) && typeof E.CARDS[id].skill === 'string', id);
+  for (const id of ms) assert.ok(([30, 60, 90].includes(E.CARDS[id].lvl) || (E.CARDS[id].skill === 'Voyage' && [85, 115].includes(E.CARDS[id].lvl))) && typeof E.CARDS[id].skill === 'string', id);
+  // Raking Fire (115) only with Throne of the Herald: Voyage passes 99 only with it.
+  assert.ok(ms.includes('rake') && ms.includes('gauge'));
+  assert.ok(!groupCards('milestone', E, false).includes('rake') && groupCards('milestone', E, false).includes('gauge'));
   assert.deepEqual(ms.map((id) => E.CARDS[id].lvl), ms.map((id) => E.CARDS[id].lvl).slice().sort((a, b) => a - b));
   for (const g of GROUPS) for (const id of groupCards(g, E)) assert.equal(E.CARDS[id].src, g);
 });

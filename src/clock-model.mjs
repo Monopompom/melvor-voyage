@@ -11,7 +11,7 @@ const MIN = 60000;
 /** A land hex on foot on easy ground (the user, 18 Oct 2026: the canvas's times, "will do balancing on the go"). */
 export const LAND_MS = 6 * MIN;
 /** A sea hex by hull. */
-export const SEA_MS = { dinghy: 5 * MIN, longboat: 4 * MIN, brig: 3 * MIN, galleon: 2 * MIN };
+export const SEA_MS = { dinghy: 5 * MIN, longboat: 4 * MIN, brig: 3 * MIN, galleon: 2 * MIN, clipper: 1.5 * MIN };
 /** Ground classes by the stores' fuel (4.4): fuel 1 is rough, fuel 2 snow and lava; the rest easy. */
 export const ROUGH = ['desert', 'highlands', 'mountain', 'badlands', 'wastelands', 'cursedlands'];
 export const HARD = ['snowlands', 'lavalands'];

@@ -1,18 +1,33 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  SLOTS, slotsOf, FITTINGS, FITTING_IDS, itemIdOf, fittingOfItem, fitsHull, cleanFit, fittedOf, cratesTaken, cleanSwap, swapRefusal,
+  SLOTS, slotsOf, PERK_SLOT_LEVEL, hullLadder, slotOpener, FITTINGS, FITTING_IDS, itemIdOf, fittingOfItem, fitsHull, cleanFit, fittedOf, cratesTaken, cleanSwap, swapRefusal,
   fitAfterSwap, fitAfterUpgrade, makeTerms, cleanTerms, termsWithout, effectsOf, windWith, stepFx, smugglerSplit, patchPlan, STOVE, COOK, LOCKER,
 } from '../src/fittings-model.mjs';
 import { FIT_SLOTS, loadSave, serializeSave, defaultSave, SAVE_VERSION } from '../src/voyage-model.mjs';
 import { HULLS } from '../src/ship-model.mjs';
 import { cleanVoyage } from '../src/clock-model.mjs';
 
-test('fittings: slots 1 / 2 / 2 / 3, the save keeps the same table', () => {
-  assert.deepEqual(SLOTS, { dinghy: 1, longboat: 2, brig: 2, galleon: 3 });
+test('fittings: slots 1 / 2 / 2 / 3 / 4, the save keeps the same table', () => {
+  assert.deepEqual(SLOTS, { dinghy: 1, longboat: 2, brig: 2, galleon: 3, clipper: 4 });
   assert.deepEqual(FIT_SLOTS, SLOTS);
   for (const h of Object.keys(HULLS)) assert.ok(slotsOf(h) > 0, h);
   assert.equal(slotsOf('raft'), 0);
+});
+
+test('fittings: Voyage 80 opens one more slot on every vessel; the save keeps room for it from the start', () => {
+  for (const h of Object.keys(HULLS)) {
+    assert.equal(slotsOf(h, PERK_SLOT_LEVEL - 1), SLOTS[h], h);
+    assert.equal(slotsOf(h, PERK_SLOT_LEVEL), SLOTS[h] + 1, h);
+    assert.equal(cleanFit(undefined, h).length, SLOTS[h] + 1, h);
+  }
+  const v = { hull: 'brig', fit: ['stove', 'copper', null] };
+  const ok = { v, slot: 2, id: 'cannons', here: true, owned: 1 };
+  assert.equal(swapRefusal({ ...ok, level: PERK_SLOT_LEVEL - 1 }), 'slot', 'locked below 80');
+  assert.equal(swapRefusal({ ...ok, level: PERK_SLOT_LEVEL }), '');
+  assert.equal(swapRefusal({ ...ok, slot: 3, level: 120 }), 'slot', 'never more than one');
+  assert.deepEqual(fitAfterSwap(v, 2, 'cannons'), ['stove', 'copper', 'cannons']);
+  assert.equal(swapRefusal({ v: { hull: 'brig', fit: ['stove', 'copper', 'cannons'] }, slot: 2, id: null, here: true, level: 1 }), '', 'what is in it can always come out');
 });
 
 test('fittings: six, each an item, small-boat and big-ship ones where they belong', () => {
@@ -24,17 +39,17 @@ test('fittings: six, each an item, small-boat and big-ship ones where they belon
 });
 
 test('fittings: a vessel keeps one entry a slot, fitting ids for its hull, each once', () => {
-  assert.deepEqual(cleanFit(undefined, 'brig'), [null, null]);
-  assert.deepEqual(cleanFit(['sweeps', 'stove'], 'brig'), [null, 'stove'], 'sweeps do not fit a brig');
-  assert.deepEqual(cleanFit(['stove', 'stove', 'copper', 'x'], 'galleon'), ['stove', null, 'copper']);
-  assert.deepEqual(cleanFit(['stove', 'copper'], 'dinghy'), ['stove'], 'one slot');
+  assert.deepEqual(cleanFit(undefined, 'brig'), [null, null, null]);
+  assert.deepEqual(cleanFit(['sweeps', 'stove'], 'brig'), [null, 'stove', null], 'sweeps do not fit a brig');
+  assert.deepEqual(cleanFit(['stove', 'stove', 'copper', 'x'], 'galleon'), ['stove', null, 'copper', null]);
+  assert.deepEqual(cleanFit(['stove', 'copper', 'cannons'], 'dinghy'), ['stove', 'copper'], 'one slot and the level 80 one');
   assert.deepEqual(fittedOf({ hull: 'galleon', fit: [null, 'locker', 'cannons'] }), ['locker', 'cannons']);
   assert.equal(cratesTaken(['locker']), LOCKER.crates);
   assert.equal(cratesTaken([]), 0);
 });
 
 test('fittings: a change is done at a port, not under way, one at a time, with the item in the bank', () => {
-  const v = { hull: 'brig', fit: ['stove', null] };
+  const v = { hull: 'brig', fit: ['stove', null, null] };
   const ok = { v, slot: 1, id: 'copper', here: true, owned: 1 };
   assert.equal(swapRefusal(ok), '');
   assert.equal(swapRefusal({ ...ok, underWay: true }), 'underway');
@@ -47,10 +62,11 @@ test('fittings: a change is done at a port, not under way, one at a time, with t
   assert.equal(swapRefusal({ ...ok, slot: 2 }), 'slot');
   assert.equal(swapRefusal({ ...ok, slot: 1, id: null }), 'empty');
   assert.equal(swapRefusal({ ...ok, slot: 0, id: null }), '', 'taking one off needs no item');
-  assert.deepEqual(fitAfterSwap(v, 1, 'copper'), ['stove', 'copper']);
-  assert.deepEqual(fitAfterSwap(v, 0, null), [null, null]);
-  assert.deepEqual(fitAfterUpgrade(['stove', 'copper'], 'galleon'), ['stove', 'copper', null], 'an upgrade keeps them');
-  assert.deepEqual(fitAfterUpgrade(['sweeps'], 'longboat'), ['sweeps', null]);
+  assert.deepEqual(fitAfterSwap(v, 1, 'copper'), ['stove', 'copper', null]);
+  assert.deepEqual(fitAfterSwap(v, 0, null), [null, null, null]);
+  assert.deepEqual(fitAfterUpgrade(['stove', 'copper'], 'galleon'), ['stove', 'copper', null, null], 'an upgrade keeps them');
+  assert.deepEqual(fitAfterUpgrade(['sweeps'], 'longboat'), ['sweeps', null, null]);
+  assert.deepEqual(fitAfterUpgrade(['stove', 'copper', 'cannons', 'locker'], 'clipper'), ['stove', 'copper', 'cannons', 'locker', null]);
 });
 
 test('fittings: a saved change is checked', () => {
@@ -66,11 +82,11 @@ test('fittings: the save v36 gives every vessel its slots and keeps a change', (
   const { save } = loadSave(JSON.stringify(rec));
   assert.equal(save.v, SAVE_VERSION);
   assert.ok(SAVE_VERSION >= 36, 'the slots came with save v36');
-  assert.deepEqual(save.ship.fit, [null, null]);
-  assert.deepEqual(save.boat.fit, [null]);
+  assert.deepEqual(save.ship.fit, [null, null, null]);
+  assert.deepEqual(save.boat.fit, [null, null]);
   assert.equal(save.swap, null);
-  const again = loadSave(serializeSave({ ...save, ship: { ...save.ship, fit: ['stove', 'copper', 'cannons'] }, swap: { vessel: 'ship', slot: 0, id: 'stove', end: 9 } })).save;
-  assert.deepEqual(again.ship.fit, ['stove', 'copper'], 'trimmed to the brig\'s two slots');
+  const again = loadSave(serializeSave({ ...save, ship: { ...save.ship, fit: ['stove', 'copper', 'cannons', 'locker'] }, swap: { vessel: 'ship', slot: 0, id: 'stove', end: 9 } })).save;
+  assert.deepEqual(again.ship.fit, ['stove', 'copper', 'cannons'], 'trimmed to the brig\'s two slots and the level 80 one');
   assert.deepEqual(again.swap, { vessel: 'ship', slot: 0, id: 'stove', end: 9 });
 });
 
@@ -213,4 +229,17 @@ test('fittings: a Gunner\'s Broadside and opening draw, a seasoned Lookout\'s fi
   assert.equal(gun.hand.length, plain.hand.length + 1);
   assert.equal(gun.revealed, true);
   assert.equal(E.newFight({ ...opt, cannons: 4 }).drawPile.length + E.HAND, plain.drawPile.length + E.HAND + 2, 'a cannon deck: two more Broadsides');
+});
+
+test('fittings: a locked slot names the first hull that opens it', () => {
+  // A brig below the perk: slots 0-1 its own, 2 the perk's, 3 the galleon's, 4 the clipper's.
+  assert.equal(slotOpener('brig', 3, 79), 'galleon');
+  assert.equal(slotOpener('brig', 4, 79), 'clipper');
+  assert.equal(slotOpener('brig', 3, 80), 'galleon');
+  assert.equal(slotOpener('galleon', 4, 104), 'clipper');
+  assert.equal(slotOpener('dinghy', 2, 79), 'longboat');
+  // Without Throne of the Herald the galleon is the top: no clipper named.
+  assert.deepEqual(hullLadder('brig', false), ['brig', 'galleon']);
+  assert.equal(slotOpener('brig', 4, 79, false), 'galleon');
+  assert.deepEqual(hullLadder('longboat'), ['dinghy', 'longboat']);
 });

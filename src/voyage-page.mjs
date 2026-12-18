@@ -845,6 +845,9 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     row(img(ctx.getResourceUrl('assets/chart_mining.webp')), 'MOD_VOY_PAGE_STAT_CHARTS', numberWithCommas((j.charted ?? []).length));
     const cut = model.travelDiscount(skill()?.level ?? 1);
     if (cut > 0) { try { row(img(game.gp.media), 'MOD_VOY_PAGE_STAT_DISCOUNT', t('MOD_VOY_PAGE_STAT_DISCOUNT_VALUE', { pct: decimal(cut, 2) }), 'text-success'); } catch {} }
+    // Every world Voyage XP is multiplied by the level's factor (voyage-model xpFactor).
+    const factor = model.xpFactor(skill()?.level ?? 1);
+    if (factor > 1) { try { row(img(skill()?.media), 'MOD_VOY_PAGE_STAT_XP_FACTOR', `×${decimal(factor, 1)}`, 'text-success'); } catch {} }
     return `<div class="voyage-stats">${rows.join('')}</div>`;
   };
   /** The Travels head: the hexes behind you, large, with on foot and under sail as two coloured chips. */
@@ -1216,6 +1219,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
             { cells: [t('MOD_VOY_HELP_FIRST_HEX'), `+${model.DISCOVERY_XP}`], cls: ['text-success'] },
           ] } },
           t('MOD_VOY_HELP_XP_FAST_TRAVEL'),
+          t('MOD_VOY_HELP_XP_CURVE', { now: `×${decimal(model.xpFactor(skill()?.level ?? 1), 1)}`, top: `×${decimal(model.xpFactor(state.toth?.() === false ? 99 : model.XP_CURVE_TOP), 1)}`, max: `${state.toth?.() === false ? 99 : model.XP_CURVE_TOP}` }),
           ...(gear === undefined ? [] : [t(relicsOn() ? 'MOD_VOY_HELP_XP_GEAR' : 'MOD_VOY_HELP_XP_GEAR_NR')]),
         ] },
         { head: t('MOD_VOY_HELP_HEAD_DISCOUNT'), body: [
@@ -1682,22 +1686,24 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       // chips for the bank and the next stage; a row per stage with an icon, its level on the right (green when
       // reached, muted with a lock when not).
       // Stage texts: MOD_VOY_PAGE_COMPASS_STAGE_<n>, n = 1.. in model.COMPASS_STAGES order (English kept there).
-      const stageIcons = ['fa-thermometer-half', 'fa-ruler-horizontal', 'fa-map-marker-alt'];
-      const reachedCount = model.COMPASS_STAGES.filter((stage) => level >= stage.level).length;
-      const rows = model.COMPASS_STAGES.map((stage, i) => {
+      // Build .837: 80 the nearest place never stood on, 110 the trip time, listed only with Throne of the Herald.
+      const stageIcons = ['fa-thermometer-half', 'fa-ruler-horizontal', 'fa-map-marker-alt', 'fa-flag', 'fa-hourglass-half'];
+      const stages = model.COMPASS_STAGES.map((stage, i) => ({ ...stage, n: i + 1 })).filter((stage) => stage.toth !== true || state.toth?.() !== false);
+      const reachedCount = stages.filter((stage) => level >= stage.level).length;
+      const rows = stages.map((stage) => {
         const reached = level >= stage.level;
         const lvl = esc(t('MOD_VOY_PAGE_COMPASS_LEVEL', { level: `${stage.level}` }));
         const value = reached
           ? `<span class="font-w600 text-success text-nowrap"><i class="fa fa-check mr-1" aria-hidden="true"></i>${lvl}</span>`
           : `<span class="font-w600 text-muted text-nowrap"><i class="fa fa-lock mr-1" aria-hidden="true"></i>${lvl}</span>`;
-        return `<div class="voyage-stat${reached ? '' : ' voyage-stat-locked'}"><span class="voyage-stat-label"><i class="fa ${stageIcons[i] ?? 'fa-compass'} voyage-stat-icon voyage-stat-fa" aria-hidden="true"></i>` +
-          `<span>${esc(t(`MOD_VOY_PAGE_COMPASS_STAGE_${i + 1}`))}</span></span>${value}</div>`;
+        return `<div class="voyage-stat${reached ? '' : ' voyage-stat-locked'}"><span class="voyage-stat-label"><i class="fa ${stageIcons[stage.n - 1] ?? 'fa-compass'} voyage-stat-icon voyage-stat-fa" aria-hidden="true"></i>` +
+          `<span>${esc(t(`MOD_VOY_PAGE_COMPASS_STAGE_${stage.n}`))}</span></span>${value}</div>`;
       });
       const owned = state.compass?.owned?.() === true;
       // Never had one yet: no warning chip, and the note says "a compass", not "another" (.308, scan C-02).
       const everHad = owned || reachedCount > 0 || state.compass?.everOwned?.() === true;
-      const next = model.nextCompassStage(level);
-      const head = `<div class="voyage-travel-head"><span class="voyage-travel-total">${reachedCount} / ${model.COMPASS_STAGES.length}</span><span class="voyage-travel-label">${esc(t('MOD_VOY_PAGE_COMPASS_READINGS'))}</span></div>` +
+      const next = model.nextCompassStage(level, state.toth?.() !== false);
+      const head = `<div class="voyage-travel-head"><span class="voyage-travel-total">${reachedCount} / ${stages.length}</span><span class="voyage-travel-label">${esc(t('MOD_VOY_PAGE_COMPASS_READINGS'))}</span></div>` +
         '<div class="voyage-travel-split">' +
         (owned
           ? `<span class="voyage-travel-chip voyage-chip-ok"><i class="fa fa-check mr-1" aria-hidden="true"></i>${esc(t('MOD_VOY_PAGE_COMPASS_IN_BANK'))}</span>`
@@ -1707,10 +1713,16 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       // Without the compass, where to get another sits at the bottom of the band (the user, build .148).
       const note = owned ? '' : `<div class="voyage-compass-note${everHad ? ' text-warning' : ''}">${esc(t(everHad ? 'MOD_VOY_PAGE_COMPASS_SHOP' : 'MOD_VOY_PAGE_COMPASS_SHOP_FIRST'))}</div>`;
       // Every reading reached and the compass in the bank: one line, the rows behind a tap (the UI/UX scan).
-      const done = owned && reachedCount === model.COMPASS_STAGES.length;
+      const done = owned && reachedCount === stages.length;
+      // Level 80: the reading toward the nearest place never stood on, live under the head.
+      let fresh = '';
+      try {
+        const said = state.compass?.describe(state.compass?.unvisited?.(state.position()));
+        if (said !== undefined) fresh = `<div class="voyage-compass-note"><span class="font-w600">${esc(t('MOD_VOY_PAGE_COMPASS_UNVISITED'))}</span> ${said.html}</div>`;
+      } catch {}
       put(compass, done
-        ? section(`<details class="voyage-compass-done"${compassOpen ? ' open' : ''}><summary class="voyage-compass-done-sum">${head}</summary><div class="voyage-stats">${rows.join('')}</div></details>`)
-        : section(`${head}<div class="voyage-stats">${rows.join('')}</div>${note}`));
+        ? section(`<details class="voyage-compass-done"${compassOpen ? ' open' : ''}><summary class="voyage-compass-done-sum">${head}</summary><div class="voyage-stats">${rows.join('')}</div></details>${fresh}`)
+        : section(`${head}${fresh}<div class="voyage-stats">${rows.join('')}</div>${note}`));
       const det = compass.querySelector('.voyage-compass-done');
       const spill = part('ship-pill');
       if (spill !== null) { const h = shipPill(); put(spill, h); spill.classList.toggle('d-none', h === ''); }

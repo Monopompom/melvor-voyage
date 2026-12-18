@@ -26,11 +26,14 @@ const TEXTURES = {
   'brig.parked': 'assets/marker_brig_parked.webp',
   'galleon.aboard': 'assets/marker_galleon_aboard.webp',
   'galleon.parked': 'assets/marker_galleon_parked.webp',
+  'clipper.aboard': 'assets/marker_clipper_aboard.webp',
+  'clipper.parked': 'assets/marker_clipper_parked.webp',
   // Hauled over the portage (the Abyss): the hull on log rollers, its crew still aboard.
   'dinghy.hauled': 'assets/marker_dinghy_hauled.webp',
   'longboat.hauled': 'assets/marker_longboat_hauled.webp',
   'brig.hauled': 'assets/marker_brig_hauled.webp',
   'galleon.hauled': 'assets/marker_galleon_hauled.webp',
+  'clipper.hauled': 'assets/marker_clipper_hauled.webp',
   portage: 'assets/marker_portage.webp',
 };
 
@@ -56,7 +59,7 @@ export function install(ctx, { state, log }) {
    * maps share coordinates, so a marker of the other map would show on its twin hex.
    */
   const onDrawn = (x, map) => (state.mOf?.({ map }) ?? undefined) === (x?.m === 'abyss' ? 'abyss' : undefined);
-  const hullTex = (v, look) => tex[`${v?.hull}.${look}`] ?? tex[`${v?.hull === 'brig' || v?.hull === 'galleon' ? 'brig' : 'dinghy'}.${look}`];
+  const hullTex = (v, look) => tex[`${v?.hull}.${look}`] ?? tex[`${['brig', 'galleon', 'clipper'].includes(v?.hull) ? 'brig' : 'dinghy'}.${look}`];
   const pinTexture = () => {
     // On the portage's road in a vessel, its hull on rollers (the user, 16 Dec 2026: a picture for each boat).
     let hauled;

@@ -9,7 +9,7 @@ export const SAIL = {
   small: { period: 2.4, roll: 0.07, bob: 0.015 },
   big: { period: 3.6, roll: 0.045, bob: 0.01 },
 };
-const BIG = ['brig', 'galleon'];
+const BIG = ['brig', 'galleon', 'clipper'];
 /** Seconds the motion takes to fade in when the voyage starts, and out when it ends. */
 export const FADE = 0.4;
 

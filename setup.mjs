@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-18.832';
+export const BUILD = '2026-12-18.839';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -73,7 +73,13 @@ export async function setup(ctx) {
         // Build .142: the longboat shares level 30 with a free chart, so it is found by its English name first.
         // Build .150: the brig (a purchase, not an upgrade) the same way.
         const up = Object.entries({ ...shipModel.UPGRADES, ...shipModel.BIG_SHIPS }).find(([, u]) => u.level === m.level && u.milestone === m._name);
-        if (up !== undefined) {
+        // Build .837: the late unlocks (perks, the fitting slot, cards, the Griffin), by level and English name.
+        const late = model.LATE_MILESTONES.find((x) => x.level === m.level && x.name === m._name);
+        if (late !== undefined) {
+          milestoneKeys.push([m, `MOD_VOY_MILESTONE_${late.key}`]);
+          const url = ctx.getResourceUrl(late.media);
+          Object.defineProperty(m, 'media', { get: () => url, configurable: true });
+        } else if (up !== undefined) {
           milestoneKeys.push([m, `MOD_VOY_MILESTONE_${up[0].toUpperCase()}`]);
           const url = ctx.getResourceUrl(shipModel.HULLS[up[0]].media);
           Object.defineProperty(m, 'media', { get: () => url, configurable: true });
@@ -113,6 +119,12 @@ export async function setup(ctx) {
         }
       });
       onLanguage(() => { for (const [m, key] of milestoneKeys) m._name = getLangString(key); });
+      // Without Throne of the Herald the skill stops at 99: the milestones past it are left out.
+      const sk = game.skills.getObjectByID(model.SKILL_ID);
+      const toth = (() => { try { return game.registeredNamespaces.hasNamespace('melvorTotH'); } catch { return false; } })();
+      if (sk !== undefined && !toth && Array.isArray(sk.milestones)) {
+        for (let i = sk.milestones.length - 1; i >= 0; i--) if (sk.milestones[i].level > 99) sk.milestones.splice(i, 1);
+      }
     } catch (e) { console.error('[Voyage] milestone names not translated', e); }
     voyageSkillOk = true;
   } catch (e) { console.error('[Voyage] the Voyage skill failed to register; the rules still run', e); }
@@ -503,6 +515,8 @@ export async function setup(ctx) {
   // A notification sent while a popup is open goes unseen (the kit's sat under the welcome, new character, 16 Oct
   // 2026): wait a moment for a popup about to open, then until none is (5 minutes at most, unless `forever`: a band's
   // board would replace the Welcome Back summary, so it waits however long that stays open).
+  /** Throne of the Herald is on: its levels past 99 and what they unlock (the clipper, two compass stages, a card). */
+  state.toth = () => { try { return game.registeredNamespaces.hasNamespace('melvorTotH'); } catch { return false; } };
   state.whenNoModal = (fn, forever = false) => setTimeout(() => runWhenNoModal([fn], 0, forever), 800);
   /**
    * Opens a game page from one of our buttons. The game's own toggle flips the phone menu, which is right for a menu

@@ -3,7 +3,7 @@ export const TEXT_ITEMS = ['Sack', 'Crate', 'Grapeshot', 'Smoke_Pot', 'Hot_Meal'
   // the ship fittings (round 7)
   'Galley_Stove', 'Sweeps', 'Copper_Sheathing', 'Cannon_Deck', 'Carpenters_Locker', 'Smugglers_Hold'];
 /** Shop entries with a name of their own: MOD_VOY_SHOP_<ID>_NAME / _DESC. */
-export const TEXT_SHOP = ['Sturdy_Boots', 'Pack_Yak', 'Riding_Horse', 'Unicorn', 'Crossroads_Sign', 'Walking_Orders', 'Couriers_Licence', 'Supply_Contracts', 'Dry_Casks',
+export const TEXT_SHOP = ['Sturdy_Boots', 'Pack_Yak', 'Riding_Horse', 'Unicorn', 'Griffin', 'Crossroads_Sign', 'Walking_Orders', 'Couriers_Licence', 'Supply_Contracts', 'Dry_Casks',
   // the Abyss's own (data/abyss_shop.json, registered by src/abyss-shop.mjs)
   'Abyssal_Walking_Orders', 'Abyssal_Couriers_Licence', 'Abyssal_Supply_Contracts'];
 

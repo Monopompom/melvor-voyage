@@ -15,6 +15,7 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
   const join = (a, b) => (a === '' || b === '' ? `${a}${b}` : /[。！？：、）」]$/.test(a) ? `${a}${b}` : `${a} ${b}`);
   const duration = (ms) => state.clock?.duration?.(ms) ?? `${Math.ceil(ms / 60000)} min`;
   const fits = () => state.fittings;
+  const voyLevel = () => { try { return state.voyageSkill?.()?.level ?? 1; } catch { return 1; } };
   const itemOf = (id) => fits()?.itemOf?.(id);
   const fitName = (id) => itemOf(id)?.name ?? id;
   const fitMedia = (id) => itemOf(id)?.media ?? '';
@@ -89,17 +90,27 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
   const slotsHtml = (kind) => {
     const v = state.ship?.vessel?.(kind);
     if (v == null || fits() === undefined) return '';
-    const n = F.slotsOf(v.hull);
+    // The slots this vessel has at your level; the perk's slot at Voyage 80 shows locked with its level until then.
+    const level = voyLevel();
+    const n = F.slotsOf(v.hull, level);
     const fit = fits().fitOf(kind);
     const sw = fits().swap();
-    const big = F.BIG_HULLS.includes(v.hull);
-    const top = big ? 'galleon' : 'longboat';
+    const toth = state.toth?.() === true;
+    const ladder = F.hullLadder(v.hull, toth);
+    const top = ladder[ladder.length - 1];
     const cells = [];
-    for (let i = 0; i < F.slotsOf(top); i++) {
+    for (let i = 0; i < F.slotsOf(top, Math.max(level, F.PERK_SLOT_LEVEL)); i++) {
+      if (i >= n && level < F.PERK_SLOT_LEVEL && i === F.slotsOf(v.hull)) {
+        const label = t('MOD_VOY_FIT_SLOT_LOCKED_LEVEL', { level: `${F.PERK_SLOT_LEVEL}` });
+        cells.push(`<div class="voyage-fit-cell"><div class="voyage-crate voyage-fit-slot voyage-fit-locked" role="img" aria-label="${esc(label)}" title="${esc(label)}"><i class="fa fa-lock" aria-hidden="true"></i></div>`
+          + `<div class="voyage-fit-name text-muted">${esc(t('MOD_VOY_PAGE_COMPASS_LEVEL', { level: `${F.PERK_SLOT_LEVEL}` }))}</div></div>`);
+        continue;
+      }
       if (i >= n) {
-        const label = t('MOD_VOY_FIT_SLOT_LOCKED', { hull: hullWord(top) });
+        const hull = F.slotOpener(v.hull, i, level, toth);
+        const label = t('MOD_VOY_FIT_SLOT_LOCKED', { hull: hullWord(hull) });
         cells.push(`<div class="voyage-fit-cell"><div class="voyage-crate voyage-fit-slot voyage-fit-locked" role="img" aria-label="${esc(label)}"><i class="fa fa-lock" aria-hidden="true"></i></div>`
-          + `<div class="voyage-fit-name text-muted" lang="${nameLang()}">${esc(hullWord(top))}</div></div>`);
+          + `<div class="voyage-fit-name text-muted" lang="${nameLang()}">${esc(hullWord(hull))}</div></div>`);
         continue;
       }
       if (sw !== null && sw.vessel === kind && sw.slot === i) {
@@ -338,7 +349,8 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
   /** The Ship block's Fittings band: slots by hull, where and how long, then each fitting with what it does and costs. */
   const helpFit = () => (fits() === undefined ? [] : [{ head: t('MOD_VOY_FIT_HEAD'), body: [
     t('MOD_VOY_HELP_FIT', { time: duration(fits()?.swapMs?.() ?? F.SWAP_MS) }),
-    { table: { cols: [t('MOD_VOY_HELP_COL_SHIP'), t('MOD_VOY_HELP_COL_SLOTS')], rows: Object.keys(F.SLOTS).map((h) => ({ cells: [hullWord(h), `${F.slotsOf(h)}`] })) } },
+    { table: { cols: [t('MOD_VOY_HELP_COL_SHIP'), t('MOD_VOY_HELP_COL_SLOTS')], rows: Object.keys(F.SLOTS).filter((h) => h !== 'clipper' || state.toth?.() === true).map((h) => ({ cells: [hullWord(h), `${F.slotsOf(h)}`] })) } },
+    t('MOD_VOY_HELP_FIT_PERK', { level: `${F.PERK_SLOT_LEVEL}` }),
     t('MOD_VOY_HELP_FIT_MAKE', { skills: [...new Set(F.FITTING_IDS.map((id) => skillName(F.FITTINGS[id].skill)))].join(t('MOD_VOY_LIST_SEP')) }),
     { table: { cols: [t('MOD_VOY_HELP_COL_FITTING'), t('MOD_VOY_HELP_COL_DOES')], rows: F.FITTING_IDS.map((id) => ({
       cells: [fitName(id), [fitEffect(id), fitCost(id), fitHulls(id)].filter(Boolean).reduce(join, '')],

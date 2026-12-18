@@ -974,6 +974,57 @@
         "showBuyLimit": false
       },
       {
+        "id": "Griffin",
+        "customName": "Griffin",
+        "customDescription": "Land hexes cost 50% less GP to cross (replaces the unicorn).",
+        "media": "assets/land_griffin.webp",
+        "category": "voyage:Voyage",
+        "contains": {
+          "items": [],
+          "modifiers": {}
+        },
+        "cost": {
+          "items": [
+            {
+              "id": "melvorF:Summoning_Familiar_Dragon",
+              "quantity": 100
+            },
+            {
+              "id": "melvorD:Feathers",
+              "quantity": 5000
+            },
+            {
+              "id": "melvorD:Black_Dragonhide",
+              "quantity": 100
+            }
+          ],
+          "currencies": [
+            {
+              "currency": "melvorD:GP",
+              "type": "Fixed",
+              "cost": 60000000
+            }
+          ]
+        },
+        "allowQuantityPurchase": false,
+        "unlockRequirements": [],
+        "purchaseRequirements": [
+          {
+            "type": "SkillLevel",
+            "skillID": "voyage:Voyage",
+            "level": 90
+          },
+          {
+            "type": "ShopPurchase",
+            "purchaseID": "voyage:Unicorn",
+            "count": 1
+          }
+        ],
+        "defaultBuyLimit": 1,
+        "buyLimitOverrides": [],
+        "showBuyLimit": false
+      },
+      {
         "id": "Crossroads_Sign",
         "customName": "Crossroads sign",
         "customDescription": "Plant it on a place that gives buffs while you stand there: its buffs follow you wherever you go. One sign; pick it up on its hex to move it.",
@@ -1225,6 +1276,7 @@
           "voyage:Pack_Yak",
           "voyage:Riding_Horse",
           "voyage:Unicorn",
+          "voyage:Griffin",
           "voyage:Crossroads_Sign",
           "voyage:Walking_Orders",
           "voyage:Couriers_Licence",

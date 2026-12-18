@@ -42,7 +42,7 @@ test('the longboat (build .142): the dinghy\'s upgrade, at Voyage 30, at a port 
   assert.equal(upgradeBlocker(dinghy(1, 0), u, { ...ok, owned: false }), 'cost');
 });
 
-test('the galleon (build .152): the brig\'s upgrade, at Voyage 60, at a port with the brig at the quay', () => {
+test('the galleon (build .152): the brig\'s upgrade, at Voyage 70 (60 before build .837), at a port with the brig at the quay', () => {
   const brig = (q, r) => ({ hull: 'brig', q, r });
   assert.equal(HULLS.galleon.tier, 4);
   assert.equal(HULLS.galleon.reach, Infinity);
@@ -50,19 +50,38 @@ test('the galleon (build .152): the brig\'s upgrade, at Voyage 60, at a port wit
   assert.equal(HOLD_SLOTS.galleon, 24);
   assert.equal(holdSlots(brig(0, 0), 60) + 6, holdSlots({ hull: 'galleon', q: 0, r: 0 }, 60), 'one row of six more than the brig');
   assert.equal(upgradeFor(brig(0, 0))?.[0], 'galleon');
-  assert.equal(upgradeFor({ hull: 'galleon', q: 0, r: 0 }), undefined, 'the last hull');
+  assert.equal(upgradeFor({ hull: 'galleon', q: 0, r: 0 })?.[0], 'clipper', 'the clipper after her (Throne of the Herald)');
   const u = UPGRADES.galleon;
-  assert.equal(u.level, 60);
+  assert.equal(u.level, 70);
   assert.ok(u.gp > 150000 && u.items.length === 4, 'dearer than the brig');
   const bones = (items) => items.find((x) => x.id === 'melvorD:Big_Bones')?.quantity;
   assert.deepEqual([UPGRADES.longboat, BIG_SHIPS.brig, u].map((x) => bones(x.items)), [50, 250, 550], 'Big Bones grow with the hull (build .177)');
-  const ok = { level: 60, atPort: true, playerRec: land(0, 0), owned: true };
+  const ok = { level: 70, atPort: true, playerRec: land(0, 0), owned: true };
   assert.equal(upgradeBlocker(brig(1, 0), u, ok), undefined, 'the brig at the quay beside you');
   assert.equal(upgradeBlocker(brig(0, 0), u, ok), undefined, 'aboard at the quay');
-  assert.equal(upgradeBlocker(brig(1, 0), u, { ...ok, level: 59 }), 'level');
+  assert.equal(upgradeBlocker(brig(1, 0), u, { ...ok, level: 69 }), 'level');
   assert.equal(upgradeBlocker(brig(1, 0), u, { ...ok, atPort: false }), 'port');
   assert.equal(upgradeBlocker(brig(2, 0), u, ok), 'quay');
   assert.equal(upgradeBlocker(brig(1, 0), u, { ...ok, owned: false }), 'cost');
+});
+
+test('the clipper (build .837): the galleon\'s upgrade at Voyage 105, Throne of the Herald only, the last hull', () => {
+  const galleon = (q, r) => ({ hull: 'galleon', q, r });
+  assert.equal(HULLS.clipper.tier, 5);
+  assert.equal(HULLS.clipper.reach, Infinity);
+  assert.equal(HULLS.clipper.toth, true);
+  assert.deepEqual(S.TOTH_HULLS, ['clipper']);
+  assert.equal(HOLD_SLOTS.clipper, 30);
+  assert.equal(upgradeFor({ hull: 'clipper', q: 0, r: 0 }), undefined, 'the last hull');
+  const u = UPGRADES.clipper;
+  assert.equal(u.from, 'galleon');
+  assert.equal(u.level, 105);
+  assert.ok(u.gp > UPGRADES.galleon.gp, 'dearer than the galleon');
+  assert.ok(u.items.some((x) => x.id.startsWith('melvorTotH:')), 'Throne of the Herald materials');
+  const ok = { level: 105, atPort: true, playerRec: land(0, 0), owned: true };
+  assert.equal(upgradeBlocker(galleon(1, 0), u, ok), undefined);
+  assert.equal(upgradeBlocker(galleon(1, 0), u, { ...ok, level: 104 }), 'level');
+  assert.deepEqual(shipBill(true, false).map((b) => b.id), ['dinghy', 'longboat', 'brig', 'galleon'], 'no clipper without the expansion');
 });
 
 test('a saved galleon loads as one, the boat aboard kept', () => {
@@ -74,7 +93,7 @@ test('a saved galleon loads as one, the boat aboard kept', () => {
 
 test('a saved longboat loads as one', () => {
   const { save } = loadSave(JSON.stringify({ ...defaultSave(), boat: { hull: 'longboat', q: 3, r: -2, cond: 80 } }));
-  assert.deepEqual(save.boat, { hull: 'longboat', q: 3, r: -2, cond: 80, hold: [], fit: [null, null], aboard: false });
+  assert.deepEqual(save.boat, { hull: 'longboat', q: 3, r: -2, cond: 80, hold: [], fit: [null, null, null], aboard: false });
   assert.equal(holdSlots(save.boat, 1), 12);
 });
 
@@ -213,7 +232,7 @@ test('save v1 migrates up with no ship; a ship round-trips; a bad ship is droppe
   assert.deepEqual(report.applied, Array.from({ length: SAVE_VERSION - 1 }, (_, i) => i + 1));
   // An old character has long since started, and has opened its journal.
   assert.deepEqual(save, { ...defaultSave(), landHexes: 4, backfilled: true, start: 'game', journal: { ...defaultSave().journal, opened: true } });
-  const withShip = { ...defaultSave(), boat: { ...dinghy(3, 7), cond: 64, hold: [], fit: ['stove'], aboard: false }, ship: { hull: 'brig', q: 9, r: 1, cond: 70, hold: [], fit: [null, 'copper'] }, shipChecked: true };
+  const withShip = { ...defaultSave(), boat: { ...dinghy(3, 7), cond: 64, hold: [], fit: ['stove', null], aboard: false }, ship: { hull: 'brig', q: 9, r: 1, cond: 70, hold: [], fit: [null, 'copper', null] }, shipChecked: true };
   assert.deepEqual(loadSave(serializeSave(withShip)).save, withShip);
   assert.equal(loadSave(JSON.stringify({ ...withShip, boat: { hull: 'raft', q: 1, r: 1 } })).save.boat, null);
   assert.equal(loadSave(JSON.stringify({ ...withShip, boat: { hull: 'dinghy', q: 1.5, r: 1 } })).save.boat, null);
@@ -543,16 +562,18 @@ test('the dinghy wants an Old Hat only where Fishing can be had (the user, 18 Oc
 
 test('the shipwright\'s bill lists every hull at the price the code charges', () => {
   const bill = shipBill();
-  assert.deepEqual(bill.map((b) => b.id), ['dinghy', 'longboat', 'brig', 'galleon']);
+  assert.deepEqual(bill.map((b) => b.id), ['dinghy', 'longboat', 'brig', 'galleon', 'clipper']);
   assert.equal(bill[0].level, 0);
   assert.deepEqual(bill[0].items, DINGHY_BUILD.items);
   assert.equal(bill[1].from, 'dinghy');
   assert.equal(bill[2].bought, true);
   assert.equal(bill[3].from, 'brig');
   assert.equal(bill[3].reach, Infinity);
-  assert.deepEqual(bill.map((b) => b.hold), [6, 12, 18, 24]);
-  // Big Bones in every hull after the dinghy (builds .148 and .177).
-  assert.deepEqual(bill.map((b) => b.items.find((i) => i.id === 'melvorD:Big_Bones')?.quantity), [undefined, 50, 250, 550]);
+  assert.equal(bill[4].from, 'galleon');
+  assert.deepEqual(bill.map((b) => b.hold), [6, 12, 18, 24, 30]);
+  // Big Bones in every hull after the dinghy up to the galleon (builds .148 and .177); the clipper takes Infernal Bones.
+  assert.deepEqual(bill.map((b) => b.items.find((i) => i.id === 'melvorD:Big_Bones')?.quantity), [undefined, 50, 250, 550, undefined]);
+  assert.equal(bill[4].items.find((i) => i.id === 'melvorTotH:Infernal_Bones')?.quantity, 800);
 });
 
 test('careening: six minutes for every 10% it mends; stopped early, the whole steps done stand', () => {
@@ -580,7 +601,7 @@ test('a hull below half sails each hex a quarter longer; a sound one, or none, a
 
 test('the save keeps a careen, and drops a broken one', () => {
   const careen = careenOf(30, 60, 5);
-  const boat = { hull: 'dinghy', q: 3, r: -2, cond: 30, hold: [], fit: [null], aboard: false, careen };
+  const boat = { hull: 'dinghy', q: 3, r: -2, cond: 30, hold: [], fit: [null, null], aboard: false, careen };
   assert.deepEqual(loadSave(JSON.stringify({ ...defaultSave(), boat })).save.boat, boat);
   assert.equal(loadSave(JSON.stringify({ ...defaultSave(), boat: { ...boat, careen: { at: 'x' } } })).save.boat.careen, undefined);
 });

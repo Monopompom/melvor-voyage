@@ -2,7 +2,7 @@
 // on the road. No game objects here; covered by tests/crew-model.test.mjs.
 
 /** How many Folks each hull carries besides you. On land the crew walks, and the crew is never more than berths. */
-export const BERTHS = { dinghy: 1, longboat: 2, brig: 6, galleon: 12 };
+export const BERTHS = { dinghy: 1, longboat: 2, brig: 6, galleon: 12, clipper: 16 };
 export const berthsOf = (hullId) => BERTHS[hullId] ?? 0;
 
 /**

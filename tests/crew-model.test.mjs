@@ -5,7 +5,7 @@ import { HULLS } from '../src/ship-model.mjs';
 
 test('crew: every hull has berths, bigger hulls more; no vessel none', () => {
   for (const id of Object.keys(HULLS)) assert.ok(berthsOf(id) > 0, id);
-  assert.deepEqual(BERTHS, { dinghy: 1, longboat: 2, brig: 6, galleon: 12 });
+  assert.deepEqual(BERTHS, { dinghy: 1, longboat: 2, brig: 6, galleon: 12, clipper: 16 });
   assert.equal(berthsOf(undefined), 0);
   assert.equal(berthsOf('raft'), 0);
 });

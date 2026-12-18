@@ -262,6 +262,10 @@ test('folksLines: a {folks} line shows only with Folks on, its mark gone', () =>
   assert.deepEqual(folksLines(wf, true, { orders: true }), ['A.', '- Orders.']);
   assert.deepEqual(folksLines(wf, true), ['A.'], 'an older Worker Folks reports none');
   assert.deepEqual(folksLines(wf, false, { orders: true, sev: true }), ['A.'], 'nothing of Folks with Folks off');
+  // Hiring XP: the rate at the Hiring level (Worker Folks API v18) replaces the flat table, never both.
+  const xp = ['{wf:xp} Flat.', '{wf:xpnow} At your level.'];
+  assert.deepEqual(folksLines(xp, true, { xp: false, xpnow: true }), ['At your level.']);
+  assert.deepEqual(folksLines(xp, true, { xp: true, xpnow: false }), ['Flat.']);
 });
 
 test('the Abyss chapter is shown only with Into the Abyss', async () => {

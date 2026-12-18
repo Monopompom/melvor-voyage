@@ -5,7 +5,8 @@
 // the shop (data/package.json). Hidden while the table is not trusted (relaxed mode) or rules are off.
 // Grows with the Voyage skill (phase 3a): level 1 is temperature and direction, later levels add the hex count and
 // then the name of the place (voyage-model.mjs COMPASS_LEVELS). Readings are memoised without the level; the level is
-// applied when a reading is put into words (`describe`).
+// applied when a reading is put into words (`describe`). Level 80 adds a reading toward the nearest place you have never
+// stood on (`unvisited`), and 110 (Throne of the Herald) the time the trip there takes, while travel is timed.
 //
 // "Once" is decided by the compass's own TimesFound stat, which lives in the game save. Character storage is only a
 // second record: the loader saves it for mods installed through the Mod Manager, and a Creator Toolkit zip lost it
@@ -84,6 +85,27 @@ export function install(ctx, { state, rules, terrainMod, model, helpLayout, shor
     return terrainMod.CLASS_INFO[rec.t] === undefined ? undefined : getLangString(terrainMod.classKey(rec.t));
   };
 
+  /** The trip time to a reading's target by the game's cheapest route, memoised by place; undefined without one. */
+  const timeMemo = new Map();
+  const tripMs = (target) => {
+    try {
+      if (state.clock?.on?.() !== true || typeof state.clock.routeMs !== 'function') return undefined;
+      const map = game.cartography?.activeMap;
+      const from = map?.playerPosition;
+      if (map === undefined || from === undefined || state.mOf(target) !== state.mOf(from)) return undefined;
+      const key = `${map.id}|${from.q},${from.r}|${target.q},${target.r}|${state.terrain?.version}|${state.land?.speed?.()}`;
+      // A trip time is kept; "no route" only for 30 s, since surveying the hexes on the way opens one.
+      const kept = timeMemo.get(key);
+      if (kept !== undefined && (kept.ms !== undefined || Date.now() - kept.at < 30000)) return kept.ms;
+      const goal = map.getHex(new HexCoords(target.q, target.r));
+      const path = goal === undefined ? undefined : map.computePath(from, goal);
+      const ms = Array.isArray(path) && path.length > 1 ? state.clock.routeMs(path) : undefined;
+      if (timeMemo.size > 200) timeMemo.clear();
+      timeMemo.set(key, { ms, at: Date.now() });
+      return ms;
+    } catch (e) { log('compass trip time failed', e); return undefined; }
+  };
+
   /**
    * A reading in words for the player's Voyage level: { text, html }. Level 1: "Compass: Warm, pointing north-east."
    * Level 10 adds "4 hexes away", level 25 the place: "Compass: Warm, pointing north-east, 4 hexes away (Wet Forest)."
@@ -92,10 +114,12 @@ export function install(ctx, { state, rules, terrainMod, model, helpLayout, shor
     if (reading === undefined) return undefined;
     const detail = model.compassDetail(voyageLevel());
     const name = detail.name ? placeName(reading.target) : undefined;
+    const ms = detail.time ? tripMs(reading.target) : undefined;
     const parts = {
       dir: dirWord(reading.dir),
       steps: detail.steps ? templateLangString('MOD_VOY_COMPASS_STEPS', { hexes: hexes(reading.distance) }) : '',
       place: name ? templateLangString('MOD_VOY_COMPASS_PLACE', { name }) : '',
+      time: Number.isFinite(ms) && ms > 0 ? templateLangString('MOD_VOY_COMPASS_TIME', { time: state.clock.duration(ms) }) : '',
       across: reading.across ? getLangString('MOD_VOY_COMPASS_ACROSS') : '',
     };
     // The html escapes everything but the coloured word, which goes in through a marker.
@@ -124,12 +148,34 @@ export function install(ctx, { state, rules, terrainMod, model, helpLayout, shor
     return r;
   };
 
+  /**
+   * Level 80: a reading toward the nearest place (a point of interest) on your map you have never stood on, found or
+   * not. Undefined below the level, without the compass, or once you have stood on every one.
+   */
+  const unvisited = (pos) => {
+    try {
+      if (pos === undefined || voyageLevel() < model.COMPASS_LEVELS.unknown) return undefined;
+      const m = state.mOf(pos);
+      const map = m === 'abyss' ? state.abyss?.map : game.cartography?.worldMaps.getObjectByID('melvorAoD:Melvor');
+      const pois = map?.pointsOfInterest?.allObjects ?? [];
+      const bits = model.visitedOn(game.skills.getObjectByID(model.SKILL_ID)?.record, m);
+      const recs = [];
+      for (const poi of pois) {
+        const h = poi?.hex;
+        if (h === undefined || model.isVisited(bits, h.q, h.r)) continue;
+        recs.push(terrainMod.at(h, m));
+      }
+      return readingTo(recs, pos);
+    } catch (e) { log('unvisited reading failed', e); return undefined; }
+  };
+
   const available = () => state.active() && owned();
   state.compass = {
     owned,
     available,
     readingFor: (skillId, pos) => (available() ? readingFor(skillId, pos) : undefined),
     readingTo: (hexes, pos) => (available() ? readingTo(hexes, pos) : undefined),
+    unvisited: (pos) => (available() ? unvisited(pos) : undefined),
     describe,
     /** voyageDev.welcome(): the welcome popup again, without a purse. */
     welcome: (purse = 0) => { const it = item(); if (it !== undefined) popup(it, purse); },

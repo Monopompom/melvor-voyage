@@ -97,11 +97,12 @@ test('the starter kit crosses the start cluster several times and fits the level
   assert.ok(STARTER_KIT.food <= capacity(1).food && STARTER_KIT.fuel <= capacity(1).fuel);
 });
 
-test('the stores hold more with every Voyage level, up to 99', () => {
+test('the stores hold more with every Voyage level, up to 120 (99 before build .837)', () => {
   assert.deepEqual(capacity(1), { food: 930, fuel: 23.25 });
   assert.deepEqual(capacity(50), { food: 2400, fuel: 60 });
   assert.deepEqual(capacity(99), { food: 3870, fuel: 96.75 });
-  assert.deepEqual(capacity(120), capacity(99));
+  assert.deepEqual(capacity(120), { food: 4500, fuel: 112.5 });
+  assert.deepEqual(capacity(150), capacity(120));
   assert.deepEqual(capacity(undefined), capacity(1));
 });
 

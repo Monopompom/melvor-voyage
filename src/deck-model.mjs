@@ -116,9 +116,10 @@ export function capOf(id, { levels = {}, owned = {}, qty }, E, keep = false) {
   return unlocked(c, levels) ? COPIES[c.src] : 0;
 }
 
-/** The cards of a group, as the builder lists them (milestones by level, then skill). */
-export function groupCards(src, E) {
-  const ids = Object.keys(E.CARDS).filter((id) => E.CARDS[id].src === src);
+/** The cards of a group, as the builder lists them (milestones by level, then skill); `toth` false leaves out the cards
+ * only a Throne of the Herald level reaches. */
+export function groupCards(src, E, toth = true) {
+  const ids = Object.keys(E.CARDS).filter((id) => E.CARDS[id].src === src && (toth || E.CARDS[id].toth !== true));
   if (src === 'milestone') ids.sort((a, b) => E.CARDS[a].lvl - E.CARDS[b].lvl || String(E.CARDS[a].skill).localeCompare(String(E.CARDS[b].skill)));
   return ids;
 }
@@ -210,7 +211,7 @@ export const charmsInPlay = (slots, have, E) => slots.filter((id) => charmOwned(
  * The ship's own cards at sea, by its hull: a Broadside per cannon (a brig carries 2, a galleon 4) and a Brace for the
  * hull. Placeholder counts for the balance pass (30 Oct 2026); the dinghy and the longboat never sail where bands meet.
  */
-export const SHIP_CANNONS = { brig: 2, galleon: 4 };
+export const SHIP_CANNONS = { brig: 2, galleon: 4, clipper: 4 };
 export const shipKit = (hull) => (SHIP_CANNONS[hull] !== undefined ? { cannons: SHIP_CANNONS[hull], hull: true } : { cannons: 0, hull: false });
 
 // ---- a walking Folk's deck (6c) ----------------------------------------------------------------------------------------

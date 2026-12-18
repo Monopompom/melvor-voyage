@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as terrain from '../src/terrain.mjs';
 import * as rules from '../src/rules.mjs';
-import { JOURNAL_GUIDES, RECEIPT_HOW } from '../src/voyage-model.mjs';
+import { JOURNAL_GUIDES, RECEIPT_HOW, LATE_MILESTONES } from '../src/voyage-model.mjs';
 import { RESCUES, TOW_KINDS } from '../src/adrift-model.mjs';
 import { SEASONS, BANDS } from '../src/weather-model.mjs';
 import { TRAITS as TRAVEL_TRAITS } from '../src/folk-traits-model.mjs';
@@ -49,13 +49,13 @@ export const FAMILIES = {
   MOD_VOY_FEATURE_: Object.keys(terrain.FEATURE_INFO),
   MOD_VOY_RULE_NOUN_: [...localIds, 'DEFAULT'],
   MOD_VOY_COMPASS_WORD_: ['HOT', 'WARM', 'COLD', 'FREEZING'],
-  MOD_VOY_HULL_NAME_: ['DINGHY', 'LONGBOAT', 'BRIG', 'GALLEON'],
-  MOD_VOY_HULL_BLURB_: ['DINGHY', 'LONGBOAT', 'BRIG', 'GALLEON'],
+  MOD_VOY_HULL_NAME_: ['DINGHY', 'LONGBOAT', 'BRIG', 'GALLEON', 'CLIPPER'],
+  MOD_VOY_HULL_BLURB_: ['DINGHY', 'LONGBOAT', 'BRIG', 'GALLEON', 'CLIPPER'],
   // a hull's traits as short chips, "|" between them (src/voyage-page.mjs hullChips)
-  MOD_VOY_HULL_CHIPS_: ['DINGHY', 'LONGBOAT', 'BRIG', 'GALLEON'],
-  MOD_VOY_HULL_TIER_: ['1', '2', '3', '4'],
+  MOD_VOY_HULL_CHIPS_: ['DINGHY', 'LONGBOAT', 'BRIG', 'GALLEON', 'CLIPPER'],
+  MOD_VOY_HULL_TIER_: ['1', '2', '3', '4', '5'],
   MOD_VOY_ISLAND_: ['WESTERN', 'GOLDEN', 'FROST', 'CURSED', 'OMINOUS', 'MAINLAND'],
-  MOD_VOY_MILESTONE_: ['1', '2', '3', 'LONGBOAT', 'BRIG', 'GALLEON'], // LONGBOAT, GALLEON, BRIG: shipModel.UPGRADES, BIG_SHIPS (setup.mjs)
+  MOD_VOY_MILESTONE_: ['1', '2', '3', '4', '5', 'LONGBOAT', 'BRIG', 'GALLEON', 'CLIPPER', ...LATE_MILESTONES.map((m) => m.key)], // the hulls: shipModel.UPGRADES, BIG_SHIPS; the rest LATE_MILESTONES (setup.mjs)
   // the six charts (build .116, setup.mjs): MOD_VOY_ITEM_<ID>_NAME / _DESC; the gear (src/gear.mjs): the outfit's
   // names and their one description, the Lesser Relic's name and description, the Albatross's name; goods and fight
   // consumables, renamed from the language file at load (setup.mjs)
@@ -71,7 +71,7 @@ export const FAMILIES = {
   MOD_VOY_PET_: ['NAME', 'HINT'],
   // and the skill tree's (src/tree-model.mjs, data/tree.json)
   MOD_VOY_MODIFIER_: [...MODIFIERS, ...TREE_MODIFIERS],
-  MOD_VOY_PAGE_COMPASS_STAGE_: ['1', '2', '3'],
+  MOD_VOY_PAGE_COMPASS_STAGE_: ['1', '2', '3', '4', '5'],
   // the Captain's Journal (src/journal.mjs): chapters, guide pages, place groups
   MOD_VOY_JOURNAL_CH_: [
     ...[...JOURNAL_CHAPTERS, ...JOURNAL_CREW].map((c) => c.toUpperCase()).flatMap((c) => [`${c}_TITLE`, `${c}_INTRO`]),
@@ -89,8 +89,8 @@ export const FAMILIES = {
   // Ports used (phase 4 wrap-up, journal.mjs portDeeds): voyage-model PORT_DEEDS
   MOD_VOY_JOURNAL_PORT_: ['LOAD', 'DELIVER', 'CHART', 'TAKE', 'HAND'],
   // The shipwright's bill (build .178, journal.mjs shipBill).
-  MOD_VOY_JOURNAL_BILL_WHERE_: ['DINGHY', 'LONGBOAT', 'BRIG', 'GALLEON'],
-  MOD_VOY_JOURNAL_BILL_REBUILT_: ['LONGBOAT', 'GALLEON'],
+  MOD_VOY_JOURNAL_BILL_WHERE_: ['DINGHY', 'LONGBOAT', 'BRIG', 'GALLEON', 'CLIPPER'],
+  MOD_VOY_JOURNAL_BILL_REBUILT_: ['LONGBOAT', 'GALLEON', 'CLIPPER'],
   // Plan a voyage (src/planner.mjs VERDICT): the verdicts named by a plan's reason
   MOD_VOY_PLAN_VERDICT_: ['SHORT', 'FOOD', 'FUEL', 'ASHORE', 'HULL', 'NOWAY', 'UNCHARTED', 'HERE'],
   // Rumours (src/charts.mjs): the tales by kind, and the bank's Read line

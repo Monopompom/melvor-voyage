@@ -108,14 +108,20 @@
             {
               "type": "Custom",
               "level": 60,
-              "name": "Galleon: Built at a port",
-              "media": "assets/hull_galleon.webp"
+              "name": "Journal: Chart one country",
+              "media": "assets/journal.webp"
             },
             {
               "type": "Custom",
-              "level": 60,
-              "name": "Journal: Chart one country",
-              "media": "assets/journal.webp"
+              "level": 65,
+              "name": "Perk: +10% GP from cargo runs and harbour tasks",
+              "media": "assets/crate.webp"
+            },
+            {
+              "type": "Custom",
+              "level": 70,
+              "name": "Galleon: Built at a port",
+              "media": "assets/hull_galleon.webp"
             },
             {
               "type": "Custom",
@@ -125,9 +131,69 @@
             },
             {
               "type": "Custom",
+              "level": 80,
+              "name": "Compass: The nearest place you have never been",
+              "media": "assets/media/skills/cartography/cartography.png"
+            },
+            {
+              "type": "Custom",
+              "level": 80,
+              "name": "Fittings: One more slot on every vessel",
+              "media": "assets/fit_galley_stove.webp"
+            },
+            {
+              "type": "Custom",
+              "level": 85,
+              "name": "Deck: The Weather Gauge card",
+              "media": "assets/compass.webp"
+            },
+            {
+              "type": "Custom",
               "level": 90,
               "name": "Outposts: One more tent at a time",
               "media": "assets/tent.webp"
+            },
+            {
+              "type": "Custom",
+              "level": 90,
+              "name": "Griffin: Sold in the shop",
+              "media": "assets/land_griffin.webp"
+            },
+            {
+              "type": "Custom",
+              "level": 95,
+              "name": "Perk: -10% hull wear",
+              "media": "assets/hull_condition.webp"
+            },
+            {
+              "type": "Custom",
+              "level": 100,
+              "name": "Perk: -5% time per hex on a timed voyage",
+              "media": "assets/icon.webp"
+            },
+            {
+              "type": "Custom",
+              "level": 105,
+              "name": "Clipper: Built at a port",
+              "media": "assets/hull_clipper.webp"
+            },
+            {
+              "type": "Custom",
+              "level": 110,
+              "name": "Compass: How long the trip there takes",
+              "media": "assets/media/skills/cartography/cartography.png"
+            },
+            {
+              "type": "Custom",
+              "level": 110,
+              "name": "Perk: Bands ask 15% less toll",
+              "media": "assets/trophy_tricorn.webp"
+            },
+            {
+              "type": "Custom",
+              "level": 115,
+              "name": "Deck: The Raking Fire card",
+              "media": "assets/grapeshot.webp"
             }
           ]
         }

@@ -156,20 +156,25 @@ export function createVoyageClass({ model, log }) {
       const abyssal = m === 'abyss' && this.hasAbyssalLevels === true;
       if (r.xp + discoveryXP > 0) {
         if (abyssal) this.addAbyssalXP(Math.round((r.xp + discoveryXP) * model.ABYSS_XP_SCALE));
-        else this.addXP(r.xp + discoveryXP);
+        else this.addXP(Math.round((r.xp + discoveryXP) * this.xpFactor()));
       }
       if (r.land + r.water + discovered > 0) this.renderQueue.page = true;
-      return { land: r.land, water: r.water, hexXP: r.xp, discovered, discoveryXP, abyssal, scale: abyssal ? model.ABYSS_XP_SCALE : 1 };
+      return { land: r.land, water: r.water, hexXP: r.xp, discovered, discoveryXP, abyssal, scale: abyssal ? model.ABYSS_XP_SCALE : this.xpFactor() };
     }
 
     /**
      * What a job's XP (a cargo run, a harbour task) pays on map `m`, without paying it: `{ xp, abyssal }`. On the Abyss
      * ('abyss') abyssal Voyage XP at the job scale (voyage-model JOB_ABYSS_XP_SCALE); elsewhere, or without abyssal
-     * levels, Voyage XP.
+     * levels, Voyage XP times the level's XP factor.
      */
     jobXP(xp, m = undefined) {
       const abyssal = m === 'abyss' && this.hasAbyssalLevels === true;
-      return { xp: model.jobXP(xp, abyssal), abyssal };
+      return { xp: abyssal ? model.jobXP(xp, true) : Math.round(model.jobXP(xp, false) * this.xpFactor()), abyssal };
+    }
+
+    /** The XP factor on world Voyage XP at the current level (voyage-model xpFactor: the curve matched to Fishing). */
+    xpFactor() {
+      return model.xpFactor(this.level);
     }
 
     /** Pays a job's XP on map `m` (as jobXP says) and returns what it paid: `{ xp, abyssal }`. */
@@ -207,6 +212,11 @@ export function createVoyageClass({ model, log }) {
         const pct = model.travelDiscount(this.level);
         if (pct > 0) this.providedStats.addStatObject(this, { modifiers: this.game.getModifierValuesFromData({ cartographyTravelCost: -pct }) });
       } catch (e) { log('travel discount not applied', e); }
+      // The level perks after 60 (voyage-model LEVEL_PERKS): the skillcape's kind of modifiers, from the skill itself.
+      try {
+        const perks = model.perkMods(this.level);
+        if (Object.keys(perks).length > 0) this.providedStats.addStatObject(this, { modifiers: this.game.getModifierValuesFromData(perks) });
+      } catch (e) { log('level perks not applied', e); }
     }
 
     onLevelUp(oldLevel, newLevel) {

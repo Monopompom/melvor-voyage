@@ -5,10 +5,23 @@
 // Pure: no game globals, no imports (the game loads every module on its own). Covered by tests/fittings-model.test.mjs.
 
 /** Fitting slots by hull: the small boat 1 then 2, the big ship 2 then 3 (the user, 7 Dec 2026). */
-export const SLOTS = { dinghy: 1, longboat: 2, brig: 2, galleon: 3 };
-export const slotsOf = (hull) => SLOTS[hull] ?? 0;
+export const SLOTS = { dinghy: 1, longboat: 2, brig: 2, galleon: 3, clipper: 4 };
+/** One more slot on every vessel from this Voyage level (18 Dec 2026, a perk after 60). */
+export const PERK_SLOT_LEVEL = 80;
+/** The slots a hull has at a Voyage `level` (0: the hull's own, without the perk). */
+export const slotsOf = (hull, level = 0) => (SLOTS[hull] === undefined ? 0 : SLOTS[hull] + (level >= PERK_SLOT_LEVEL ? 1 : 0));
 export const SMALL_HULLS = ['dinghy', 'longboat'];
-export const BIG_HULLS = ['brig', 'galleon'];
+export const BIG_HULLS = ['brig', 'galleon', 'clipper'];
+/**
+ * The hulls a vessel of `hull` can become, smallest first (the clipper only with Throne of the Herald), and the one of
+ * them whose slots first reach slot `i` (0-based) at a Voyage `level`: the name a locked slot shows. A brig's fourth slot
+ * comes with the galleon, its fifth with the clipper. The perk's slot counts as had (it shows its level instead).
+ */
+export const hullLadder = (hull, toth = true) => (BIG_HULLS.includes(hull) ? ['brig', 'galleon', ...(toth ? ['clipper'] : [])] : SMALL_HULLS.slice());
+export const slotOpener = (hull, i, level = 0, toth = true) => {
+  const ladder = hullLadder(hull, toth);
+  return ladder.find((h) => slotsOf(h, Math.max(level, PERK_SLOT_LEVEL)) > i) ?? ladder[ladder.length - 1];
+};
 const ALL_HULLS = [...SMALL_HULLS, ...BIG_HULLS];
 
 /**
@@ -53,7 +66,8 @@ export const SMUGGLER = { crates: 4, found: 0.25 };
  * once (two stoves would not cook twice). Anything else is an empty slot.
  */
 export function cleanFit(raw, hull) {
-  const n = slotsOf(hull);
+  // Room for the perk's slot always: the level decides whether it can be filled (swapRefusal), never what is kept.
+  const n = slotsOf(hull, PERK_SLOT_LEVEL);
   const list = Array.isArray(raw) ? raw : [];
   const out = [];
   for (let i = 0; i < n; i++) {
@@ -88,9 +102,10 @@ export function cleanSwap(raw) {
  * { v (the vessel), slot, id (null: take off), underWay, here (the vessel may be worked on where it is), swap (one
  * already being changed), careening, owned (how many of the item the bank holds) }.
  */
-export function swapRefusal({ v, slot, id, underWay = false, here = false, swap = null, careening = false, owned = 0 }) {
+export function swapRefusal({ v, slot, id, underWay = false, here = false, swap = null, careening = false, owned = 0, level = 0 }) {
   if (v == null) return 'novessel';
-  if (!Number.isInteger(slot) || slot < 0 || slot >= slotsOf(v.hull)) return 'slot';
+  // Taking a fitting out of a slot is always allowed; filling one needs the slot at your level.
+  if (!Number.isInteger(slot) || slot < 0 || slot >= slotsOf(v.hull, id === null ? PERK_SLOT_LEVEL : level)) return 'slot';
   if (underWay) return 'underway';
   if (swap != null) return 'busy';
   if (careening) return 'careening';

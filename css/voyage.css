@@ -459,8 +459,11 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
 .voyage-status-chip { border: 0; min-height: 32px; cursor: pointer; }
 .voyage-status-season { font-weight: 400; color: inherit; background: var(--voyage-band); }
 @media (hover: hover) { .voyage-status-chip:hover { filter: brightness(1.15); } }
-/* Build .156 (UI audit): the two bands sit 16px in from the block's edges like every block's content, 16px apart. */
-.voyage-status-more { border-top: 1px solid var(--voyage-rule); padding-top: 8px; display: grid; grid-template-columns: 1fr auto 1fr; gap: 16px; margin: 0; }
+/* Build .156 (UI audit): the two bands sit 16px in from the block's edges like every block's content, 16px apart.
+   Build .833: the columns may shrink below their content (minmax 0): the Travels pill keeps to one line from 768px up,
+   and a long one (German) made its column as wide as the whole pill, pushing the page 44px past the window at 1280px.
+   Travels takes two shares to the Compass column's one, so its pill and its stat lines keep most of their room. */
+.voyage-status-more { border-top: 1px solid var(--voyage-rule); padding-top: 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 2fr); gap: 16px; margin: 0; }
 /* The land tile (build .160, the user): a grey square between Compass and Travels, centred on their bands (the spacer
    stands in for their 32px title row), a gold ring holding the portrait of how you travel on land, its name under. */
 .voyage-land-col { display: flex; flex-direction: column; }
@@ -2293,7 +2296,11 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .vj-crates > span { display: inline-flex; gap: 2px; }
 .vj-crates i { width: 7px; height: 7px; border-radius: 1px; background: #8a6410; }
 .vj-crates-plus i { background: #2f6b34; }
-.vj-tiles-wrap { display: flex; flex-direction: column; gap: 4px; }
+.vj-tiles-wrap { display: flex; flex-direction: column; gap: 4px; container-type: inline-size; }
+/* A last tile alone on its row fills the row (the user, 18 Dec 2026: the XP page's "+100" under three tiles). The grid
+   below makes 3 columns from 348px and 4 from 466px; at 2 columns (phones) the tiles stay as they are. */
+@container (min-width: 348px) and (max-width: 465.98px) { .vj-tile:last-child:nth-child(3n+1) { grid-column: 1 / -1; } }
+@container (min-width: 466px) and (max-width: 583.98px) { .vj-tile:last-child:nth-child(4n+1) { grid-column: 1 / -1; } }
 .vj-tiles-cap { color: var(--vj-red); font-size: 15px; font-weight: 600; }
 .vj-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 6px; }
 .vj-tile { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border: 1px solid var(--vj-rule); border-top: 2px solid var(--vj-red); border-radius: 3px; background: rgba(122, 42, 28, .04); }

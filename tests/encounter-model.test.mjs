@@ -14,7 +14,7 @@ test('the content holds together: suits, sources, sequences, decks', () => {
     assert.equal(c.id, id);
     assert.ok(c.suit === null || SUITS.includes(c.suit), id);
     assert.ok(['starter', 'milestone', 'shop', 'drop', 'crafted', 'ship', 'folk', 'curse'].includes(c.src), id);
-    if (c.src === 'milestone') assert.ok([30, 60, 90].includes(c.lvl), `${id} needs a milestone level`);
+    if (c.src === 'milestone') assert.ok([30, 60, 90].includes(c.lvl) || (c.skill === 'Voyage' && [85, 115].includes(c.lvl)), `${id} needs a milestone level`);
     if (!c.dead) assert.equal(typeof c.fx, 'function', id);
   }
   for (const t of Object.values(TRICKS)) for (const id of t.seq) assert.ok(CARDS[id], `${t.id}: ${id}`);

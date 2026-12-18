@@ -323,7 +323,7 @@ export function install(ctx, { state, F, log }) {
     const met = D.fitDeck(draft, have, E).length;
     const groups = D.GROUPS.map((src) => {
       const [title, note] = GROUP_KEYS[src];
-      const ids = D.groupCards(src, E);
+      const ids = D.groupCards(src, E, state.toth?.() !== false);
       const cells = ids.map((id) => {
         const c = E.CARDS[id];
         const cap = D.capOf(id, have, E);

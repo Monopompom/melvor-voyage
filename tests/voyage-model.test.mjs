@@ -57,23 +57,53 @@ test('backfill counts every travelled hex as land', () => {
   assert.equal(backfillXP(-3), 0);
 });
 
-test('compass level 1 keeps today\'s reading; steps and name unlock later', () => {
-  assert.deepEqual(compassDetail(1), { steps: false, name: false });
-  assert.deepEqual(compassDetail(COMPASS_LEVELS.steps), { steps: true, name: false });
-  assert.deepEqual(compassDetail(COMPASS_LEVELS.name), { steps: true, name: true });
+test('compass level 1 keeps today\'s reading; steps, name, the place never seen and the trip time unlock later', () => {
+  const none = { steps: false, name: false, unknown: false, time: false };
+  assert.deepEqual(compassDetail(1), none);
+  assert.deepEqual(compassDetail(COMPASS_LEVELS.steps), { ...none, steps: true });
+  assert.deepEqual(compassDetail(COMPASS_LEVELS.name), { ...none, steps: true, name: true });
+  assert.deepEqual(compassDetail(COMPASS_LEVELS.unknown), { steps: true, name: true, unknown: true, time: false });
+  assert.deepEqual(compassDetail(COMPASS_LEVELS.time), { steps: true, name: true, unknown: true, time: true });
+  assert.deepEqual([COMPASS_LEVELS.unknown, COMPASS_LEVELS.time], [80, 110]);
   assert.equal(nextCompassStage(1).level, COMPASS_LEVELS.steps);
   assert.equal(nextCompassStage(COMPASS_LEVELS.steps).level, COMPASS_LEVELS.name);
-  assert.equal(nextCompassStage(COMPASS_LEVELS.name), undefined);
+  assert.equal(nextCompassStage(COMPASS_LEVELS.name).level, COMPASS_LEVELS.unknown);
+  assert.equal(nextCompassStage(COMPASS_LEVELS.unknown).level, COMPASS_LEVELS.time);
+  assert.equal(nextCompassStage(COMPASS_LEVELS.unknown, false), undefined, 'the 110 stage is Throne of the Herald\'s');
+  assert.equal(nextCompassStage(COMPASS_LEVELS.time), undefined);
 });
 
 test('skill milestones in data/skill.json: the compass stages, then the free charts', async () => {
   const { readFile } = await import('node:fs/promises');
-  const { COMPASS_STAGES, FREE_CHART_LEVELS, NAVIGATOR_LEVEL, PLAN_LEVEL } = await import('../src/voyage-model.mjs');
+  const { COMPASS_STAGES, FREE_CHART_LEVELS, NAVIGATOR_LEVEL, PLAN_LEVEL, LATE_MILESTONES } = await import('../src/voyage-model.mjs');
   const { HOLD_ROW_LEVELS, UPGRADES, BIG_SHIPS } = await import('../src/ship-model.mjs');
   const { OUTPOST_LEVELS } = await import('../src/outpost-model.mjs');
   const pkg = JSON.parse(await readFile(new URL('../data/skill.json', import.meta.url), 'utf8'));
   const levels = pkg.data.skillData[0].data.customMilestones.map((m) => m.level);
-  assert.deepEqual(levels, [...COMPASS_STAGES.map((s) => s.level), ...FREE_CHART_LEVELS, NAVIGATOR_LEVEL, PLAN_LEVEL, ...HOLD_ROW_LEVELS, ...Object.values(UPGRADES).map((u) => u.level), ...Object.values(BIG_SHIPS).map((u) => u.level), ...OUTPOST_LEVELS].sort((a, b) => a - b));
+  assert.deepEqual(levels, [...COMPASS_STAGES.map((s) => s.level), ...FREE_CHART_LEVELS, NAVIGATOR_LEVEL, PLAN_LEVEL, ...HOLD_ROW_LEVELS, ...Object.values(UPGRADES).map((u) => u.level), ...Object.values(BIG_SHIPS).map((u) => u.level), ...OUTPOST_LEVELS, ...LATE_MILESTONES.map((m) => m.level)].sort((a, b) => a - b));
+  // The late ones (build .837): each matched in setup.mjs by level and English name, with its picture shipped.
+  const all = pkg.data.skillData[0].data.customMilestones;
+  const en = JSON.parse(await readFile(new URL('../languages/en.json', import.meta.url), 'utf8'));
+  const { existsSync } = await import('node:fs');
+  for (const m of LATE_MILESTONES) {
+    assert.ok(all.some((x) => x.level === m.level && x.name === m.name && x.media === m.media), m.key);
+    assert.equal(en[`MOD_VOY_MILESTONE_${m.key}`], m.name, m.key);
+    assert.ok(existsSync(new URL(`../${m.media}`, import.meta.url)), m.media);
+    assert.equal(m.toth === true, m.level > 99, `${m.key}: past 99 only with Throne of the Herald`);
+  }
+});
+
+test('level perks (build .837): 65 cargo, 95 wear, and from 100 pace and tolls, summed by level', async () => {
+  const { perkMods, LEVEL_PERKS } = await import('../src/voyage-model.mjs');
+  const { readFile } = await import('node:fs/promises');
+  assert.deepEqual(LEVEL_PERKS.map((p) => p.level), [65, 95, 100, 110]);
+  assert.deepEqual(perkMods(64), {});
+  assert.deepEqual(perkMods(65), { 'voyage:cargoPay': 10 });
+  assert.deepEqual(perkMods(99), { 'voyage:cargoPay': 10, 'voyage:wearCut': 10 });
+  assert.deepEqual(perkMods(120), { 'voyage:cargoPay': 10, 'voyage:wearCut': 10, 'voyage:paceCut': 5, 'voyage:pirateCut': 15 });
+  // Each one of the mod's own modifiers (data/gear.json), so the game can apply it.
+  const gear = await readFile(new URL('../data/gear.json', import.meta.url), 'utf8');
+  for (const p of LEVEL_PERKS) for (const k of Object.keys(p.mods)) assert.ok(gear.includes(`"id": "${k.split(':')[1]}"`), k);
 });
 
 test('v2 saves gain empty stores and a starter kit still to come; stores are cleaned', () => {
@@ -96,7 +126,7 @@ test('v3 saves: the ship gains a sound hull; condition is kept to 0..100', () =>
   const v3 = { ...defaultSave(), v: 3, boat: undefined, ship: { hull: 'dinghy', q: 2, r: 5 } };
   const { save, report } = loadSave(JSON.stringify(v3));
   assert.deepEqual(report.applied, upTo(3));
-  assert.deepEqual(save.boat, { hull: 'dinghy', q: 2, r: 5, cond: 100, hold: [], fit: [null], aboard: false });
+  assert.deepEqual(save.boat, { hull: 'dinghy', q: 2, r: 5, cond: 100, hold: [], fit: [null, null], aboard: false });
   assert.equal(save.ship, null);
   assert.equal(loadSave(JSON.stringify({ ...v3, v: 3, ship: null })).save.boat, null);
   const worn = (cond) => loadSave(JSON.stringify({ ...defaultSave(), boat: { hull: 'dinghy', q: 1, r: 1, cond } })).save.boat.cond;
@@ -125,14 +155,14 @@ test('v9 saves: the small boat and its hold become `boat`; no big ship; the boat
     stores: { food: 10, fuel: 2 }, kitGiven: true, hold: [{ id: 'melvorD:Bones', qty: 4 }], unlockNotice: [], journal: {}, navigator: true };
   const { save, report } = loadSave(JSON.stringify(v9));
   assert.deepEqual(report.applied, upTo(9));
-  assert.deepEqual(save.boat, { hull: 'longboat', q: 4, r: 8, cond: 61, hold: [{ id: 'melvorD:Bones', qty: 4 }], fit: [null, null], aboard: false });
+  assert.deepEqual(save.boat, { hull: 'longboat', q: 4, r: 8, cond: 61, hold: [{ id: 'melvorD:Bones', qty: 4 }], fit: [null, null, null], aboard: false });
   assert.equal(save.ship, null);
   assert.equal(save.hold, undefined);
   assert.equal(save.navigator, true);
   const none = loadSave(JSON.stringify({ ...v9, ship: null })).save;
   assert.equal(none.boat, null);
   // v10: a brig is a ship, never a boat; the boat aboard sits on the brig's hex; aboard with no brig is not aboard
-  const brig = { hull: 'brig', q: 10, r: 2, cond: 100, hold: [], fit: [null, null] };
+  const brig = { hull: 'brig', q: 10, r: 2, cond: 100, hold: [], fit: [null, null, null] };
   const both = loadSave(JSON.stringify({ ...defaultSave(), boat: { hull: 'dinghy', q: 0, r: 0, aboard: true }, ship: brig })).save;
   assert.deepEqual(both.ship, brig);
   assert.deepEqual([both.boat.q, both.boat.r, both.boat.aboard], [10, 2, true]);
@@ -178,7 +208,8 @@ test('the balance pass: travel discount 0.5% a level, discovery 100 XP', async (
   assert.equal(travelDiscount(30), 15);
   assert.equal(travelDiscount(60), 30);
   assert.equal(travelDiscount(99), 49.5);
-  assert.equal(travelDiscount(120), 49.5, 'capped at 99');
+  assert.equal(travelDiscount(120), 60, 'up to 120 since build .837');
+  assert.equal(travelDiscount(150), 60, 'capped at 120');
   assert.equal(travelDiscount(NaN), 0);
   assert.equal(DISCOVERY_XP, 100);
 });
@@ -569,4 +600,29 @@ test('Ancient Relics cap raises name Voyage in each expansion\'s tables, as Wood
   assert.deepEqual(all[5].setIncreases.add, [{ skillID: 'voyage:Voyage', value: 60 }]);
   // Abyssal raises only with abyssal levels (the skill tree registered).
   assert.equal(capIncreaseModifications({ hasAoD: true, hasTotH: true }).skillLevelCapIncreases.length, 4);
+});
+
+test('XP factor: Fishing\'s best catch an hour over travel\'s own, never falling, capped at 120', async () => {
+  const { xpFactor, levelXP, XP_CURVE_TOP, XP_CURVE_BASE, XP_CURVE_BASE_LATE, XP_CURVE_LATE_FROM } = await import('../src/voyage-model.mjs');
+  // The game's table, as the game shows it.
+  assert.equal(levelXP(60), 273742);
+  assert.equal(levelXP(99), 13034431);
+  assert.equal(levelXP(120), 104273167);
+  // Shrimp at level 1 (3,000 an hour), Raw Whale from 95, the late base from 100.
+  assert.equal(xpFactor(1), Math.round((3000 / XP_CURVE_BASE) * 10) / 10);
+  assert.equal(xpFactor(99), Math.round(118286 / XP_CURVE_BASE));
+  assert.equal(xpFactor(XP_CURVE_LATE_FROM), Math.round(150218 / XP_CURVE_BASE_LATE));
+  let prev = 0;
+  for (let L = 1; L <= XP_CURVE_TOP; L++) {
+    const f = xpFactor(L);
+    assert.ok(f >= prev && f > 1, `level ${L}: ${f} after ${prev}`);
+    prev = f;
+  }
+  assert.equal(xpFactor(150), xpFactor(XP_CURVE_TOP));
+  assert.equal(xpFactor(NaN), xpFactor(1));
+  assert.equal(xpFactor(undefined), xpFactor(1));
+  assert.equal(xpFactor(0), xpFactor(1));
+  // One decimal under 10, whole above.
+  assert.equal(xpFactor(5), Math.round(xpFactor(5) * 10) / 10);
+  assert.ok(Number.isInteger(xpFactor(99)));
 });

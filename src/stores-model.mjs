@@ -70,7 +70,7 @@ export const CAPACITY = { food: 900, foodPerLevel: 30, fuel: 22.5, fuelPerLevel:
  */
 export const LOW = { food: 200, fuel: 4 };
 export function capacity(voyageLevel) {
-  const l = Math.min(99, Math.max(1, Math.floor(voyageLevel ?? 1)));
+  const l = Math.min(120, Math.max(1, Math.floor(voyageLevel ?? 1))); // to 120 since 18 Dec 2026 (Throne of the Herald's levels)
   return { food: CAPACITY.food + CAPACITY.foodPerLevel * l, fuel: CAPACITY.fuel + CAPACITY.fuelPerLevel * l };
 }
 /**

@@ -30,7 +30,7 @@ test('mounts divide land time; a bad speed counts as on foot', () => {
 });
 
 test('sea hexes by hull; shoals as open sea; mounts do not speed ships', () => {
-  assert.deepEqual(SEA_MS, { dinghy: 5 * MIN, longboat: 4 * MIN, brig: 3 * MIN, galleon: 2 * MIN });
+  assert.deepEqual(SEA_MS, { dinghy: 5 * MIN, longboat: 4 * MIN, brig: 3 * MIN, galleon: 2 * MIN, clipper: 1.5 * MIN });
   const hullOf = (k) => (k === 'ship' ? 'galleon' : 'longboat');
   assert.equal(stepMs({ sea: true, cls: 'water', vessel: 'boat' }, { hullOf, mountSpeed: 3 }), 4 * MIN);
   assert.equal(stepMs({ sea: true, cls: 'water', vessel: 'ship' }, { hullOf }), 2 * MIN);

@@ -31,26 +31,28 @@ const shop = (level) => {
 const PATH = [{ gp: 100, land: true }, { gp: 200, land: false }, { gp: 150, land: true }];
 const MULT = 0.7;
 
-test('the ladder matches DESIGN 4.27: levels 5/25/45/60, cuts 10-40%, speeds 1.25-3', () => {
-  assert.deepEqual(MOUNTS.map((m) => m.level), [5, 25, 45, 60]);
-  assert.deepEqual(MOUNTS.map((m) => m.cut), [0.1, 0.2, 0.3, 0.4]);
-  assert.deepEqual(MOUNTS.map((m) => m.speed), [1.25, 1.5, 2, 3]);
+test('the ladder: levels 5/25/45/60/90, cuts 10-50%, speeds 1.25-4 (the Griffin since build .837)', () => {
+  assert.deepEqual(MOUNTS.map((m) => m.level), [5, 25, 45, 60, 90]);
+  assert.deepEqual(MOUNTS.map((m) => m.cut), [0.1, 0.2, 0.3, 0.4, 0.5]);
+  assert.deepEqual(MOUNTS.map((m) => m.speed), [1.25, 1.5, 2, 3, 4]);
 });
 
 test('tier counts upgrades owned in order; a gap stops it', () => {
   assert.equal(mountTier(() => false), 0);
   assert.equal(mountTier((id) => id === 'Sturdy_Boots'), 1);
   assert.equal(mountTier((id) => ['Sturdy_Boots', 'Pack_Yak', 'Riding_Horse'].includes(id)), 3);
-  assert.equal(mountTier(() => true), 4);
+  assert.equal(mountTier(() => true), 5);
   assert.equal(mountTier((id) => id !== 'Pack_Yak'), 1);
 });
 
 test('mountAt and nextMount', () => {
   assert.equal(mountAt(0).cut, 0);
   assert.equal(mountAt(2).id, 'Pack_Yak');
-  assert.equal(mountAt(9).id, 'Unicorn');
+  assert.equal(mountAt(4).id, 'Unicorn');
+  assert.equal(mountAt(9).id, 'Griffin');
   assert.equal(nextMount(0).id, 'Sturdy_Boots');
-  assert.equal(nextMount(4), undefined);
+  assert.equal(nextMount(4).id, 'Griffin');
+  assert.equal(nextMount(5), undefined);
 });
 
 test('the cut applies to land hexes only', () => {
@@ -110,7 +112,7 @@ test('the shop sells the mounts one by one: none ahead of the one before, none b
 });
 
 test('buying one by one: after each, the land GP drops by the new cut and the sea GP stays', () => {
-  const s = shop(60);
+  const s = shop(90);
   const sea = PATH.filter((h) => !h.land);
   const land = PATH.filter((h) => h.land);
   const full = pathGp(PATH, MULT, 0);
@@ -126,13 +128,13 @@ test('buying one by one: after each, the land GP drops by the new cut and the se
     assert.equal(pathGp(land, MULT, tier), land.reduce((sum, h) => sum + Math.floor(h.gp * MULT * (1 - m.cut)), 0), `${m.id}: land cut ${m.cut}`);
     before = now;
   }
-  // Boots 10%, yak 20%, horse 30%, unicorn 40% off the 175 GP of land: 157, 140, 122, 105 (each hex rounded down).
-  assert.deepEqual([1, 2, 3, 4].map((t) => pathGp(land, MULT, t)), [63 + 94, 56 + 84, 49 + 73, 42 + 63]);
-  assert.equal(s.buy('Unicorn'), false, 'one of each');
+  // Boots 10%, yak 20%, horse 30%, unicorn 40%, griffin 50% off the 175 GP of land: 157, 140, 122, 105, 87 (each hex rounded down).
+  assert.deepEqual([1, 2, 3, 4, 5].map((t) => pathGp(land, MULT, t)), [63 + 94, 56 + 84, 49 + 73, 42 + 63, 35 + 52]);
+  assert.equal(s.buy('Griffin'), false, 'one of each');
 });
 
 test('buying one by one: the land speed rises with each mount (phase 5 data)', () => {
-  const s = shop(60);
+  const s = shop(90);
   let speed = mountAt(mountTier(s.owned)).speed;
   assert.equal(speed, 1, 'on foot');
   for (const m of MOUNTS) {

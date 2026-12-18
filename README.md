@@ -45,8 +45,13 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
 - **Stranded?** Broke, far from any market, and nothing here earns GP: try to sell and a wandering trader turns up. He
   pays half, and only until you can afford the road.
 - **The Voyage skill.** A passive skill in the sidebar with its own page. Every hex you travel gives Voyage XP
-  (water hexes more), and earlier travels count once when you first load. Levels sharpen the compass: at 10 it says
-  how many hexes away, at 25 the name of the place. "Manage voyage" on the map and "Show map" on the page link the
+  (water hexes more), and earlier travels count once when you first load. All Voyage XP is multiplied, more
+  as your level rises, so travelling nonstop reaches each level up to 120 in about the hours Fishing takes. Levels sharpen the compass: at 10 it says
+  how many hexes away, at 25 the name of the place, at 80 the nearest place you have never been, at 110 how long the
+  trip takes. Past 60 the levels keep giving: perks at 65 (cargo pay) and 95 (hull wear), one more fitting slot on every
+  vessel at 80, a deck card at 85, the Griffin at 90. With Throne of the Herald, levels 100 to 120 add perks at 100
+  (pace) and 110 (tolls), the Clipper at 105 and a second card at 115; without it nothing is gated, as the skill stops
+  at 99. "Manage voyage" on the map and "Show map" on the page link the
   two.
 - **Pilotage.** Each of the 13 seas and each land region (the land nearest a city, capital or port) has its own
   level, 1 to 99, from the hexes you travel there by any means but fast travel; it never fades. At 20 the map shows
@@ -61,7 +66,8 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
   out on the water or on another island when you installed this version, you get a dinghy for free.
 - **Bigger hulls.** You own one small boat and one big ship. At a port a shipwright turns the dinghy into a longboat
   (Voyage 30, rows 4 hexes from land, lands on the Cursed Isle), sells a brig (Voyage 45, a sailing ship for the open
-  sea and the Ominous Isle) and turns the brig into a galleon (Voyage 60, any sea, under cloud too). The big ships tie
+  sea and the Ominous Isle) and turns the brig into a galleon (Voyage 70, any sea, under cloud too); with Throne of the Herald the galleon
+  becomes a clipper (Voyage 105), the fastest hull. The big ships tie
   up at ports and carry your small boat for every other shore. All of it is in the Ship block's Shipwright row.
 - **Provisions.** Every hex costs food from your stores, and fuel for the campfire on land: a little on easy ground,
   more on hills, mountains and wastes, most in snow and lava (Firemaking levels make the fuel go further). Load food
@@ -100,7 +106,8 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
   meanwhile (offline too; Stop keeps the work done so far, and the logs and Pitch for the rest are lost). Below 50% a
   sea hex takes 25% longer and the hull keeps out of deep water. A worn-out hull can always limp back to the coast.
 - **Fittings.** Six fittings are made in Smithing, Crafting and Fletching and go into a vessel's slots in the Voyage
-  page's Ship block: the dinghy has 1, the longboat 2, the brig 2, the galleon 3, and a hull upgrade keeps them. A
+  page's Ship block: the dinghy has 1, the longboat 2, the brig 2, the galleon 3, the clipper 4, one more on each from Voyage 80, and a
+  hull upgrade keeps them. A
   fitting goes in or comes out where the vessel is mended (the big ship at a port, the small boat on a beach or on the
   big ship's deck) and takes 12 hours of game time, offline too; the vessel can't sail meanwhile. Tap the slot at work
   to stop: everything goes back as it was. What is fitted when you set off counts for the whole voyage.
@@ -163,11 +170,11 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
   locked while a trip is under way or a band waits. Starter cards are every captain's; each skill gives a card at
   levels 30, 60 and 90; ports, markets, cities and capitals sell shop cards; supply cards are made in your skills
   (Smithing's Grapeshot, Crafting's Smoke Pot, Herblore's Bitter Draught, Cooking's Hot Meal) and used up as they are
-  played; rare cards drop from bands; a brig or a galleon adds a Broadside for each cannon and a Brace. Three charm
+  played; rare cards drop from bands; a brig or a bigger ship adds a Broadside for each cannon and a Brace. Three charm
   slots take rule-benders: the Wayfinder's Compass, the Seafarer's Hat and Coat, the Albatross, a Defence Skillcape
   and the trophies bands drop. Owning one is enough.
 - **The hold.** Each vessel has a hold for bank items: one kind of item a slot, in any amount (dinghy 6, longboat 12,
-  brig 18, galleon 24, and a row of six more at Voyage 35 and 55). Stow items from the bank's item panel and take them
+  brig 18, galleon 24, clipper 30, and a row of six more at Voyage 35 and 55). Stow items from the bank's item panel and take them
   back on the Voyage page, standing on the vessel or next to it. The hold is kept in the mod's save data: back up first
   (see Backups) or take everything out before you remove the mod.
 - **Cargo runs.** Once a dungeon near a port is cleared, its harbour board (on the map's Here panel at the port)
@@ -224,7 +231,7 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
   two beside the route as well. A hex your Cartography can't survey, nor will by the time you get there, bars the trip.
   Fog hexes are paid as you reach them.
 - **Timed travel.** Travel is the work you are doing, like a skill: a land hex takes 6 minutes on foot (longer on
-  rough ground, snow and lava), a sea hex 5 minutes in the dinghy down to 2 in the galleon. Each hex is paid as you
+  rough ground, snow and lava), a sea hex 5 minutes in the dinghy down to 2 in the galleon and 1.5 in the clipper. Each hex is paid as you
   enter it, and Stop here on the Voyage page keeps the hexes reached. Before setting off, pick up to three things to
   do on arrival; the first that can start, starts. When the route meets a storm and a set-off up to 3 hours later
   meets none, Set off offers Wait out the storm: the voyage then sets off by itself (moving, or Cancel on the Voyage
@@ -240,7 +247,7 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
   10,000,000 GP and 100 Pitch) Set off makes the whole trip in one go (in time, with Timed travel on), and On arrival starts the work you planned.
   Make a place your home from the map's panel and Plan home is one click away; the last places you set off for wait
   under Recent places.
-- **On land.** The shop's Voyage tab sells Sturdy Boots, a Pack Yak, a Riding Horse and a Unicorn, each making land
+- **On land.** The shop's Voyage tab sells Sturdy Boots, a Pack Yak, a Riding Horse, a Unicorn and a Griffin, each making land
   hexes quicker to cross (cheaper instead with Timed travel off), and from Voyage 35 a Crossroads sign that carries a place's gifts with you.
 - **The Seafarer's Outfit.** Hat, Coat, Breeches and Boots in the Shop's Township tab, right before the Skilling
   Outfit Upgrade, at the game's outfit price and gating (100,000 GP each; Township 10 / 20 / 40 / 60 and 20 / 40 /

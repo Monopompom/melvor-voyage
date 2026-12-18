@@ -41,6 +41,8 @@ export function install(ctx, { state, F, log }) {
   /** Game ms until the change on this vessel is done (0 when none). */
   const swapLeft = (kind) => { const s = swap(); return s === null || s.vessel !== kind ? 0 : Math.max(0, s.end - now()); };
   const fitOf = (kind) => { const v = vessel(kind); return v == null ? [] : F.cleanFit(v.fit, v.hull); };
+  /** The Voyage level, for the perk's slot at 80. */
+  const level = () => { try { return state.voyageSkill?.()?.level ?? 1; } catch { return 1; } };
   const setFit = (kind, fit) => {
     const v = vessel(kind);
     if (v == null) return;
@@ -55,7 +57,7 @@ export function install(ctx, { state, F, log }) {
     const v = vessel(kind);
     const underWay = state.clock?.running?.() === true;
     const where = v == null ? 'port' : state.ship?.workPlace?.(kind) ?? 'port';
-    const key = F.swapRefusal({ v, slot, id, underWay, here: where === '', swap: swap(), careening: v?.careen != null, owned: id === null ? 0 : owned(id) });
+    const key = F.swapRefusal({ v, slot, id, underWay, here: where === '', swap: swap(), careening: v?.careen != null, owned: id === null ? 0 : owned(id), level: level() });
     if (key === '' && id === 'locker' && holdUsed(kind) > holdSlots(kind) - F.LOCKER.crates) return t('MOD_VOY_FIT_WHY_HOLD', { n: `${F.LOCKER.crates}` });
     if (key === '') return '';
     if (key === 'notHere') return t(`MOD_VOY_FIT_WHY_${where.toUpperCase()}`, { hull: hullName(v), ship: hullName(vessel('ship')) });
