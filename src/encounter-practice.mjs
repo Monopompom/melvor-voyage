@@ -46,6 +46,7 @@ export function install(ctx, { state, F, M, log }) {
       end: { you: [Math.max(0, s.you.resolve), s.you.max], band: [Math.max(0, s.band.nerve), s.band.max], captain: s.phase === 'press' },
     };
     f.stage = 'result';
+    try { state.story?.note?.({ k: 'fight' }); } catch {}
   };
   const act = (a, i) => {
     const { E } = real();

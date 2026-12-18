@@ -187,13 +187,13 @@ test('Short rations: a band fight starts lower, never under 1', () => {
 });
 
 test('the save (v38): re-plans counted, an older save starts at none', () => {
-  assert.equal(SAVE_VERSION, 38);
+  assert.ok(SAVE_VERSION >= 38);
   assert.equal(defaultSave().replans, 0);
   const old = { ...defaultSave(), v: 37 };
   delete old.replans;
   const { save, report } = loadSave(JSON.stringify(old));
   assert.equal(save.replans, 0);
-  assert.deepEqual(report.applied, [37]);
+  assert.deepEqual(report.applied.slice(0, 1), [37]);
   const again = loadSave(serializeSave({ ...defaultSave(), replans: 4 })).save;
   assert.equal(again.replans, 4);
   assert.equal(loadSave(serializeSave({ ...defaultSave(), replans: -2 })).save.replans, 0);

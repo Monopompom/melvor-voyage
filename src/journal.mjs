@@ -332,7 +332,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   const linkLive = (kind, id) => {
     if (kind === 'ch') return chapters().includes(id);
     if (kind === 'guide') return (journal()?.guides ?? []).includes(id);
-    return kind === 'tab' && TABS.includes(id) && (id === 'how' || journal() !== undefined) && (id !== 'crew' || crewOn());
+    return kind === 'tab' && TABS.includes(id) && (id === 'how' || journal() !== undefined) && (id !== 'crew' || crewOn()) && (id !== 'story' || storyOn());
   };
   const rich = (text) => {
     const parts = jm.splitLinks(text).map((p) => ({ ...p }));
@@ -1075,6 +1075,8 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   const crewSkill = () => skillOf(jm.CREW_SKILL_ID);
   /** The tab shows only while Worker Folks is loaded (it may load after Voyage: asked each time). */
   const crewOn = () => crewSkill() !== undefined;
+  /** The Story tab: while the storyline loaded (src/story.mjs). */
+  const storyOn = () => typeof state.story?.spread === 'function';
   const has = (key) => { try { return typeof loadedLangJson !== 'undefined' && typeof loadedLangJson[key] === 'string'; } catch { return false; } };
   const roleName = (tier) => { try { const n = crewSkill()?.roleName?.(tier); if (typeof n === 'string' && n !== '') return n; } catch {} return has(`MOD_WF_ROLE_${tier}`) ? getLangString(`MOD_WF_ROLE_${tier}`) : tier; };
   const gp = (n) => shortNumber(n);
@@ -2141,13 +2143,33 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     resources: TAB_SVG('<path d="M7 3.5h10c1.6 2.8 1.6 14.2 0 17H7c-1.6-2.8-1.6-14.2 0-17z"></path><path d="M5.4 8.5h13.2M5.4 15.5h13.2"></path>'),
     places: TAB_SVG('<path d="M12 21s-6.5-5.8-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.2 12 21 12 21z"></path><circle cx="12" cy="10.5" r="2.3"></circle>'),
     guide: TAB_SVG('<circle cx="12" cy="12" r="8.5"></circle><path d="M15.5 8.5l-2.2 4.8-4.8 2.2 2.2-4.8z"></path>'),
+    // The storyline (src/story.mjs): a scroll.
+    story: TAB_SVG('<path d="M6.5 4.5h10a2 2 0 0 1 2 2v11a2 2 0 0 0 2 2h-11a2 2 0 0 1-2-2v-11"></path><path d="M6.5 4.5a2 2 0 0 0-2 2v1.5h2"></path><path d="M10 9.5h5M10 13h5"></path>'),
     crew: TAB_SVG('<circle cx="9" cy="8" r="3"></circle><path d="M3.5 20c0-3.2 2.4-5.8 5.5-5.8s5.5 2.6 5.5 5.8"></path><circle cx="16.5" cy="9" r="2.4"></circle><path d="M15.6 14.3c2.8.3 4.9 2.6 4.9 5.7"></path>'),
   };
   /** The journal's one-column layout (css/voyage.css; the game's 992px sidebar edge): the tabs show their icon only. */
   const narrow = () => window.matchMedia?.('(max-width: 991.98px)').matches === true;
   /** A short window (under 768px high) keeps the side tabs as icons only, the name as the tooltip (.308, scan C2-04). */
-  const iconsOnly = () => window.matchMedia?.('(min-width: 992px) and (max-height: 767.98px)').matches === true;
-  const TAB_KEY = { how: 'MOD_VOY_JOURNAL_TAB_HOW', resources: 'MOD_VOY_JOURNAL_TAB_RESOURCES', places: 'MOD_VOY_JOURNAL_TAB_PLACES', guide: 'MOD_VOY_JOURNAL_TAB_GUIDE', crew: 'MOD_VOY_JOURNAL_TAB_CREW' };
+  const iconsOnly = () => window.matchMedia?.('(min-width: 992px) and (max-height: 767.98px)').matches === true
+    || root?.classList.contains('vj-tabs-icons') === true;
+  /**
+   * The side tabs with their names must fit beside the book; when they don't (six tabs, a long language, a window not
+   * tall enough), they turn to icons only, the name as the tooltip, as on a short window. Measured with the names on.
+   */
+  const fitTabs = () => {
+    if (!root || root.classList.contains('d-none')) return;
+    root.classList.remove('vj-tabs-icons');
+    if (!narrow()) {
+      const book = root.querySelector('.vj-book');
+      const tabs = [...root.querySelectorAll('.vj-tab')].filter((b) => !b.hidden);
+      const last = tabs[tabs.length - 1];
+      if (book && last) root.classList.toggle('vj-tabs-icons', last.getBoundingClientRect().bottom > book.getBoundingClientRect().bottom - 8);
+    }
+    root.querySelectorAll('[data-vj-tab]').forEach((b) => state.tips?.set(b, narrow() || iconsOnly() ? t(TAB_KEY[b.dataset.vjTab]) : ''));
+  };
+  let fitQueued = false;
+  const fitSoon = () => { if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitTabs(); }); };
+  const TAB_KEY = { how: 'MOD_VOY_JOURNAL_TAB_HOW', story: 'MOD_VOY_JOURNAL_TAB_STORY', resources: 'MOD_VOY_JOURNAL_TAB_RESOURCES', places: 'MOD_VOY_JOURNAL_TAB_PLACES', guide: 'MOD_VOY_JOURNAL_TAB_GUIDE', crew: 'MOD_VOY_JOURNAL_TAB_CREW' };
   /**
    * The scroll positions inside a page that are off their top, each by the child-index path to its element, so a
    * redraw of the same page can put them back (whichever element scrolls: the page, or a list inside it).
@@ -2175,7 +2197,8 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     let spread;
     try {
       if (view.tab === 'crew' && !crewOn()) view.tab = 'how';
-      spread = view.tab === 'resources' ? resourcesSpread() : view.tab === 'places' ? placesSpread() : view.tab === 'guide' ? guideSpread()
+      if (view.tab === 'story' && !storyOn()) view.tab = 'how';
+      spread = view.tab === 'story' ? state.story.spread({ runningHead, empty }) : view.tab === 'resources' ? resourcesSpread() : view.tab === 'places' ? placesSpread() : view.tab === 'guide' ? guideSpread()
         : view.tab === 'crew' ? howSpread(jm.JOURNAL_CREW, 'crewSpread') : howSpread();
     } catch (e) { log('journal render failed', e); spread = { left: empty('MOD_VOY_JOURNAL_ENTRY_NONE'), right: '' }; }
     const searchHadFocus = ['vj-search', 'vj-place-search'].includes(document.activeElement?.id) ? document.activeElement.id : undefined;
@@ -2201,17 +2224,17 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const j = journal();
     root.querySelectorAll('[data-vj-tab]').forEach((b) => {
       const on = b.dataset.vjTab === view.tab;
-      b.hidden = b.dataset.vjTab === 'crew' && !crewOn();
+      b.hidden = (b.dataset.vjTab === 'crew' && !crewOn()) || (b.dataset.vjTab === 'story' && !storyOn());
       // Unread marks on the tab: a small red dot in its corner, so every tab fits one row on a phone (the user, 18 Oct 2026); the count is in its label.
       const prefix = TAB_UNREAD[b.dataset.vjTab];
       const n = prefix === undefined || j === undefined ? 0 : jm.unreadCount(j, prefix);
       b.innerHTML = `${TAB_ICON[b.dataset.vjTab]}<span class="vj-tab-name">${esc(t(TAB_KEY[b.dataset.vjTab]))}</span>${n > 0 ? `<span class="vj-tab-dot" aria-hidden="true"></span>` : ''}`;
       if (n > 0) b.setAttribute('aria-label', t('MOD_VOY_JOURNAL_TAB_UNREAD', { tab: t(TAB_KEY[b.dataset.vjTab]), count: `${n}` })); else b.removeAttribute('aria-label');
       b.classList.toggle('vj-tab-on', on);
-      // The name is on the tab beside the icon, except on a phone: there it is the tab's tooltip (press and hold).
-      state.tips?.set(b, narrow() || iconsOnly() ? t(TAB_KEY[b.dataset.vjTab]) : '');
       b.setAttribute('aria-current', on ? 'page' : 'false');
     });
+    // The name is on the tab beside the icon, except on a phone or where the named tabs don't fit: there it is the tab's tooltip.
+    fitTabs();
     try { state.skillNames?.(root.querySelector('.vj-spread')); } catch {}
     if (searchHadFocus) { const s = root.querySelector(`#${searchHadFocus}`); s?.focus(); s?.setSelectionRange(s.value.length, s.value.length); }
   };
@@ -2225,7 +2248,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       view.spread = jm.chapterSpread(i);
       if (i % 2 === 1) side = '.vj-right';
     } else if (kind === 'guide') { view.tab = 'guide'; view.guide = id; side = '.vj-right'; }
-    else if (kind === 'tab' && TABS.includes(id) && (id !== 'crew' || crewOn())) view.tab = id;
+    else if (kind === 'tab' && TABS.includes(id) && (id !== 'crew' || crewOn()) && (id !== 'story' || storyOn())) view.tab = id;
     else return;
     view.back = null;
     render();
@@ -2271,12 +2294,15 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     state.tips?.watch(root);
     // The tab tooltips come and go with the phone layout.
     window.matchMedia?.('(max-width: 991.98px)').addEventListener?.('change', refresh);
+    window.addEventListener('resize', fitSoon);
     root.addEventListener('click', (e) => {
       const el = e.target instanceof Element ? e.target : null;
       if (el === null) return;
       if (cover !== null) { endCover(); return; } // a click while the cover plays only skips it
       if (el === root || el.closest('[data-vj-close]')) { close(); return; }
       if (el.closest('[data-vj-practice]')) { close(); state.encounterPractice?.open?.(); return; }
+      // The Story tab's own buttons (src/story.mjs).
+      if (view.tab === 'story' && state.story?.bookClick?.(el, () => render(true), showPage) === true) return;
       const clear = el.closest('[data-vj-clear]');
       if (clear !== null) { const s = root.querySelector(`#${clear.dataset.vjClear}`); if (s !== null) { s.value = ''; searched(s); s.focus(); } return; }
       const tab = el.closest('[data-vj-tab]');

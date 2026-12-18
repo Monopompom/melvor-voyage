@@ -3,6 +3,8 @@
     <div class="skill-info">
       <skill-header data-skill-id="voyage:Voyage"></skill-header>
     </div>
+    <!-- The storyline's pill (src/story.mjs): the lesson or the act's step shown now; it opens the Journal's Story tab. -->
+    <div class="voyage-story-row d-none" data-voyage="story-row"></div>
     <!-- Build .146 (the user): the compass and the travels live in the status row, on a second line that folds; the time stays. -->
     <div class="block block-rounded voyage-status-block">
       <!-- Build .202 (the user): Show map moved from the Ship block to the left end of the clock bar. -->
@@ -24,6 +26,8 @@
             <h5 class="font-w600 mb-0" aria-level="2"><lang-string lang-id="MOD_VOY_PAGE_COMPASS_TITLE"></lang-string><button type="button" class="btn btn-sm voyage-help" data-voyage-help="compass"><i class="fa fa-question-circle"></i></button></h5>
           </div>
           <div data-voyage="compass"></div>
+          <!-- The storyline's card (src/story.mjs) in the room under the Compass; the Compass itself is unchanged. -->
+          <div class="d-none" data-voyage="story-card"></div>
         </div>
         <!-- Build .160 (the user): a square between the two panels, a round portrait of how you travel on land.
              Build .162 (the user): a second square under it for the Crossroads Sign. -->

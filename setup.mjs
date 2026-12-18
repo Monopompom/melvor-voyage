@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-18.831';
+export const BUILD = '2026-12-18.832';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -866,6 +866,12 @@ export async function setup(ctx) {
       if (s !== undefined) s.digTick = () => state.treasure?.passiveTick?.();
     } catch (e) { console.error('[Voyage] treasure maps failed to load; the rest runs', e); state.treasure = undefined; }
   }
+  // The storyline, "The fare for Jonas": the week's lessons, then the acts; its card, pill, Journal tab and Here row.
+  if (voyageSkillOk) {
+    try {
+      (await ctx.loadModule('src/story.mjs')).install(ctx, { state, S: await ctx.loadModule('src/story-model.mjs'), CM: await ctx.loadModule('src/charts-model.mjs'), D: await ctx.loadModule('src/deck-model.mjs'), storesModel, shipModel, rules, helpLayout, hexes: table.hexes, log });
+    } catch (e) { console.error('[Voyage] the storyline failed to load; the rest runs', e); state.story = undefined; }
+  }
   const markPage = () => { const s = voyageSkill(); if (s !== undefined) s.renderQueue.page = true; };
   state.listeners.push(markPage);
 
@@ -959,6 +965,7 @@ export async function setup(ctx) {
             const xpBefore = voyageSkill()?.xp ?? 0;
             const paid = voyageSkill()?.onTravelled(steps, entered, state.mOf(path[0]));
             if (paid !== undefined) state.pace?.({ ...paid, gp: Math.max(0, gpBefore - game.gp.amount), xpBefore });
+            try { state.story?.stepped?.(paid); } catch (e) { log('story steps failed', e); }
             // Pilotage (4.36): each hex entered counts in its sea or land region.
             try { state.pilotage?.moved?.(steps, entered); } catch (e) { log('pilotage count failed', e); }
             state.weather?.stepped?.(steps);

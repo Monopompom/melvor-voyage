@@ -414,7 +414,10 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     const s = vessel(kind);
     const up = s == null ? undefined : shipModel.upgradeFor(s);
     if (up === undefined) return undefined;
-    const [id, u] = up;
+    const [id, base] = up;
+    // Kit's yard note (the storyline's Act I): GP off the longboat, once.
+    const yard = kind === 'boat' ? Math.min(base.gp, state.story?.yardOff?.(id) ?? 0) : 0;
+    const u = yard > 0 ? { ...base, gp: base.gp - yard } : base;
     const p = player();
     const word = hullWord(HULLS[s.hull]);
     let blocker;
@@ -427,13 +430,14 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
       else if (why === 'quay') blocker = t('MOD_VOY_UPGRADE_BLOCK_QUAY', { hull: word });
       else if (why === 'cost') blocker = t('MOD_VOY_UPGRADE_BLOCK_COST');
     }
-    return { id, hull: HULLS[id], upgrade: u, blocker, why, kind };
+    return { id, hull: HULLS[id], upgrade: u, blocker, why, kind, yard };
   };
   const upgrade = (kind = 'boat') => {
     const info = upgradeInfo(kind);
     if (info === undefined) return false;
     if (info.blocker !== undefined) { notifyPlayer(skill(), info.blocker, 'danger'); return false; }
     costsOf(info.upgrade).consumeCosts();
+    if (info.yard > 0) state.story?.useYard?.();
     // The new hull takes the old one's place, hold and all; a boat aboard the big ship stays aboard (setVessel).
     setVessel(kind, { ...vessel(kind), hull: info.id, cond: 100 }, `upgraded to ${info.id}`);
     // The new hull's guide page (build .174): the longboat's or the galleon's, the first time it is yours.

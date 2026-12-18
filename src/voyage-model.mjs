@@ -4,7 +4,7 @@
 export const SKILL_ID = 'voyage:Voyage';
 /** Marks the start of Voyage's own data inside the skill's save region ("VOYG"). */
 export const SAVE_MAGIC = 0x564f5947;
-export const SAVE_VERSION = 38;
+export const SAVE_VERSION = 39;
 
 /**
  * Base XP per hex entered (decided 15 Oct 2026: XP per hex travelled, water worth more). Placeholders for the balance
@@ -198,7 +198,7 @@ export const COMPASS_LEVELS = { steps: 10, name: 25 };
  * and `maps` (save v35) the treasure maps held and the prizes left guarded; both are checked where they are read.
  */
 export function defaultSave() {
-  return { v: SAVE_VERSION, landHexes: 0, waterHexes: 0, backfilled: false, boat: null, ship: null, shipChecked: false, stores: { food: 0, fuel: 0 }, kitGiven: false, unlockNotice: [], journal: emptyJournal(), navigator: false, visited: '', visitedBy: {}, sign: '', cargo: { boards: {}, runs: [] }, charted: '', chartedBy: {}, tasks: { boards: {}, cur: null, wait: 0 }, start: '', voyage: null, ending: null, adrift: null, adriftEnd: null, waiting: null, wind: 0, jobs: {}, walks: {}, couriers: {}, outposts: {}, folkTraits: {}, events: {}, gameMs: 0, enc: {}, supply: {}, spoil: {}, neverLoad: [], home: null, recent: [], receipts: [], slayer: { near: false, taken: {} }, pilotage: {}, routeBy: 'cheap', cairns: [], market: { p: {} }, happen: {}, maps: {}, swap: null, replans: 0 };
+  return { v: SAVE_VERSION, landHexes: 0, waterHexes: 0, backfilled: false, boat: null, ship: null, shipChecked: false, stores: { food: 0, fuel: 0 }, kitGiven: false, unlockNotice: [], journal: emptyJournal(), navigator: false, visited: '', visitedBy: {}, sign: '', cargo: { boards: {}, runs: [] }, charted: '', chartedBy: {}, tasks: { boards: {}, cur: null, wait: 0 }, start: '', voyage: null, ending: null, adrift: null, adriftEnd: null, waiting: null, wind: 0, jobs: {}, walks: {}, couriers: {}, outposts: {}, folkTraits: {}, events: {}, gameMs: 0, enc: {}, supply: {}, spoil: {}, neverLoad: [], home: null, recent: [], receipts: [], slayer: { near: false, taken: {} }, pilotage: {}, routeBy: 'cheap', cairns: [], market: { p: {} }, happen: {}, maps: {}, swap: null, replans: 0, story: {} };
 }
 
 /** The guide pages, in the order the journal lists them. Each is written the first time its rule matters. */
@@ -317,6 +317,8 @@ export const MIGRATIONS = {
   36: (rec) => ({ ...rec, v: 37, visitedBy: {} }),
   // the skill tree: never re-planned yet, so the first re-plan costs the base price
   37: (rec) => ({ ...rec, v: 38, replans: 0 }),
+  // the storyline: nothing read yet; its own module cleans the record (src/story-model.mjs) and seeds the week from the save
+  38: (rec) => ({ ...rec, v: 39, story: {} }),
 };
 
 const count = (n) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
@@ -506,6 +508,7 @@ function clean(rec) {
     // Encounters (build .430): { deck, battered, calm, cal, fight, away, … }, checked by encounter-rules-model.mjs
     // cleanEnc where it is read.
     enc: plainObject(rec.enc) ?? {},
+    story: plainObject(rec.story) ?? {},
     // Local supply (save v26): { "q,r": { f, u, at } }, the share of a day's worth left at each loading hex drawn,
     // checked by supply-model.mjs cleanSupply where it is read. A hex with no entry is full.
     supply: plainObject(rec.supply) ?? {},

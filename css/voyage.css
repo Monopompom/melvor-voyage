@@ -953,6 +953,13 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
   .vj-tab-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .vj-tab-icon { transform: none; width: 22px; height: 22px; }
 }
+/* The same icons-only tabs wherever the named ones don't fit beside the book (journal.mjs measures it). */
+@media (min-width: 992px) {
+  .vj-tabs-icons .vj-tabs { padding-top: 60px; }
+  .vj-tabs-icons .vj-tab { padding: 12px; min-height: 48px; }
+  .vj-tabs-icons .vj-tab-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .vj-tabs-icons .vj-tab-icon { transform: none; width: 22px; height: 22px; }
+}
 /* Phone and narrow windows: one column that scrolls as a whole, bookmarks along the top. The game's own width (below 992px the sidebar is an overlay); build .305 moved it here from 899px, and journal.mjs narrow() matches it. */
 @media (max-width: 991.98px) {
   .vj-backdrop { padding: 0; }
@@ -2494,3 +2501,43 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-msg-table { margin-top: 8px; text-align: left; }
 /* The skill tree window: Re-plan stacked under the zoom buttons at their width; the two zoom buttons share a wider one (17 Dec 2026). */
 .voyage-tree-zoom > .btn-group > .btn { flex: 1 1 0; }
+/* The storyline (src/story.mjs): the Voyage page's pill under the skill header, the Journal's Story tab, the scenes. */
+.voyage-story-row { display: flex; margin: 0 0 12px; }
+.voyage-story-pill { max-width: 100%; white-space: normal; text-align: left; background: var(--voyage-card); color: var(--voyage-card-ink); border-color: var(--voyage-card-edge); box-shadow: var(--voyage-card-shadow); cursor: pointer; } /* the row sits on the page art, outside any block, so it carries its own surface */
+.voyage-story-pill > .fa { flex: none; color: var(--voyage-label); }
+.voyage-story-pill:focus-visible { outline: 2px solid #5cace5; outline-offset: 1px; }
+@media (hover: hover) { .voyage-story-pill:hover { border-color: var(--voyage-label); } }
+@media (pointer: coarse) { .voyage-story-pill { min-height: 44px; } }
+.voyage-story-got { display: inline-flex; align-items: center; gap: 4px; margin: 2px 6px; }
+.voyage-story-got img { width: 24px; height: 24px; object-fit: contain; }
+.vj-tab-story { background: #4a3a5c; }
+.voyage-story-step { margin-top: 14px; }
+.voyage-story-head { display: flex; align-items: baseline; gap: 10px; }
+.voyage-story-n { flex: none; min-width: 1.1em; font-size: .8em; color: var(--vj-red); }
+.voyage-story-tick { flex: none; margin-left: auto; font-size: .7em; color: #2f6b34; }
+.voyage-story-step .vj-p { margin-top: 6px; }
+.voyage-story-hook { font-style: italic; }
+.voyage-story-goal { font-weight: 600; }
+.voyage-story-count { white-space: nowrap; margin-left: 6px; color: var(--vj-faint); }
+.voyage-story-pays { color: var(--vj-faint); }
+.voyage-story-recap { margin-top: 8px; }
+.voyage-story-need .fa { width: 1em; font-size: .8em; }
+.voyage-story-need-ok { color: #2f6b34; }
+
+/* The story's card under the Compass (the user, 18 Dec 2026): the Compass keeps its own height, the card fills the room
+   down to the foot of the Travels band. The pill over the status block shows only while the card is out of sight. */
+.voyage-status-more [data-voyage="compass"]:has(~ [data-voyage="story-card"]:not(.d-none)) { flex: none; }
+.voyage-status-more [data-voyage="story-card"]:not(.d-none) { flex: 1; display: flex; flex-direction: column; margin-top: 8px; }
+.voyage-story-card { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.voyage-story-card-book { font-size: .8rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--voyage-label); }
+.voyage-story-card-book > .fa { margin-right: 6px; }
+.voyage-story-card-title { font-size: 1rem; font-weight: 600; }
+.voyage-story-card > p { margin: 0; } /* the game's `.content p` margin is for prose, not a card's lines */
+.voyage-story-card-hook { font-style: italic; color: var(--voyage-label); }
+.voyage-story-card-goal { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.voyage-story-card-what { flex: 1 1 12em; min-width: 0; }
+.voyage-story-card-prog { flex: none; display: inline-flex; align-items: center; gap: 8px; }
+.voyage-story-card-pays { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--voyage-label); }
+.voyage-story-card-pays .voyage-story-got { color: var(--bs-body-color, inherit); }
+.voyage-story-card-foot { margin-top: auto; padding-top: 6px; display: flex; justify-content: flex-end; }
+#voyage-container:has([data-voyage="story-card"]:not(.d-none)):not(:has(.voyage-folded [data-voyage="story-card"])):not(:has(.d-none [data-voyage="story-card"])) .voyage-story-row { display: none; }

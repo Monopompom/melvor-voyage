@@ -482,13 +482,15 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     if (xp > 0) try { paid = skill().payXP(xp, state.abyss?.here?.() === 'abyss' ? 'abyss' : undefined); } catch (e) { log('cargo XP failed', e); }
     // On the receipt of the voyage that ended here (its XP line counts Voyage XP only).
     try { state.clock?.paid?.(gp, paid.abyssal ? 0 : xp); } catch {}
-    if (M.finished(run)) c.runs = c.runs.filter((r) => r !== run);
+    const runDone = M.finished(run);
+    if (runDone) c.runs = c.runs.filter((r) => r !== run);
     // Now and then the port's sea chart comes with the pay.
     try { state.charts?.rollDelivery?.(run.to); } catch (e) { log('delivery chart failed', e); }
     // And a wrecked sea's port now and then a treasure map (round 6, src/treasure.mjs).
     try { state.treasure?.rollWreck?.(run.to); } catch (e) { log('delivery map failed', e); }
     changed();
     usedPort(run.to, 'deliver');
+    if (runDone) { try { state.story?.note?.({ k: 'cargo' }); } catch (e) { log('story cargo failed', e); } }
     const key = late ? 'MOD_VOY_CARGO_DELIVERED_LATE' : M.finished(run) ? 'MOD_VOY_CARGO_DELIVERED_DONE' : 'MOD_VOY_CARGO_DELIVERED';
     const abyssLate = late && state.abyss?.here?.() === 'abyss' && skill()?.hasAbyssalLevels === true;
     const abyssKey = { MOD_VOY_CARGO_DELIVERED_LATE: 'MOD_VOY_CARGO_DELIVERED_LATE_ABYSS', MOD_VOY_CARGO_DELIVERED_DONE: 'MOD_VOY_CARGO_DELIVERED_DONE_ABYSS', MOD_VOY_CARGO_DELIVERED: 'MOD_VOY_CARGO_DELIVERED_ABYSS' };

@@ -981,6 +981,8 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     if (folk?.courier === true) { try { state.couriers?.bandDone?.(folk.id, done); } catch (err) { log('encounters: courier resume failed', err); } }
     else if (folk !== undefined) { try { state.walks?.bandDone?.(folk.id, done); } catch (err) { log('encounters: walk resume failed', err); } }
     else { try { state.clock?.encDone?.(done); } catch (err) { log('encounters: voyage hold failed', err); } }
+    // Your own band settled: the storyline's first fight.
+    if (folk === undefined) { try { state.story?.note?.({ k: 'fight' }); } catch (err) { log('encounters: story failed', err); } }
     // A treasure's guard (round 6, src/treasure.mjs) comes through as a cairn's does, its id marked.
     if (cairn !== undefined && String(cairn.id).startsWith('treasure:')) { try { state.treasure?.guardDone?.(String(cairn.id).slice(9), beaten); } catch (err) { log('encounters: treasure hand-over failed', err); } }
     else if (cairn !== undefined) { try { state.cairns?.guardDone?.(cairn.id, beaten); } catch (err) { log('encounters: cairn hand-over failed', err); } }

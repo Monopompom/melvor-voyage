@@ -698,6 +698,19 @@ export function install(ctx, { state, terrainMod, rules, model, journalModel: jm
     /** voyageDev.passenger(): the board of the port you stand on posts a passenger first (to a place you have found). */
     passenger() { return state.tasks?.devPassenger?.() ?? 'tasks not loaded'; },
     /**
+     * voyageDev.story(): the storyline's record. story('reset'): new (reload to seed it from the save); story({ k: ... }):
+     * an event noted as the game would (see src/story-model.mjs note); story('scene', 'i2'): a scene popup.
+     */
+    story(what, id) {
+      const d = state.story?.dev;
+      if (d === undefined) return 'story not loaded';
+      if (what === undefined) return d.show();
+      if (what === 'reset') return d.reset();
+      if (what === 'scene') return d.scene(id);
+      if (typeof what === 'object') return d.note(what);
+      return 'story() | story("reset") | story({ k: "trade" }) | story("scene", "i1")';
+    },
+    /**
      * voyageDev.encounter('sim', n): the starter deck's win % per band at tiers 1 to 4 (fixed strength, n fights);
      * voyageDev.encounter('sample', band, tier, seed): one plain fight's log as words; 'you': your tilt and grade;
      * 'meet', band, tier, where: a band meets you here and now; 'force': the next hex that can meet a band does;
