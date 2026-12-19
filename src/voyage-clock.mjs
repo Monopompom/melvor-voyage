@@ -281,6 +281,11 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
         const a = c.action !== undefined ? actionOf(sk, c.action) : undefined;
         if (c.action !== undefined && a === undefined) return t('MOD_VOY_CLOCK_WHY_GONE');
         if (a !== undefined) {
+          // A realm not yet open (the game refuses it without a word), or the other map's action (an Eternal
+          // constellation kept in a plan to a world-map port).
+          if (a.realm?.isUnlocked === false) return t('MOD_VOY_CLOCK_WHY_REALM', { realm: a.realm.name });
+          const mapOf = state.abyss?.mapOfAction?.(a);
+          if (mapOf !== undefined && mapOf !== state.abyss.here()) return t('MOD_VOY_CLOCK_WHY_ZONE', { name: a.name });
           if ((a.level ?? 0) > sk.level) return t('MOD_VOY_PLAN_REFUSE_LEVEL', { skill: sk.name, level: `${a.level}` });
           if ((a.abyssalLevel ?? 0) > (sk.abyssalLevel ?? 0)) return t('MOD_VOY_PLAN_REFUSE_ABYSSAL', { skill: sk.name, level: `${a.abyssalLevel}` });
           if (STARTABLE.includes(c.skill) && state.zonesOn?.() && state.zoneTable?.skills?.[c.skill]?.actions?.[a.id] !== undefined

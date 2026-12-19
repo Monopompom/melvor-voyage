@@ -438,6 +438,48 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     log(`cargo ${run.id}: took, loaded ${k}`);
     return true;
   };
+  /**
+   * The storyline's run (src/story.mjs, II.1): one crate of `item` from this port to `to`, paid as a posted run of its
+   * lane (the goods at twice their price, the hexes, the deadline), never on a board. Why it can't be taken now ('' when
+   * it can), by the board's own rules: the port, three runs, a crate, 50 of the goods, a hold in reach with room.
+   */
+  const storyReq = (spec) => {
+    const goods = game.items.getObjectByID(spec.item);
+    const from = portHere()?.poi;
+    const hexes = (from === undefined ? undefined : lanesNow()[from]?.[spec.to]) ?? M.FLOOR;
+    const price = goods?.sellsFor?.currency === game.gp ? goods.sellsFor.quantity : 0;
+    return { id: spec.id, item: spec.item, c: 'crate', n: 1, to: spec.to, hexes, ...M.payPer(price, hexes) };
+  };
+  const storyWhy = (spec) => {
+    const c = data();
+    const poi = portHere()?.poi;
+    if (c === undefined || poi !== spec.from) return t('MOD_VOY_CARGO_LOAD_AT', { port: portName(spec.from) });
+    if (c.runs.some((r) => r.id === spec.id)) return '';
+    if (c.runs.length >= M.MAX_RUNS) return t('MOD_VOY_CARGO_MAX_RUNS', { n: `${M.MAX_RUNS}` });
+    const req = storyReq(spec);
+    return loadInfo(M.takeRun(req, poi, 0), poi).why ?? '';
+  };
+  /** Takes the storyline's run and loads its crate: true when taken. */
+  const takeStory = (spec) => {
+    const c = data();
+    const poi = portHere()?.poi;
+    if (c === undefined || poi !== spec.from || c.runs.some((r) => r.id === spec.id)) return false;
+    const why = storyWhy(spec);
+    if (why !== '') { notify(why); return false; }
+    const req = storyReq(spec);
+    const run = M.takeRun(req, poi, dueFrom(req, Date.now(), poi));
+    const info = loadInfo(run, poi);
+    if (info.why !== undefined || info.k <= 0) { notify(info.why ?? t('MOD_VOY_CARGO_HOLD_FULL')); return false; }
+    const k = pack(run, info);
+    c.runs.push(run);
+    changed();
+    usedPort(poi, 'load');
+    notify(t('MOD_VOY_CARGO_LOADED', { n: `${k}`, what: containerWord(run.c, k), port: portName(run.to) }), 'success');
+    log(`cargo ${run.id}: story run taken, loaded ${k}`);
+    return true;
+  };
+  /** Whether a run of this id is held (taken, not yet finished). */
+  const hasRun = (id) => data()?.runs.some((r) => r.id === id) === true;
   /** Loads more of a run you hold (its later loads), at the port that posted it. */
   const loadMore = (runId) => {
     const c = data();
@@ -490,7 +532,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     try { state.treasure?.rollWreck?.(run.to); } catch (e) { log('delivery map failed', e); }
     changed();
     usedPort(run.to, 'deliver');
-    if (runDone) { try { state.story?.note?.({ k: 'cargo' }); } catch (e) { log('story cargo failed', e); } }
+    if (runDone) { try { state.story?.note?.({ k: 'cargo', id: run.id }); } catch (e) { log('story cargo failed', e); } }
     const key = late ? 'MOD_VOY_CARGO_DELIVERED_LATE' : M.finished(run) ? 'MOD_VOY_CARGO_DELIVERED_DONE' : 'MOD_VOY_CARGO_DELIVERED';
     const abyssLate = late && state.abyss?.here?.() === 'abyss' && skill()?.hasAbyssalLevels === true;
     const abyssKey = { MOD_VOY_CARGO_DELIVERED_LATE: 'MOD_VOY_CARGO_DELIVERED_LATE_ABYSS', MOD_VOY_CARGO_DELIVERED_DONE: 'MOD_VOY_CARGO_DELIVERED_DONE_ABYSS', MOD_VOY_CARGO_DELIVERED: 'MOD_VOY_CARGO_DELIVERED_ABYSS' };
@@ -907,7 +949,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   /** The board is up (the Quay key closes it again). */
   const boardUp = () => { try { return openPoi !== undefined && Swal.isVisible(); } catch { return false; } };
   const close = () => { try { Swal.close(); } catch {} };
-  const api = { max: M.MAX_RUNS, shares, open, isOpen: boardUp, close, ports, allPorts, knownPort, portHere, portName, untilNext, panelLine, pill, errandsHtml, onPageClick, sealOf, art, has: () => (data()?.runs.length ?? 0) > 0 || state.tasks?.has?.() === true, count: () => data()?.runs.length ?? 0, redraw };
+  const api = { max: M.MAX_RUNS, shares, open, isOpen: boardUp, portOpen: (poi) => isOpen(poi), storyWhy, takeStory, hasRun, close, ports, allPorts, knownPort, portHere, portName, untilNext, panelLine, pill, errandsHtml, onPageClick, sealOf, art, has: () => (data()?.runs.length ?? 0) > 0 || state.tasks?.has?.() === true, count: () => data()?.runs.length ?? 0, redraw };
   state.cargo = api;
   return api;
 }

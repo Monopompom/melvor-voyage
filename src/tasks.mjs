@@ -308,6 +308,8 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     // Late (timed travel): half the fare, no XP, no rumour.
     if (TM.isLate(cur, Date.now())) pay({ ...cur, ...TM.lateFare(cur), xp: 0 }, 'MOD_VOY_TASK_PASS_LATE_DONE', false, vars);
     else pay(cur, 'MOD_VOY_TASK_PASS_DONE', true, vars);
+    // A paying passenger of the storyline (Mara, III.4): her fare as anyone's, then the story's scene.
+    try { state.story?.passArrived?.(cur); } catch (e) { log('story passenger failed', e); }
   };
   /** A passenger's place by the game's own name for it (found, so known). */
   const placeName = (n) => {
@@ -538,7 +540,8 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
    */
   const storyWhy = (poi) => {
     const d = data();
-    if (d === undefined || here() !== poi) return t('MOD_VOY_STORY_KIT_NOT_HERE');
+    // poi null: a sea hex the story itself checked (the watch, III.4).
+    if (d === undefined || (poi !== null && here() !== poi)) return t('MOD_VOY_STORY_KIT_NOT_HERE');
     if (d.cur !== null) return t('MOD_VOY_TASK_ONE');
     const wait = TM.waitLeft(d.wait, Date.now());
     if (wait > 0) return t('MOD_VOY_TASK_WAIT', { time: waitText(wait) });
@@ -555,7 +558,37 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     checkReach();
     return true;
   };
-  const api = { html, onClick, errandHtml, errandWords, passenger, devPassenger, resetAsk: () => { dropAsk = false; }, has: () => data()?.cur != null, cur: () => data()?.cur ?? null, storyWhy, takeStory };
+  /**
+   * The storyline's paying passenger from a sea hex (Mara at the watch, III.4): an ordinary passenger's fare, XP and
+   * deadline to the port `spec.to`, quoted from `from` ({ q, r }) by the way your hulls go; undefined when the port is
+   * unknown. The fare is the floor for the distance when no way is found.
+   */
+  const storyFare = (spec, from) => {
+    const to = portRec.get(spec.to);
+    if (to === undefined || !knownPort(to)) return undefined;
+    const src = { poi: 'watch', q: from.q, r: from.r };
+    const n = TM.makePassenger(src, [to], () => 0, spec.id, (place) => tripCost(src, place), dist);
+    const d = dist(src, to);
+    const out = n ?? { id: spec.id, k: 'pass', poi: to.poi, q: to.q, r: to.r, hexes: d, gp: TM.passGp(undefined, d), xp: Math.round(d * TM.PASS_PAY.xp) };
+    return { ...out, name: spec.name, src };
+  };
+  /** Takes the storyline's paying passenger (storyFare) at a sea hex the story checked: true when taken. */
+  const takeStoryFare = (spec, from) => {
+    const why = storyWhy(null);
+    if (why !== '') { notify(why, 'danger'); return false; }
+    const f = storyFare(spec, from);
+    if (f === undefined) { notify(t('MOD_VOY_STORY_KIT_NOT_HERE'), 'danger'); return false; }
+    const { src, ...n } = f;
+    const now = Date.now();
+    const hexMs = state.clock?.landHexMs?.();
+    const due = TM.dueAt(n, hexMs, now, hexMs !== undefined ? roadMs(src, n) : undefined);
+    data().cur = TM.takeTask(n, src.poi, 0, now, due);
+    changed();
+    notify(t('MOD_VOY_TASK_PASS_TAKEN', { name: n.name }), 'info');
+    log(`story passenger ${n.id} taken at ${from.q},${from.r}`);
+    return true;
+  };
+  const api = { html, onClick, errandHtml, errandWords, passenger, devPassenger, resetAsk: () => { dropAsk = false; }, has: () => data()?.cur != null, cur: () => data()?.cur ?? null, storyWhy, takeStory, storyFare, takeStoryFare };
   state.tasks = api;
   return api;
 }

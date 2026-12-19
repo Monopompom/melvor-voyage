@@ -699,7 +699,8 @@ export function install(ctx, { state, terrainMod, rules, model, journalModel: jm
     passenger() { return state.tasks?.devPassenger?.() ?? 'tasks not loaded'; },
     /**
      * voyageDev.story(): the storyline's record. story('reset'): new (reload to seed it from the save); story({ k: ... }):
-     * an event noted as the game would (see src/story-model.mjs note); story('scene', 'i2'): a scene popup.
+     * an event noted as the game would (see src/story-model.mjs note); story('scene', 'i2'): a scene popup;
+     * story('jump', 'ii3'): every step before it closed with no pay; story('drawing', 'rocks' | 'wreck'): Act II's drawings.
      */
     story(what, id) {
       const d = state.story?.dev;
@@ -707,8 +708,10 @@ export function install(ctx, { state, terrainMod, rules, model, journalModel: jm
       if (what === undefined) return d.show();
       if (what === 'reset') return d.reset();
       if (what === 'scene') return d.scene(id);
+      if (what === 'jump') return d.jump(id);
+      if (what === 'drawing') return d.drawing(id);
       if (typeof what === 'object') return d.note(what);
-      return 'story() | story("reset") | story({ k: "trade" }) | story("scene", "i1")';
+      return 'story() | story("reset") | story({ k: "trade" }) | story("scene", "i1") | story("jump", "ii1") | story("drawing", "rocks" | "wreck")';
     },
     /**
      * voyageDev.encounter('sim', n): the starter deck's win % per band at tiers 1 to 4 (fixed strength, n fights);

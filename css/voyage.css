@@ -2535,6 +2535,26 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
    down to the foot of the Travels band. The pill over the status block shows only while the card is out of sight. */
 .voyage-status-more [data-voyage="compass"]:has(~ [data-voyage="story-card"]:not(.d-none)) { flex: none; }
 .voyage-status-more [data-voyage="story-card"]:not(.d-none) { flex: 1; display: flex; flex-direction: column; margin-top: 8px; }
+/* Act II's popups (the smith's bill, the relief parcel, Kit's two drawings): rows as the map pick's, a button each. */
+.voyage-story-rows { display: flex; flex-direction: column; gap: 8px; }
+.voyage-story-pick .d-flex { gap: 12px; }
+.voyage-story-pick .d-flex > div { min-width: 0; }
+.voyage-story-pick .voyage-story-got { margin: 0; }
+.voyage-story-pickbtn, .voyage-story-pick .d-flex > div + * { flex: none; text-align: center; }
+/* On a phone a row's button drops under its text, full width (the user, 18 Dec 2026). */
+@media (max-width: 575.98px) {
+  .voyage-story-pick .d-flex { flex-wrap: wrap; gap: 8px; }
+  .voyage-story-pick .d-flex > div { flex: 1 1 100%; }
+  .voyage-story-pick .d-flex > div + * { flex: 1 1 100%; }
+  .voyage-story-pick .d-flex > div + span { text-align: left; }
+  /* The water row the same way: its name and mark on the first line, the bar under them, full width. */
+  .voyage-story-water > b { order: 1; margin-left: auto; }
+  .voyage-help-body .voyage-story-water .voyage-head-bar { order: 2; flex: 1 1 100%; width: auto; }
+}
+.voyage-story-water { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.voyage-story-water .voyage-help-head { margin-bottom: 0; }
+.voyage-story-water .voyage-head-bar { width: 96px; }
+.voyage-help-body .voyage-story-said { font-weight: 600; margin-top: 12px; }
 .voyage-story-card { flex: 1; display: flex; flex-direction: column; gap: 6px; }
 .voyage-story-card-book { font-size: .8rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--voyage-label); }
 .voyage-story-card-book > .fa { margin-right: 6px; }

@@ -62,7 +62,11 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       });
       // The storyline's pill opens its tab in the Captain's Journal.
       const storyRow = part('story-row');
-      const openStory = (e) => { if (e.target instanceof Element && e.target.closest('[data-voyage-story="open"]') !== null) state.story?.openBook?.(); };
+      const openStory = (e) => {
+        if (!(e.target instanceof Element)) return;
+        if (e.target.closest('[data-voyage-story="open"]') !== null) state.story?.openBook?.();
+        else if (e.target.closest('[data-voyage-story="plan"]') !== null) state.story?.planStep?.();
+      };
       if (storyRow !== null) storyRow.onclick = openStory;
       const storyCard = part('story-card');
       if (storyCard !== null) storyCard.onclick = openStory;

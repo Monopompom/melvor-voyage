@@ -157,7 +157,7 @@ test('the yard note takes 200,000 GP off the longboat once, after I.4, and nothi
 
 test('paying I.4 clears the passage link; the pill prefers Act I over a trailing Day 7', () => {
   let s = play(S.defaultStory(), WEEK_EVENTS.slice(0, 6)).s;
-  assert.deepEqual(S.pill(s, OPEN), { kind: 'act', id: 'i1', n: 1, of: 4 });
+  assert.deepEqual(S.pill(s, OPEN), { kind: 'act', act: 1, id: 'i1', n: 1, of: 4 });
   assert.equal(S.pill(s, { level: 1, hull: 0 }).id, 'p7', 'a door never opened shows Day 7');
   s = S.setPass(s, 'fare_kit');
   assert.equal(s.pass, 'fare_kit');
@@ -166,15 +166,15 @@ test('paying I.4 clears the passage link; the pill prefers Act I over a trailing
   assert.equal(s.pass, null);
 });
 
-test('the pill: counted lessons show their progress, the shut door its level, nothing when all is done', () => {
+test('the pill: counted lessons show their progress, the shut door its level, then the next act\'s door', () => {
   let s = play(S.defaultStory(), WEEK_EVENTS.slice(0, 2)).s;
   s = S.note(s, { k: 'steps', land: 4, sea: 0 }).story;
   assert.deepEqual(S.pill(s, {}), { kind: 'week', id: 'p3', n: 3, of: 7, prog: 4, need: 10 });
   s = S.skipWeek(s);
-  assert.deepEqual(S.pill(s, { level: 3, hull: 0 }), { kind: 'wait', level: 15, hull: 1 });
+  assert.deepEqual(S.pill(s, { level: 3, hull: 0 }), { kind: 'wait', act: 1, level: 15, hull: 1 });
   s = play(S.settle(s, OPEN).story, [{ k: 'at', poi: 'BeginningPort', known: true }, { k: 'tickets', poi: 'OldVillage' },
     { k: 'at', poi: 'BeaconPort', known: true }, { k: 'kit' }], OPEN).s;
-  assert.equal(S.pill(s, OPEN), null);
+  assert.deepEqual(S.pill(s, OPEN), { kind: 'wait', act: 2, level: 30, hull: 2, board: false }, 'then Act II\'s door');
 });
 
 test('the ledger marks each step done, past, now, ready or later', () => {
@@ -213,8 +213,51 @@ test("Act I's places and Kit's route exist on the map, and every reward is a san
   for (const p of [...Object.values(S.PLACES), S.KIT.from, S.KIT.to]) assert.ok(pois.has(p), p);
   for (const id of [...S.WEEK, ...S.ACT1]) {
     assert.ok(Array.isArray(S.REWARDS[id]), id);
-    for (const g of S.REWARDS[id]) assert.equal(Object.keys(g).filter((k) => k !== 'n').length, 1, `${id} ${JSON.stringify(g)}`);
+    for (const g of S.grantsFor(S.withSeed(S.defaultStory(), 12345), id)) assert.equal(Object.keys(g).filter((k) => k !== 'n').length, 1, `${id} ${JSON.stringify(g)}`);
   }
+});
+
+test("Act I pays a quarter to a half of each of the longboat's goods, rolled once per character", async () => {
+  const { UPGRADES } = await import('../src/ship-model.mjs');
+  const bill = new Map(UPGRADES.longboat.items.map((x) => [x.id, x.quantity]));
+  const shares = S.ACT1.flatMap((id) => S.REWARDS[id].filter((g) => g.lo !== undefined));
+  assert.deepEqual(shares.map((g) => g.item).sort(), [...bill.keys()].sort(), 'every good of the bill, once');
+  for (const g of shares) {
+    assert.equal(g.lo, Math.ceil(bill.get(g.item) / 4), `${g.item} lo`);
+    assert.equal(g.hi, Math.floor(bill.get(g.item) / 2), `${g.item} hi`);
+  }
+  const seen = new Map();
+  for (let n = 1; n <= 400; n++) {
+    const s = S.withSeed(S.defaultStory(), n * 7919);
+    for (const id of S.ACT1) {
+      for (const [i, g] of S.grantsFor(s, id).entries()) {
+        const r = S.REWARDS[id][i];
+        if (r.lo === undefined) continue;
+        assert.ok(Number.isInteger(g.n) && g.n >= r.lo && g.n <= r.hi, `${id} ${g.n}`);
+        const k = `${id}.${i}`;
+        if (!seen.has(k)) seen.set(k, new Set());
+        seen.get(k).add(g.n);
+      }
+    }
+  }
+  for (const [k, v] of seen) {
+    const r = S.REWARDS[k.split('.')[0]][Number(k.split('.')[1])];
+    assert.ok(v.has(r.lo) && v.has(r.hi), `${k} reaches both ends`);
+  }
+});
+
+test("the roll seed is set once, kept through a save, and the same seed pays the same", () => {
+  const s = S.withSeed(S.defaultStory(), 987654);
+  assert.equal(s.seed, 987654);
+  assert.equal(S.withSeed(s, 5).seed, 987654, 'never rolled again');
+  assert.equal(S.cleanStory(JSON.parse(JSON.stringify(s))).seed, 987654);
+  assert.equal(S.cleanStory({ seed: -3 }).seed, 0);
+  assert.deepEqual(S.grantsFor(s, 'i1'), S.grantsFor(S.cleanStory(s), 'i1'));
+  // What settle pays is what the card showed.
+  let t = { ...s, open1: true, st: { ...Object.fromEntries(S.WEEK.map((id) => [id, 'skip'])) }, skip: true, got: { i1: true } };
+  t = S.cleanStory(t);
+  const r = S.settle(t, OPEN);
+  assert.deepEqual(r.paid.find((p) => p.id === 'i1').grants, S.grantsFor(s, 'i1'));
 });
 
 test('the save (v39): a story record, an older save starts with an empty one, and it survives a save and load', () => {
@@ -229,4 +272,149 @@ test('the save (v39): a story record, an older save starts with an empty one, an
   const again = loadSave(serializeSave({ ...defaultSave(), story })).save;
   assert.deepEqual(S.cleanStory(again.story), story);
   assert.deepEqual(loadSave(serializeSave({ ...defaultSave(), story: 'junk' })).save.story, {});
+});
+
+// ---- Act II, the Long Run ---------------------------------------------------------------------------------------------
+const ACT1_DONE = () => S.cleanStory({ ...S.withSeed(S.defaultStory(), 4242), skip: true, open1: true,
+  st: { ...Object.fromEntries(S.WEEK.map((id) => [id, 'skip'])), i1: 'paid', i2: 'paid', i3: 'paid', i4: 'paid' } });
+const OPEN2 = { level: 30, hull: 2, board: true };
+
+test("Act II's door: Act I done, Voyage 30, a longboat and the home board open; once open it stays", () => {
+  const s = ACT1_DONE();
+  assert.equal(S.act2Open(s, { level: 29, hull: 2, board: true }), false);
+  assert.equal(S.act2Open(s, { level: 30, hull: 1, board: true }), false);
+  assert.equal(S.act2Open(s, { level: 30, hull: 2, board: false }), false);
+  assert.equal(S.act2Open(S.cleanStory({ ...s, st: { ...s.st, i4: undefined } }), OPEN2), false, 'Act I first');
+  assert.deepEqual(S.pill(s, { level: 30, hull: 2, board: false }), { kind: 'wait', act: 2, level: 30, hull: 2, board: false });
+  const r = S.settle(s, OPEN2);
+  assert.equal(r.story.open2, true);
+  assert.equal(S.act2Step(r.story, { level: 1, hull: 0, board: false }), 'ii1', 'stays open');
+  assert.deepEqual(S.pill(r.story, OPEN2), { kind: 'act', act: 2, id: 'ii1', n: 1, of: 5 });
+});
+
+test("Act II's steps count only while shown, in order, and pay a share of the brig's goods", async () => {
+  const { BIG_SHIPS } = await import('../src/ship-model.mjs');
+  let s = S.settle(ACT1_DONE(), OPEN2).story;
+  // Out of turn: nothing.
+  let r = play(s, [{ k: 'parcel' }, { k: 'tin' }, { k: 'rocks' }, { k: 'wreck' }], OPEN2);
+  assert.deepEqual(r.paid, []);
+  // Another run's delivery is not the grate.
+  r = play(r.s, [{ k: 'cargo', id: 'BeaconPort.1.r3' }], OPEN2);
+  assert.deepEqual(r.paid, []);
+  r = play(r.s, [{ k: 'cargo', id: S.GRATE.id }, { k: 'parcel' }, { k: 'tin' }, { k: 'rocks' }, { k: 'wreck' }], OPEN2);
+  assert.deepEqual(r.paid, S.ACT2);
+  assert.deepEqual(S.pill(r.s, OPEN2), { kind: 'wait', act: 3, level: S.ACT3_LEVEL, hull: S.ACT3_HULL }, "Act III's door next");
+  const bill = new Map(BIG_SHIPS.brig.items.map((x) => [x.id, x.quantity]));
+  for (const id of S.ACT2) {
+    for (const g of S.REWARDS[id].filter((x) => x.lo !== undefined)) {
+      assert.ok(bill.has(g.item), `${id} pays toward the brig: ${g.item}`);
+      assert.equal(g.lo, Math.ceil(bill.get(g.item) / 4), `${id} lo`);
+      assert.equal(g.hi, Math.floor(bill.get(g.item) / 2), `${id} hi`);
+    }
+  }
+  const ledger = S.ledger(r.s, OPEN2);
+  assert.deepEqual(ledger.act2.map((x) => x.state), ['done', 'done', 'done', 'done', 'done']);
+});
+
+test("Act II's record: the metal, the parcel and the map survive a save; junk is dropped", () => {
+  let s = S.setGrate(S.defaultStory(), 'steel');
+  s = S.setParcel(s, ['bows', 'bows', 'fuel', 'boots', 'gold']);
+  s = S.setTin(s);
+  const back = S.cleanStory(JSON.parse(JSON.stringify(s)));
+  assert.equal(back.grate, 'steel');
+  assert.deepEqual(back.parcel, ['bows', 'fuel']);
+  assert.equal(back.tin, true);
+  assert.equal(S.cleanStory({ grate: 'gold', parcel: 'x', tin: 'yes' }).grate, null);
+  assert.deepEqual(S.cleanStory({ parcel: 'x' }).parcel, []);
+  assert.equal(S.setGrate(S.defaultStory(), 'mithril').grate, null);
+});
+
+test('a supply takes the first option the bank fills, a potion counts its tiers together, lowest first', () => {
+  const [I, II] = S.SUPPLIES.cook[0].items;
+  assert.equal(S.supplyOption('bows', { 'melvorF:Normal_Shortbow_U': 2100 }).n, 2100);
+  assert.equal(S.supplyOption('bows', { 'melvorF:Maple_Shortbow_U': 1800, 'melvorF:Normal_Shortbow_U': 5000 }).n, 1800);
+  assert.equal(S.supplyOption('bows', { 'melvorF:Maple_Shortbow_U': 1799, 'melvorF:Normal_Shortbow_U': 2099 }), undefined);
+  const n = S.SUPPLIES.cook[0].n;
+  const have = { [I]: n - 100, [II]: 150 };
+  const o = S.supplyOption('cook', have);
+  assert.deepEqual(S.supplyTake(o, have), [{ item: I, n: n - 100 }, { item: II, n: 100 }]);
+  assert.deepEqual(S.supplyTake(o, { [I]: 10 }), [], 'short: takes nothing');
+  assert.equal(Object.keys(S.SUPPLIES).length >= S.PARCEL + 1, true, 'a choice');
+});
+
+test("Bess's tin has one answer on the map, a beach the dig can reach", async () => {
+  const T = await import('../src/treasure-model.mjs');
+  const P = T.prepare(hexes);
+  const facts = S.TIN.facts.map(T.cleanFact);
+  assert.ok(facts.every((x) => x !== undefined));
+  const a = T.answers(facts, P);
+  assert.deepEqual(a.map((h) => [h.q, h.r]), [[S.TIN.q, S.TIN.r]]);
+  assert.ok(T.diggable(a[0]));
+  const wreck = hexes.find((h) => h.q === S.WRECK.q && h.r === S.WRECK.r);
+  assert.equal(wreck.t, 'water', 'the wreck lies at sea');
+  const pois = new Set(hexes.filter((h) => h.poi !== undefined).map((h) => h.poi));
+  for (const p of [...Object.values(S.PLACES2), S.GRATE.from, S.GRATE.to]) assert.ok(pois.has(p), p);
+});
+
+const OPEN3 = { level: 45, hull: 3 };
+const ACT2_DONE = () => {
+  const s = S.settle(ACT1_DONE(), OPEN2).story;
+  return play(s, [{ k: 'cargo', id: S.GRATE.id }, { k: 'parcel' }, { k: 'tin' }, { k: 'rocks' }, { k: 'wreck' }], OPEN2).s;
+};
+
+test("Act III's door: Act II done, Voyage 45 and a brig or better; once open it stays", () => {
+  const s = ACT2_DONE();
+  assert.equal(S.act3Open(s, { level: 44, hull: 3 }), false);
+  assert.equal(S.act3Open(s, { level: 45, hull: 2 }), false, 'a longboat does not sail under cloud');
+  assert.equal(S.act3Open(S.cleanStory({ ...s, st: { ...s.st, ii5: undefined } }), OPEN3), false, 'Act II first');
+  assert.deepEqual(S.pill(s, { level: 45, hull: 2 }), { kind: 'wait', act: 3, level: 45, hull: 3 });
+  const r = S.settle(s, OPEN3);
+  assert.equal(r.story.open3, true);
+  assert.equal(S.act3Step(r.story, { level: 1, hull: 0 }), 'iii1', 'stays open');
+  assert.deepEqual(S.pill(r.story, OPEN3), { kind: 'act', act: 3, id: 'iii1', n: 1, of: 5 });
+  assert.equal(S.cleanStory(JSON.parse(JSON.stringify(r.story))).open3, true, 'kept through a save');
+});
+
+test("Act III's steps count only while shown, in order: the known tower, then the live side's events", () => {
+  let s = S.settle(ACT2_DONE(), OPEN3).story;
+  let r = play(s, [{ k: 'promise' }, { k: 'watch' }, { k: 'keeper' }, { k: 'sign' }], OPEN3);
+  assert.deepEqual(r.paid, [], 'out of turn: nothing');
+  r = play(r.s, [{ k: 'at', poi: 'WesternLighthouse', known: false }, { k: 'at', poi: 'BeaconPort', known: true }], OPEN3);
+  assert.deepEqual(r.paid, [], 'a tower in fog or another place');
+  r = play(r.s, [{ k: 'at', poi: 'WesternLighthouse', known: true }, { k: 'watch' }, { k: 'promise' }, { k: 'watch' }, { k: 'keeper' }, { k: 'sign' }], OPEN3);
+  assert.deepEqual(r.paid, S.ACT3);
+  assert.equal(S.pill(r.s, OPEN3), null, 'nothing left');
+  assert.deepEqual(S.ledger(r.s, OPEN3).act3.map((x) => x.state), ['done', 'done', 'done', 'done', 'done']);
+  s = r.s;
+  assert.equal(S.keeperPace(s), S.KEEPER_PACE);
+  assert.equal(S.keeperPace(S.settle(ACT2_DONE(), OPEN3).story), 0, 'nothing before the signature');
+});
+
+test("Act III pays a quarter to a half of each of the galleon's goods, then the title", async () => {
+  const { UPGRADES } = await import('../src/ship-model.mjs');
+  const bill = new Map(UPGRADES.galleon.items.map((x) => [x.id, x.quantity]));
+  const shares = S.ACT3.flatMap((id) => S.REWARDS[id].filter((g) => g.lo !== undefined));
+  assert.deepEqual(shares.map((g) => g.item).sort(), [...bill.keys()].sort(), 'every good of the bill, once');
+  for (const g of shares) {
+    assert.equal(g.lo, Math.ceil(bill.get(g.item) / 4), `${g.item} lo`);
+    assert.equal(g.hi, Math.floor(bill.get(g.item) / 2), `${g.item} hi`);
+  }
+  assert.deepEqual(S.REWARDS.iii5, [{ keeper: S.KEEPER_PACE }]);
+  for (const id of S.ACT3) for (const g of S.grantsFor(S.withSeed(S.defaultStory(), 4242), id)) assert.equal(Object.keys(g).filter((k) => k !== 'n').length, 1, `${id} ${JSON.stringify(g)}`);
+});
+
+test("Act III's places: the tower and home on the map; the picket and the watch are sea hexes off it", () => {
+  const at = new Map(hexes.map((h) => [`${h.q},${h.r}`, h]));
+  const pois = new Set(hexes.filter((h) => h.poi !== undefined).map((h) => h.poi));
+  for (const p of [...Object.values(S.PLACES3), S.MARA.to]) assert.ok(pois.has(p), p);
+  for (const h of [S.PICKET, S.WATCH]) {
+    const x = at.get(`${h.q},${h.r}`);
+    assert.ok(x !== undefined && x.poi === undefined, `${h.q},${h.r} is a hex with no place`);
+  }
+});
+
+test('pending grants keep up to PEND_MAX', () => {
+  const g = Array.from({ length: 40 }, (_, i) => ({ item: `x${i}`, n: 1 }));
+  assert.equal(S.queue(S.defaultStory(), g).pend.length, S.PEND_MAX);
+  assert.equal(S.cleanStory({ pend: g }).pend.length, S.PEND_MAX);
 });

@@ -2486,13 +2486,13 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
    * spread; `guide` opens that page; `back` (a function) adds "Back to the lock" on a guide page. `from` ({ x, y } on
    * screen) is where the cover grows from when it plays, for a button that is gone by then (the welcome's).
    */
-  const open = ({ tab, chapter, guide, entry, back, from } = {}) => {
+  const open = ({ tab, chapter, guide, entry, back, from, right } = {}) => {
     try {
       const wasOpen = view.open;
       if (journal() === undefined && tab !== 'how' && chapter === undefined) { tab = 'how'; }
       if (root === undefined) build();
       clearMarks();
-      let onRight = false;
+      let onRight = right === true;
       if (chapter !== undefined) { view.tab = 'how'; const i = chapters().indexOf(chapter); view.spread = i < 0 ? 0 : jm.chapterSpread(i); onRight = i % 2 === 1; }
       else if (guide !== undefined) { view.tab = 'guide'; view.guide = guide; }
       else if (entry !== undefined) { view.tab = 'resources'; view.entry = entry; }

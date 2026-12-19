@@ -45,7 +45,9 @@ export async function register(ctx, { G, onLanguage, log }) {
 export function install(ctx, { state, G, log }) {
   const skill = () => state.voyageSkill?.();
   const player = () => game.combat?.player;
-  const read = (id) => { try { return player()?.modifiers?.getValue(`voyage:${id}`, ModifierQuery.EMPTY) ?? 0; } catch { return 0; } };
+  // Keeper of a Berth (the storyline's III.5) adds its points of travel pace before the cap, as gear does.
+  const keeper = (id) => { if (id !== 'paceCut') return 0; try { return state.story?.keeperPace?.() ?? 0; } catch { return 0; } };
+  const read = (id) => { try { return (player()?.modifiers?.getValue(`voyage:${id}`, ModifierQuery.EMPTY) ?? 0) + keeper(id); } catch { return 0; } };
   const effects = () => G.effects(read);
   const SUMMON_SLOTS = ['melvorD:Summon1', 'melvorD:Summon2'];
 

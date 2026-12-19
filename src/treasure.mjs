@@ -117,9 +117,13 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
   const gradeOf = (item) => (item?.id?.startsWith?.('voyage:') ? T.gradeOfItem(item.id) : undefined);
   const itemName = (grade) => mapItem(grade)?.name ?? getLangString(`MOD_VOY_ITEM_${T.MAP_ITEMS[grade].toUpperCase()}_NAME`);
   /** A map held's name: "Torn Map no. 3". */
-  const mapName = (m) => t('MOD_VOY_MAP_NAME', { name: itemName(m.grade), n: m.id.replace(/^m/, '') });
+  const mapName = (m) => storyName(m) ?? t('MOD_VOY_MAP_NAME', { name: itemName(m.grade), n: m.id.replace(/^m/, '') });
+  /** The storyline's map (src/story.mjs, II.3) goes by its own name, with no number. */
+  const storyName = (m) => { try { return state.story?.mapName?.(m.id); } catch { return undefined; } };
   /** The same name in two lines, the map's number always on the second: ["Torn Map", "no. 3"] (the user, 28 Nov 2026). */
   const mapNameLines = (m) => {
+    const own = storyName(m);
+    if (own !== undefined) return [own];
     const mark = '\u0001';
     const whole = t('MOD_VOY_MAP_NAME', { name: mark, n: m.id.replace(/^m/, '') });
     const at = whole.indexOf(mark);
@@ -135,6 +139,20 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     game.bank.addItem(item, 1, false, true, true, true, 'Voyage');
     log(`treasure: ${item.id} found (${why})`);
     return item;
+  };
+  /**
+   * The storyline's map (II.3): put among the maps held, read already (no item, no Cartography level), unless one of
+   * that id is held. False when the case is full (MAX_HELD): the story offers it again.
+   */
+  const giveStory = (spec) => {
+    const mm = maps();
+    if (mm === undefined) return false;
+    if (mm.held.some((m) => m.id === spec.id)) return true;
+    if (mm.held.length >= T.MAX_HELD) return false;
+    mm.held.push({ id: spec.id, grade: spec.grade, q: spec.q, r: spec.r, facts: spec.facts.map((x) => ({ ...x })), dug: [], at: gameNow() });
+    log(`treasure: story map ${spec.id} held`);
+    changed();
+    return true;
   };
   /** A cargo delivered at `poi`: a wrecked sea gives a map now and then, of the sea's grade. */
   const rollWreck = (poi) => {
@@ -428,6 +446,15 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     if (m === undefined) { if (mm !== undefined) delete mm.dig; return; }
     const out = T.digOutcome(m, d);
     delete mm.dig;
+    // The storyline's map: found, the story takes it (no prize, no guard); fallen apart, the story offers it again.
+    if (out !== 'nothing' && state.story?.mapName?.(m.id) !== undefined) {
+      mm.held = mm.held.filter((x) => x.id !== m.id);
+      changed();
+      if (out === 'apart') popup(mapName(m), mapItem(m.grade)?.media, [{ body: [{ html: esc(t('MOD_VOY_MAP_APART', { n: `${T.MAX_WRONG}` })) }] }]);
+      log(`treasure: story map ${m.id} ${out}`);
+      try { state.story?.mapDone?.(m.id, out); } catch (e) { log('story map failed', e); }
+      return;
+    }
     if (out === 'nothing') {
       m.dug.push([d.q, d.r]);
       notify(t('MOD_VOY_MAP_DUG_NOTHING', { name: mapName(m), n: `${T.MAX_WRONG - m.dug.length}` }), 'info');
@@ -625,7 +652,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
 
   const api = {
     T,
-    held, mapById, mapName, mapNameLines, itemName, factText, clueHtml, isOld, read, readWhy, giveMap, rollWreck,
+    held, mapById, mapName, mapNameLines, itemName, factText, clueHtml, isOld, read, readWhy, giveMap, giveStory, rollWreck,
     /** A held map's map: 'abyss' for one read there, undefined for the world map's. */
     mapOf,
     gradeOfItem: T.gradeOfItem, maxWrong: T.MAX_WRONG, art: (grade) => ctx.getResourceUrl(MAP_ART[grade] ?? MAP_ART[1]),

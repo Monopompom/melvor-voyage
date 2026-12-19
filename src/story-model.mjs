@@ -9,6 +9,18 @@
 //
 // Act I opens at Voyage 15 with a dinghy or better, once the sixth lesson is closed (or the week skipped). Its steps
 // are played in order, each only while it is the step shown; an older save never skips them. Day 7 may trail Act I.
+//
+// Act II, the Long Run, opens once Act I is done, at Voyage 30 with a longboat or better and the Beginning Port cargo
+// board open (a dungeon near it cleared). Its five steps go in order as Act I's: a crate of the smith's winter order
+// carried to Beacon Port (the yard keeps the rest of the order), two supplies left for the rescue crews at Western
+// Lighthouse, Bess's tin dug up on the beach, Kit's drawing of the last boat ("No more aboard"), and the wreck of the
+// Kettle, where the chest goes over the side to make room.
+//
+// Act III, the last lighthouse, opens once Act II is done, at Voyage 45 with a brig or better (a ship that sails under
+// cloud). Five steps in order: the night orders at Western Lighthouse, Vane's word at his picket (aboard the ship), the
+// watch under cloud (aboard), Mara carried home as an ordinary paying passenger, and the captain's ship put down in
+// Nell's book at Beginning Port. It pays toward the galleon's goods as Acts I and II pay toward their hulls, and ends
+// with Keeper of a Berth: a title and 3 points of travel pace, inside the cap.
 
 export const VERSION = 1;
 /** The seven lessons of the week, in order. */
@@ -32,10 +44,67 @@ export const KIT = { id: 'fare_kit', name: 'Kit', from: 'BeaconPort', to: 'Begin
 /** Kit's yard note: GP off the longboat, once. */
 export const YARD_NOTE = 200000;
 export const YARD_HULL = 'longboat';
+/** Act II opens at this Voyage level with a vessel of this tier or better (a longboat), and the home board open. */
+export const ACT2_LEVEL = 30;
+export const ACT2_HULL = 2;
+/** Act II's steps, in order. */
+export const ACT2 = ['ii1', 'ii2', 'ii3', 'ii4', 'ii5'];
+/** Where each of Act II's steps is played: a place's POI id, or a hex of the world map. */
+export const PLACES2 = { ii1: 'BeginningPort', ii2: 'WesternLighthouse' };
+export const BEACH = { q: 2, r: 19 };
+export const WRECK = { q: 2, r: 21 };
+/**
+ * II.1, the smith's winter order: the yard at Beginning Port keeps `yard` of one metal, and one crate of 50 more goes to
+ * Beacon Port as a story run (`GRATE.id`, the board's own rules and pay). About an hour of a mid-game player's output
+ * (18 Dec 2026, the user: "small requirement amount?"). The cheaper metals come in bigger amounts.
+ */
+export const GRATE = { id: 'fare_grate', from: 'BeginningPort', to: 'BeaconPort', crate: 50 };
+export const METALS = {
+  steel: { item: 'melvorD:Steel_Bar', yard: 1750 },
+  bars: { item: 'melvorD:Iron_Bar', yard: 2050 },
+  ore: { item: 'melvorD:Iron_Ore', yard: 1450 },
+};
+/**
+ * II.2, the rescue crews' supplies: the captain leaves two different ones (the user, 18 Dec 2026: "Two supplies").
+ * Each is about an hour of its skill's output; a supply takes the first of its options the bank can fill, and an
+ * option's items count together (a potion's four tiers).
+ */
+export const SUPPLIES = {
+  boots: [{ items: ['melvorD:Leather_Boots'], n: 1200 }],
+  bows: [{ items: ['melvorF:Maple_Shortbow_U'], n: 1800 }, { items: ['melvorF:Normal_Shortbow_U'], n: 2100 }],
+  cook: [{ items: ['melvorF:Generous_Cook_Potion_I', 'melvorF:Generous_Cook_Potion_II', 'melvorF:Generous_Cook_Potion_III', 'melvorF:Generous_Cook_Potion_IV'], n: 300 }],
+  fuel: [{ items: ['melvorD:Maple_Logs'], n: 750 }, { items: ['melvorD:Normal_Logs'], n: 1800 }],
+};
+export const PARCEL = 2;
+/** Act III opens at this Voyage level with a vessel of this tier or better (a brig: it sails under cloud). */
+export const ACT3_LEVEL = 45;
+export const ACT3_HULL = 3;
+/** Act III's steps, in order. */
+export const ACT3 = ['iii1', 'iii2', 'iii3', 'iii4', 'iii5'];
+/** Where Act III's steps are played: Western Lighthouse's tower, Vane's picket at sea, the watch under cloud, home. */
+export const PLACES3 = { iii1: 'WesternLighthouse', iii5: 'BeginningPort' };
+export const PICKET = { q: 3, r: 21 };
+export const WATCH = { q: 3, r: 24 };
+/** Mara's passage, III.4: from the watch to Beginning Port, an ordinary passenger's fare, deadline and XP. */
+export const MARA = { id: 'fare_keeper', name: 'Mara', to: 'BeginningPort' };
+/** Keeper of a Berth, III.5: points of travel pace (paceCut), added before the gear cap. */
+export const KEEPER_PACE = 3;
+/** II.3, Bess's tin: a grade 1 story map with one answer, two hexes south-east of Western Lighthouse on the beach. */
+export const TIN = {
+  id: 'fare_tin', grade: 1, q: BEACH.q, r: BEACH.r,
+  facts: [{ k: 'class', t: 'beach' }, { k: 'dir', place: 'WesternLighthouse', dir: 'SE' }, { k: 'from', place: 'WesternLighthouse', d: 2 }],
+};
+
 /** States of a closed step. */
 export const CLOSED = ['paid', 'hist', 'skip', 'off'];
 
-/** What each step pays when it is reached (no back pay for 'hist', 'skip', 'off'). */
+/**
+ * What each step pays when it is reached (no back pay for 'hist', 'skip', 'off'). An item is { item, n } or, for a
+ * share of the next hull's bill, { item, lo, hi }: one amount from lo to hi, rolled once per character (the story's
+ * seed), so the card shows what the step will pay and a reload never rolls again (grantsFor). Act I pays toward the
+ * longboat's goods (300 Oak Logs, 25 Pitch, 50 Iron Bars, 50 Big Bones): a quarter to a half of each (18 Dec 2026,
+ * the user: "pay randomly from 25-50%").
+ */
 export const REWARDS = {
   p1: [{ item: 'melvorD:Shrimp', n: 20 }],
   p2: [{ item: 'melvorD:Normal_Logs', n: 25 }],
@@ -44,20 +113,68 @@ export const REWARDS = {
   p5: [{ card: 'hardport' }],
   p6: [{ item: 'voyage:Sack', n: 4 }, { chart: 'BeaconPort' }],
   p7: [{ gp: 2000 }],
-  i1: [{ item: 'melvorD:Normal_Logs', n: 10 }],
-  i2: [{ item: 'melvorD:Shrimp', n: 10 }],
-  i3: [],
-  i4: [{ item: 'voyage:Crate', n: 1 }, { yard: YARD_NOTE }],
+  i1: [{ item: 'melvorD:Oak_Logs', lo: 75, hi: 150 }],
+  i2: [{ item: 'voyage:Pitch', lo: 7, hi: 12 }],
+  i3: [{ item: 'melvorD:Iron_Bar', lo: 13, hi: 25 }],
+  i4: [{ item: 'melvorD:Big_Bones', lo: 13, hi: 25 }, { item: 'voyage:Crate', n: 1 }, { yard: YARD_NOTE }],
+  // Act II pays toward the brig's goods (400 Teak Logs, 100 Steel Bars, 75 Pitch, 250 Big Bones), a quarter to a half
+  // of each. The tin holds 25 casts of Superheat II (Magic 25: a Nature, three Earth and three Fire Runes a cast, two
+  // bars from one ore's worth): 50 Steel Bars smelted from the captain's own 25 Iron Ore and 50 Coal. The two Air Runes
+  // in the scene are the stones Kit put on each man, a keepsake, not pay.
+  ii1: [{ item: 'voyage:Pitch', lo: 19, hi: 37 }],
+  ii2: [{ item: 'melvorD:Teak_Logs', lo: 100, hi: 200 }],
+  ii3: [{ item: 'melvorF:Nature_Rune', n: 25 }, { item: 'melvorD:Earth_Rune', n: 75 }, { item: 'melvorD:Fire_Rune', n: 75 }],
+  ii4: [{ item: 'melvorD:Steel_Bar', lo: 25, hi: 50 }],
+  ii5: [{ item: 'melvorD:Big_Bones', lo: 63, hi: 125 }, { item: 'voyage:Galley_Stove', n: 1 }],
+  // Act III pays toward the galleon's goods (500 Yew Logs, 150 Mithril Bars, 150 Pitch, 550 Big Bones), a quarter to a
+  // half of each; its last step gives the title (Keeper of a Berth and its pace, kept in the story record).
+  iii1: [{ item: 'melvorD:Yew_Logs', lo: 125, hi: 250 }],
+  iii2: [{ item: 'melvorD:Mithril_Bar', lo: 38, hi: 75 }],
+  iii3: [{ item: 'voyage:Pitch', lo: 38, hi: 75 }],
+  iii4: [{ item: 'melvorD:Big_Bones', lo: 138, hi: 275 }],
+  iii5: [{ keeper: KEEPER_PACE }],
 };
 
 /** The event that earns each step. */
+const EARNS3 = { iii2: 'promise', iii3: 'watch', iii4: 'keeper', iii5: 'sign' };
 const EARNS = { p1: 'trade', p2: 'load', p3: 'steps', p4: 'steps', p5: 'fight', p6: 'notice', p7: 'cargo', i2: 'tickets', i4: 'kit' };
 
 export function defaultStory() {
-  return { v: VERSION, st: {}, got: {}, prog: {}, skip: false, seeded: false, open1: false, pass: null, yard: false, pend: [] };
+  return { v: VERSION, st: {}, got: {}, prog: {}, skip: false, seeded: false, open1: false, pass: null, yard: false, pend: [], seed: 0, open2: false, grate: null, parcel: [], tin: false, open3: false, hat: false };
 }
 
-const isStep = (id) => WEEK.includes(id) || ACT1.includes(id);
+/** The largest roll seed (a positive 31-bit integer); 0 means none yet. */
+export const SEED_MAX = 0x7fffffff;
+
+/** The story with its roll seed set, if it has none: n from the live side's random roll (1 to SEED_MAX). */
+export function withSeed(story, n) {
+  const s = copy(story);
+  if (s.seed === 0) s.seed = int(n, SEED_MAX);
+  return s;
+}
+
+/** A number from 0 to 1, fixed by the seed and the step id (mulberry32 over an FNV-1a hash). */
+function roll(seed, id) {
+  let h = 2166136261 ^ seed;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  let t = (h + 0x6d2b79f5) >>> 0;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+/** A step's rewards for this character: every { lo, hi } share turned into its rolled amount n. */
+export function grantsFor(s, id) {
+  return (REWARDS[id] ?? []).map((g, i) => {
+    if (g.lo === undefined) return { ...g };
+    const n = g.lo + Math.floor(roll(s.seed, `${id}.${i}`) * (g.hi - g.lo + 1));
+    return { item: g.item, n };
+  });
+}
+
+const isStep = (id) => WEEK.includes(id) || ACT1.includes(id) || ACT2.includes(id) || ACT3.includes(id);
+/** Grants waiting for bank room, at most (an act's pays and the next one's can overlap). */
+export const PEND_MAX = 32;
 const int = (n, max) => (Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), max) : 0);
 
 /** A save's story record, cleaned: unknown keys and bad values dropped, a missing record made new. */
@@ -74,7 +191,14 @@ export function cleanStory(raw) {
   s.open1 = raw.open1 === true;
   s.pass = typeof raw.pass === 'string' && raw.pass !== '' ? raw.pass : null;
   s.yard = raw.yard === true;
-  if (Array.isArray(raw.pend)) s.pend = raw.pend.filter(okGrant).slice(0, 20).map((g) => ({ ...g }));
+  if (Array.isArray(raw.pend)) s.pend = raw.pend.filter(okGrant).slice(0, PEND_MAX).map((g) => ({ ...g }));
+  s.seed = int(raw.seed, SEED_MAX);
+  s.open2 = raw.open2 === true;
+  s.grate = typeof raw.grate === 'string' && METALS[raw.grate] !== undefined ? raw.grate : null;
+  if (Array.isArray(raw.parcel)) s.parcel = [...new Set(raw.parcel.filter((x) => typeof x === 'string' && SUPPLIES[x] !== undefined))].slice(0, PARCEL);
+  s.tin = raw.tin === true;
+  s.open3 = raw.open3 === true;
+  s.hat = raw.hat === true;
   return s;
 }
 
@@ -103,6 +227,74 @@ export function act1Open(s, ctx) {
 export function act1Step(s, ctx) {
   if (!act1Open(s, ctx)) return null;
   return ACT1.find((id) => s.st[id] === undefined) ?? null;
+}
+
+/**
+ * Whether Act II's door is open (ctx: { level, hull, board } — board: the Beginning Port cargo board is open). Once
+ * open it stays.
+ */
+export function act2Open(s, ctx) {
+  if (s.open2) return true;
+  return s.st.i4 === 'paid' && (ctx?.level ?? 0) >= ACT2_LEVEL && (ctx?.hull ?? 0) >= ACT2_HULL && ctx?.board === true;
+}
+
+/** Act II's step shown now, or null (not open, or done). */
+export function act2Step(s, ctx) {
+  if (!act2Open(s, ctx)) return null;
+  return ACT2.find((id) => s.st[id] === undefined) ?? null;
+}
+
+/** Whether Act III's door is open (ctx: { level, hull }). Once open it stays. */
+export function act3Open(s, ctx) {
+  if (s.open3) return true;
+  return s.st.ii5 === 'paid' && (ctx?.level ?? 0) >= ACT3_LEVEL && (ctx?.hull ?? 0) >= ACT3_HULL;
+}
+
+/** Act III's step shown now, or null (not open, or done). */
+export function act3Step(s, ctx) {
+  if (!act3Open(s, ctx)) return null;
+  return ACT3.find((id) => s.st[id] === undefined) ?? null;
+}
+
+/** The points of travel pace Keeper of a Berth adds (before the gear cap): KEEPER_PACE once III.5 is paid. */
+export const keeperPace = (s) => (s?.st?.iii5 === 'paid' ? KEEPER_PACE : 0);
+
+/** The metal chosen for the smith's order: its yard share is paid (II.1's crate may still be retaken). */
+export function setGrate(story, metal) {
+  const s = copy(story);
+  if (METALS[metal] !== undefined) s.grate = metal;
+  return s;
+}
+/** The two supplies left at Western Lighthouse (II.2), in the order picked. */
+export function setParcel(story, list) {
+  const s = copy(story);
+  s.parcel = [...new Set((list ?? []).filter((x) => SUPPLIES[x] !== undefined))].slice(0, PARCEL);
+  return s;
+}
+/** Bess's map handed over (II.3): it stays given; a lost one is given again. */
+export function setTin(story, on = true) {
+  const s = copy(story);
+  s.tin = on === true;
+  return s;
+}
+
+/**
+ * The option of a supply the bank fills now (have: item id → count), or undefined: the first in order that it can.
+ */
+export function supplyOption(key, have) {
+  for (const o of SUPPLIES[key] ?? []) if (o.items.reduce((n, id) => n + (have?.[id] ?? 0), 0) >= o.n) return o;
+  return undefined;
+}
+/** What leaving an option takes from each of its items (the potion tiers lowest first): [{ item, n }]. */
+export function supplyTake(option, have) {
+  const out = [];
+  let left = option.n;
+  for (const id of option.items) {
+    if (left <= 0) break;
+    const n = Math.min(left, have?.[id] ?? 0);
+    if (n > 0) { out.push({ item: id, n }); left -= n; }
+  }
+  return left > 0 ? [] : out;
 }
 
 /**
@@ -144,6 +336,25 @@ export function note(story, ev, ctx) {
       if (s.prog.p4 >= NEED.p4) earn('p4');
     }
   }
+  // Act III, in order: only the step shown counts. III.1 is the known tower; the rest are the live side's events.
+  const step3 = act3Step(s, ctx);
+  if (step3 !== null) {
+    if (step3 === 'iii1' && k === 'at' && ev.known && ev.poi === PLACES3.iii1) earn('iii1');
+    if (k === EARNS3[step3]) {
+      // III.2: whether the captain had beaten Vane by then (his greeting), kept for the book.
+      if (step3 === 'iii2') s.hat = ev.hat === true;
+      earn(step3);
+    }
+  }
+  // Act II, in order: only the step shown counts.
+  const step2 = act2Step(s, ctx);
+  if (step2 !== null) {
+    if (k === 'cargo' && step2 === 'ii1' && ev.id === GRATE.id) earn('ii1');
+    if (k === 'parcel' && step2 === 'ii2') earn('ii2');
+    if (k === 'tin' && step2 === 'ii3') earn('ii3');
+    if (k === 'rocks' && step2 === 'ii4') earn('ii4');
+    if (k === 'wreck' && step2 === 'ii5') earn('ii5');
+  }
   // Act I, in order: only the step shown counts.
   const step = act1Step(s, ctx);
   if (step !== null) {
@@ -168,7 +379,7 @@ export function settle(story, ctx) {
     if (s.got[id]) {
       s.st[id] = 'paid';
       delete s.got[id];
-      paid.push({ id, grants: REWARDS[id].map((g) => ({ ...g })) });
+      paid.push({ id, grants: grantsFor(s, id) });
     } else if (ctx?.off?.has?.(id)) {
       s.st[id] = 'off';
       closed.push(id);
@@ -178,9 +389,21 @@ export function settle(story, ctx) {
   for (let id = act1Step(s, ctx); id !== null && s.got[id]; id = act1Step(s, ctx)) {
     s.st[id] = 'paid';
     delete s.got[id];
-    paid.push({ id, grants: REWARDS[id].map((g) => ({ ...g })) });
+    paid.push({ id, grants: grantsFor(s, id) });
   }
   if (s.st.i4 === 'paid') s.pass = null;
+  if (act2Open(s, ctx)) s.open2 = true;
+  for (let id = act2Step(s, ctx); id !== null && s.got[id]; id = act2Step(s, ctx)) {
+    s.st[id] = 'paid';
+    delete s.got[id];
+    paid.push({ id, grants: grantsFor(s, id) });
+  }
+  if (act3Open(s, ctx)) s.open3 = true;
+  for (let id = act3Step(s, ctx); id !== null && s.got[id]; id = act3Step(s, ctx)) {
+    s.st[id] = 'paid';
+    delete s.got[id];
+    paid.push({ id, grants: grantsFor(s, id) });
+  }
   return { story: s, paid, closed };
 }
 
@@ -232,7 +455,7 @@ export function setPass(story, taskId) {
 /** Grants that could not be paid now (a full bank), kept to pay later. */
 export function queue(story, grants) {
   const s = copy(story);
-  s.pend = [...s.pend, ...grants.filter(okGrant)].slice(0, 20);
+  s.pend = [...s.pend, ...grants.filter(okGrant)].slice(0, PEND_MAX);
   return s;
 }
 export function unqueue(story) {
@@ -243,27 +466,33 @@ export function unqueue(story) {
 }
 
 /**
- * What the head pill shows: { kind: 'week', id, n, of, prog, need } for the lesson shown; { kind: 'act', id, n, of }
- * for Act I's step (preferred over a trailing Day 7); { kind: 'wait', level, hull } while Act I's door is shut after
- * the week; null when there is nothing left to show.
+ * What the head pill shows: { kind: 'week', id, n, of, prog, need } for the lesson shown; { kind: 'act', act, id, n,
+ * of } for an act's step (Act II's first, then Act I's, preferred over a trailing Day 7); { kind: 'wait', act, level,
+ * hull, board? } while an act's door is shut after the one before; null when there is nothing left to show.
  */
 export function pill(s, ctx) {
+  const act3 = act3Step(s, ctx);
+  if (act3 !== null) return { kind: 'act', act: 3, id: act3, n: ACT3.indexOf(act3) + 1, of: ACT3.length };
+  const act2 = act2Step(s, ctx);
+  if (act2 !== null) return { kind: 'act', act: 2, id: act2, n: ACT2.indexOf(act2) + 1, of: ACT2.length };
   const act = act1Step(s, ctx);
   const day = weekStep(s);
-  if (act !== null && (day === null || day === 'p7')) return { kind: 'act', id: act, n: ACT1.indexOf(act) + 1, of: ACT1.length };
+  if (act !== null && (day === null || day === 'p7')) return { kind: 'act', act: 1, id: act, n: ACT1.indexOf(act) + 1, of: ACT1.length };
   if (day !== null) {
     const need = NEED[day] ?? 1;
     const raw = s.prog[day] ?? 0;
     const prog = s.got[day] ? need : day === 'p2' ? bits(raw) : NEED[day] ? raw : 0;
     return { kind: 'week', id: day, n: WEEK.indexOf(day) + 1, of: WEEK.length, prog, need };
   }
-  if (!act1Open(s, ctx)) return { kind: 'wait', level: ACT1_LEVEL, hull: ACT1_HULL };
+  if (!act1Open(s, ctx)) return { kind: 'wait', act: 1, level: ACT1_LEVEL, hull: ACT1_HULL };
+  if (s.st.i4 === 'paid' && !act2Open(s, ctx)) return { kind: 'wait', act: 2, level: ACT2_LEVEL, hull: ACT2_HULL, board: ctx?.board === true };
+  if (s.st.ii5 === 'paid' && !act3Open(s, ctx)) return { kind: 'wait', act: 3, level: ACT3_LEVEL, hull: ACT3_HULL };
   return null;
 }
 
 /** Every step's state for the Journal: 'done' (paid), 'past' (hist, skip, off), 'now', 'ready' (earned, waits its turn), 'later'. */
 export function ledger(s, ctx) {
-  const now = new Set([weekStep(s), act1Step(s, ctx)].filter((x) => x !== null));
+  const now = new Set([weekStep(s), act1Step(s, ctx), act2Step(s, ctx), act3Step(s, ctx)].filter((x) => x !== null));
   const row = (id) => {
     const st = s.st[id];
     if (st === 'paid') return 'done';
@@ -275,5 +504,7 @@ export function ledger(s, ctx) {
   return {
     week: WEEK.map((id) => ({ id, state: row(id), how: s.st[id] ?? null })),
     act1: act1Open(s, ctx) ? ACT1.map((id) => ({ id, state: row(id) })) : [],
+    act2: act2Open(s, ctx) ? ACT2.map((id) => ({ id, state: row(id) })) : [],
+    act3: act3Open(s, ctx) ? ACT3.map((id) => ({ id, state: row(id) })) : [],
   };
 }

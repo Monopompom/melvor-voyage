@@ -14,7 +14,7 @@ import { OUTFIT, LESSER_RELIC, RELICS, MODIFIERS, SKILLCAPE, SUPERIOR_SKILLCAPE 
 import { MODIFIERS as TREE_MODIFIERS } from '../src/tree-model.mjs';
 import { CARDS, TRICKS, BANDS as ENC_BANDS, CHARMS, SUITS, ATTACKS, CAPTAIN_CARDS } from '../src/encounter-model.mjs';
 import { TEXT_ITEMS, TEXT_SHOP } from '../src/lang-merge.mjs';
-import { WEEK, ACT1 } from '../src/story-model.mjs';
+import { WEEK, ACT1, ACT2, ACT3, SUPPLIES } from '../src/story-model.mjs';
 
 const root = new URL('../', import.meta.url);
 const en = JSON.parse(readFileSync(new URL('languages/en.json', root), 'utf8'));
@@ -119,7 +119,9 @@ export const FAMILIES = {
   MOD_VOY_DUTY_IDLE_: ['UNPAID', 'RESTING', 'NOSLOT'],
   MOD_VOY_DUTY_ABOARD_: ['UNPAID', 'RESTING', 'NOSLOT'],
   // the storyline (src/story.mjs): each step's title, goal, line from the book and scene
-  MOD_VOY_STORY_: [...WEEK, ...ACT1].flatMap((id) => ['TITLE', 'GOAL', 'HOOK', 'DONE'].map((x) => `${id.toUpperCase()}_${x}`)),
+  MOD_VOY_STORY_: [...[...WEEK, ...ACT1, ...ACT2, ...ACT3].flatMap((id) => ['TITLE', 'GOAL', 'HOOK', 'DONE'].map((x) => `${id.toUpperCase()}_${x}`)),
+    // Bess's word on each supply left (II.2) and the water's marks in Kit's drawing.
+    ...Object.keys(SUPPLIES).map((k) => `II2_${k.toUpperCase()}`), 'MARK_0', 'MARK_1', 'MARK_2'],
   MOD_VOY_RULE_LABEL_: localIds.filter((id, i) => rules.ruleLabelKey(Object.keys(rules.SKILL_RULES)[i]) !== undefined),
 };
 

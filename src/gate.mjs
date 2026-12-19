@@ -908,9 +908,16 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       const skill = game.skills.getObjectByID(skillId);
       if (table === undefined || skill === undefined) return [];
       const out = [];
+      // The hex's own map: another map's action (an Eternal constellation on the world map) and one of a realm not
+      // yet open are no work here. Before, the arrival list offered them and the game refused them without a word.
+      const pos = state.position();
+      const m = pos === undefined || state.mOf === undefined ? undefined : (state.mOf(pos) === 'abyss' ? 'abyss' : 'world');
       for (const id of Object.keys(table)) {
         const action = skill.actions?.getObjectByID(id);
         if (action === undefined || ((action.level ?? 1) > skill.level) !== later || (action.abyssalLevel ?? 0) > 0) continue;
+        if (action.realm?.isUnlocked === false) continue;
+        const mapOf = state.abyss?.mapOfAction(action);
+        if (mapOf !== undefined && m !== undefined && mapOf !== m) continue;
         if (zoneLocked(action) === undefined) out.push(action);
       }
       if (later) out.sort((a, b) => (a.level ?? 1) - (b.level ?? 1));
