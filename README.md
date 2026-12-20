@@ -278,6 +278,20 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
   rule (notices, charts and rumours too), guide pages that turn up as you meet things, the markets' ledger and maps of where resources are.
   Its Places list where you fought, the ports you used and what you did there, the markets, and the islands you set
   foot on; search them by place, land, monster or what a monster drops.
+- **The storyline, "The fare for Jonas".** A story card under the Wayfinder's Compass shows the step you are on, its
+  goal and what it pays; the Journal's Story tab keeps every scene. It begins with a captain's first week, seven
+  lessons on the page, the map and the ports (an older character finds the ones it has already done behind it, and
+  the week can be skipped). Then three acts on the world map, each opening when you are ready for it:
+  - **Act I, the Old Man's chart** (Voyage 15 and a boat): four steps from the Beginning Port to the Beacon Port and
+    home with Kit. It pays 200,000 GP off the longboat and a quarter to a half of its goods.
+  - **Act II, the Long Run** (a longboat, and a dungeon near the Beginning Port cleared so its cargo board is open):
+    five steps, from a smith's bill and a relief parcel to a cook's tin and a boat on the rocks. It pays toward the
+    brig's goods, the runes for 25 casts of Superheat II, and a Galley Stove.
+  - **Act III, the last lighthouse** (Voyage 45 and a brig): five steps under cloud to the lighthouse watch and Mara's
+    passage home. It pays toward the galleon's goods and ends with Keeper of a Berth: timed voyages take 3% less time.
+
+  Each step pays in the game's own items, a help with the next step, never a carry. With Worker Folks, an Elder and
+  one of your Folks have a line in the scenes.
 - **Your page, your panel.** Drag the Voyage page's blocks by their title (hold a moment on a phone), into the other
   column or across the whole page above or below both, and fold the ones you seldom need; Reset layout puts them
   back. On the map, tap the panel's top line to fold it to a strip; on a phone, hold its triangle to shrink it to a
