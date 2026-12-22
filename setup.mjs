@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-22.853';
+export const BUILD = '2026-12-22.863';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -673,7 +673,7 @@ export async function setup(ctx) {
   let crew;
   try {
     const crewModel = await ctx.loadModule('src/crew-model.mjs');
-    crew = (await ctx.loadModule('src/crew.mjs')).install(ctx, { state, CM: crewModel, shipModel, terrainMod, helpLayout, log });
+    crew = (await ctx.loadModule('src/crew.mjs')).install(ctx, { state, CM: crewModel, shipModel, terrainMod, helpLayout, menuPlace: (await ctx.loadModule('src/walk-model.mjs')).menuPlace, log });
     state.crewModel = crewModel;
   } catch (e) { console.error('[Voyage] the crew failed to load; Folks stay ashore', e); state.crew = undefined; }
   // Crew duties (round 7): Worker Folks jobs worked aboard. A failure: no duties, the crew is carried.
@@ -683,7 +683,7 @@ export async function setup(ctx) {
   } catch (e) { console.error('[Voyage] crew duties failed to load; the crew is carried', e); state.duties = undefined; }
   // Fittings and duties on screen (round 7): slots, pickers, the Set off band. A failure: nothing drawn, the rules hold.
   try {
-    if (state.fittingsModel !== undefined) (await ctx.loadModule('src/fit-ui.mjs')).install(ctx, { state, F: state.fittingsModel, D: state.dutiesModel, shipModel, helpLayout, decimal, log });
+    if (state.fittingsModel !== undefined) (await ctx.loadModule('src/fit-ui.mjs')).install(ctx, { state, F: state.fittingsModel, D: state.dutiesModel, shipModel, helpLayout, menuPlace: (await ctx.loadModule('src/walk-model.mjs')).menuPlace, decimal, log });
   } catch (e) { console.error('[Voyage] the fittings screens failed to load', e); state.fitUi = undefined; }
   // Folks walking alone (phase 6d): the road over known land and the walks in the save. A failure: nobody walks.
   try {

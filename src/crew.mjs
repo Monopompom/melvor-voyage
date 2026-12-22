@@ -8,7 +8,7 @@
 // Modal buttons as the rest of Voyage's: confirm green, cancel blue outline.
 const SWAL_CLASS = { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' };
 
-export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, log }) {
+export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, menuPlace, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const api = () => (state.folksGuarded ? state.folksApi?.() : undefined);
   const on = () => state.active?.() === true && api() !== undefined;
@@ -118,15 +118,14 @@ export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, log
       (skills.length === 0 ? `<small class="d-block text-muted mt-1">${esc(t('MOD_VOY_CREW_WORK_NONE'))}</small>` : '');
     SwalLocale.fire({
       didRender: state.popupDidRender,
-      // The dropdown's menu reaches past the popup's body (Swal clips its html container).
-      customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass({ ...SWAL_CLASS, htmlContainer: 'voyage-swal-menus' }) : { ...SWAL_CLASS, htmlContainer: 'voyage-swal-menus' },
+      customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass({ ...SWAL_CLASS, popup: 'voyage-ui voyage-popup-fit' }) : { ...SWAL_CLASS, popup: 'voyage-ui voyage-popup-fit' },
       title: t('MOD_VOY_CREW_ASHORE_TITLE'),
       html,
       ...(f.portrait ? { imageUrl: f.portrait, ...helpLayout.MSG_IMAGE } : {}),
       showCancelButton: true,
       confirmButtonText: t('MOD_VOY_CREW_ASHORE_BUTTON'),
       cancelButtonText: t('MOD_VOY_CREW_ASHORE_CANCEL'),
-      didOpen: (el) => helpLayout.bindPick(el, 'voyage-crew-work'),
+      didOpen: (el) => { helpLayout.bindPick(el, 'voyage-crew-work'); helpLayout.followMenus(Swal.getHtmlContainer(), menuPlace, log); },
       preConfirm: () => document.getElementById('voyage-crew-work')?.value ?? '',
     }).then((r) => {
       if (!r.isConfirmed) return;

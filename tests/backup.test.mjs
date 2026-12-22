@@ -37,7 +37,7 @@ function world({ ita = true } = {}) {
   };
   const state = { voyageSkill: () => skill };
   const api = install({ version: '1', characterStorage: { getItem() {}, setItem() {} } }, { state, model, B, shipModel, helpLayout, BUILD: 't', log: () => {} });
-  return { bank, skill, tree, safety: api.safety };
+  return { bank, skill, tree, safety: api.safety, restore: api.restore };
 }
 
 test('a safety copy brings back the abyssal level, the tree and the hold, with no point doubled', async () => {
@@ -72,6 +72,31 @@ test('a save with a Voyage of its own, a newer one too, is never written over by
   newer.skill.futureRaw = '{"v":999}';
   newer.safety.writeBack(backup);
   assert.equal(newer.skill.futureRaw, '{"v":999}');
+});
+
+test('a code restored by hand over a stand-in for a lost Voyage brings the whole hold back, played on or not', async () => {
+  const boat = (hold) => ({ hull: 'dinghy', q: 0, r: 0, cond: 100, hold, fit: [null, null], aboard: false });
+  const w = world();
+  w.skill.blockLost = false;
+  w.skill.setXP(5000);
+  w.skill.record = { ...w.skill.record, landHexes: 5, boat: boat([{ id: COAL, qty: 40 }]) };
+  const { backup } = await w.safety.decode(await w.safety.encode(w.safety.take()));
+  const restored = async (standIn) => {
+    const back = world();
+    back.skill.blockLost = standIn;
+    back.skill.record = { ...back.skill.record, landHexes: 9, boat: boat([]) };
+    globalThis.saveData = () => {};
+    globalThis.location = { reload() {} };
+    globalThis.getLangString = (key) => key;
+    globalThis.templateLangString = (key) => key;
+    globalThis.SwalLocale = { fire: async () => ({ isConfirmed: true, value: backup }) };
+    back.restore();
+    await new Promise((r) => { setTimeout(r, 20); });
+    assert.equal(back.skill.xp, 5000);
+    return B.looseIn(back.skill.record)[COAL] ?? 0;
+  };
+  assert.equal(await restored(true), 40, 'the hold was lost with the block');
+  assert.equal(await restored(false), 0, 'used up since: not made anew');
 });
 
 test('a block from before it could say so is known by the mark and a Voyage that never set out', () => {

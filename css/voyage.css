@@ -1613,19 +1613,24 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-clock-dd .dropdown-toggle { min-height: 40px; }
 .voyage-clock-dd .dropdown-menu { max-height: 40vh; }
 .voyage-clock-dd .dropdown-toggle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 8px; }
-/* Over the popup's buttons too (Swal lifts .swal2-actions with z-index 1; build .233). */
-/* Over the popup body's own scrolling (.voyage-ui .swal2-html-container), or the menus are cut at its edge (.367). */
-/* Its height cap goes with the scrolling: on a short window the body ran past the cap, under the buttons, and above
-   them by its z-index, so Set off and Cancel could not be clicked (.410). The whole popup scrolls instead. */
-.voyage-ui .swal2-html-container.voyage-swal-menus, .voyage-swal-menus { overflow: visible; max-height: none; position: relative; z-index: 2; }
-/* The Send and Set off popups never outgrow the screen: title and buttons stay in the normal flow and the body is the one
+/* No plain popup outgrows the screen either, whatever its title's lines or its picture take: title and buttons stay in
+   view, the body is the one scroll area. The board, the fights and the popups with menus have rules of their own. */
+.voyage-ui.swal2-modal:not(.voyage-board-popup, .voyage-enc-popup, .voyage-walk-send, .voyage-popup-fit, [style*="display: none"]) { display: flex !important; flex-direction: column; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
+.voyage-ui.swal2-modal:not(.voyage-board-popup, .voyage-enc-popup, .voyage-walk-send, .voyage-popup-fit) > * { flex: none; }
+.voyage-ui.swal2-modal:not(.voyage-board-popup, .voyage-enc-popup, .voyage-walk-send, .voyage-popup-fit) > .swal2-html-container { flex: 0 1 auto; min-height: min(5rem, 22vh); max-height: none; }
+@media (max-height: 560px) {
+  .voyage-ui.swal2-modal:not(.voyage-board-popup, .voyage-enc-popup, .voyage-walk-send, .voyage-popup-fit) > .swal2-icon { display: none !important; }
+  .voyage-ui.swal2-modal:not(.voyage-board-popup, .voyage-enc-popup, .voyage-walk-send, .voyage-popup-fit) > .swal2-image { max-height: 20vh; object-fit: contain; }
+}
+/* The popups with menus (Send, Set off, fittings, duties, ashore) never outgrow the screen: title and buttons stay in the normal flow and the body is the one
    scroll area. Their menus stand over the body at their button's place, so the body's edge can't cut them. */
 .voyage-walk-send:not([style*="display: none"]), .voyage-popup-fit:not([style*="display: none"]) { display: flex !important; flex-direction: column; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
 .voyage-walk-send > *, .voyage-popup-fit > * { flex: none; }
-.voyage-ui.voyage-walk-send .swal2-html-container, .voyage-ui.voyage-popup-fit .swal2-html-container { flex: 1 1 auto; min-height: 7rem; max-height: none; overflow-y: auto; }
+/* Over the popup's buttons (Swal lifts .swal2-actions with z-index 1), or they show through a menu that reaches them. */
+.voyage-ui.voyage-walk-send .swal2-html-container, .voyage-ui.voyage-popup-fit .swal2-html-container { flex: 1 1 auto; min-height: 7rem; max-height: none; overflow-y: auto; position: relative; z-index: 2; }
 .voyage-popup-fit .swal2-image { max-height: 22vh; object-fit: contain; }
 .voyage-walk-send .dropdown-menu.voyage-menu-fixed, .voyage-popup-fit .dropdown-menu.voyage-menu-fixed, #voyage-route .dropdown-menu.voyage-menu-fixed { position: fixed; top: var(--voyage-menu-top); left: var(--voyage-menu-left); right: auto; bottom: auto; width: var(--voyage-menu-width); max-height: var(--voyage-menu-height); margin: 0; transform: none; }
-@media (max-height: 560px) { .voyage-walk-send .swal2-icon, .voyage-popup-fit .swal2-image { display: none !important; } } /* a phone held sideways keeps its room for the choices */
+@media (max-height: 560px) { .voyage-walk-send .swal2-icon, .voyage-walk-send .swal2-image, .voyage-popup-fit .swal2-image { display: none !important; } } /* a phone held sideways keeps its room for the choices */
 .voyage-clock-pick-num { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;
   border: 1px solid var(--voyage-ring); color: var(--voyage-gold); font-size: .9rem; font-weight: 700; } /* (.308, C-26) */
 .voyage-clock-pick-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--voyage-ring-bg); }
@@ -1687,9 +1692,9 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-crew-eats, .voyage-crew-lasts { display: inline-flex; align-items: center; margin-left: 4px; }
 .voyage-crew-skill { vertical-align: -2px; margin-right: 2px; }
 .voyage-crew-row + .voyage-crew-row { border-top: 1px solid rgba(255, 255, 255, 0.06); }
-/* Put ashore's pick as wide as the popup's body, so a long choice ("Woodcutting (now X's)") keeps to one line (.367). */
+/* Put ashore's pick as wide as the popup's body; a choice with a long name ("Fishing (now X's)") wraps beside its icon. */
 .voyage-crew-work .dropdown { max-width: 100%; margin: 0 auto; }
-.voyage-crew-work .dropdown-item { white-space: nowrap; }
+.voyage-crew-work .dropdown-item { display: flex; align-items: center; white-space: normal; overflow-wrap: anywhere; }
 /* Walking alone (6d): the row's two buttons stacked, one width, beside the Folk; dropped under it, side by side in
    equal halves (each wants 7rem, so two fit only in a dropped group). The Send dialog's places as picker buttons. */
 .voyage-crew-buttons { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 0 8rem; }

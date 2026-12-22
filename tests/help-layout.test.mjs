@@ -44,3 +44,44 @@ test('Chinese title breaks: between words, never before closing or after opening
   assert.deepEqual(breakPoints(['（', '船体', '）', '好']), [3]);
   assert.deepEqual(breakPoints(['一']), []);
 });
+
+test('popup menus: a pick leaves the placing to followMenus, not to Bootstrap', async () => {
+  const { pickHtml } = await import('../src/help-layout.mjs');
+  assert.match(pickHtml('x', 'x-label', [{ value: 'a', label: 'A' }], 'a'), /data-toggle="dropdown"[^>]* data-display="static"/);
+});
+
+test('popup menus: an open menu stands at its button, follows the scroll, closes out of view and lets go of the window', async (ctx) => {
+  const { followMenus } = await import('../src/help-layout.mjs');
+  const { menuPlace } = await import('../src/walk-model.mjs');
+  const vars = {};
+  const on = {};
+  const windowOn = {};
+  let hidden = 0;
+  const toggle = { top: 100, getBoundingClientRect() { return { top: this.top, bottom: this.top + 40, left: 20, width: 200 }; } };
+  const menu = { offsetHeight: 150, classList: { add() {}, remove() {} }, style: { setProperty: (k, v) => { vars[k] = v; } } };
+  const wrap = { querySelector: (q) => (q === '.dropdown-menu' ? menu : toggle) };
+  const box = {
+    dataset: {}, isConnected: true, getBoundingClientRect: () => ({ top: 50, bottom: 350 }), querySelectorAll: () => [wrap],
+    addEventListener: (k, fn) => { on[k] = fn; },
+  };
+  globalThis.window = {
+    innerHeight: 400,
+    jQuery: () => ({ on: (k, fn) => { on[k] = fn; }, dropdown: () => { hidden += 1; } }),
+    addEventListener: (k, fn) => { windowOn[k] = fn; }, removeEventListener: (k) => { delete windowOn[k]; },
+  };
+  ctx.after(() => { delete globalThis.window; });
+  followMenus(box, menuPlace);
+  on['shown.bs.dropdown']({ target: wrap });
+  assert.equal(vars['--voyage-menu-top'], '144px');
+  toggle.top = 300;
+  on.scroll();
+  assert.equal(vars['--voyage-menu-top'], '146px'); // no room below: above the button, never over it
+  toggle.top = 380;
+  on.scroll();
+  assert.equal(hidden, 1);
+  windowOn.resize();
+  assert.equal(hidden, 2);
+  box.isConnected = false;
+  windowOn.resize();
+  assert.equal(windowOn.resize, undefined);
+});

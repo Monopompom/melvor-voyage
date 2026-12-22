@@ -687,23 +687,6 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     const body = all.length === 0 ? helpLayout.msgHtml([t('MOD_VOY_WALK_NO_WORKS')]) : `<div id="voyage-walk-body">${bodyHtml()}</div>`;
     /** Send can't be pressed with no place to go; the amber line over the places says why. */
     const syncSend = () => { const b = Swal.getConfirmButton?.(); if (b != null) b.disabled = picked === undefined; };
-    // The popup's body scrolls, so an open menu stands over it at its button's place on the screen, where the body's edge
-    // can't cut it. It follows its button while the body scrolls (opening one scrolls a half-hidden button into view) and
-    // closes when the button leaves the body or the window changes size.
-    const placeMenu = (wrap) => {
-      const toggle = wrap.querySelector('[data-toggle="dropdown"]');
-      const menu = wrap.querySelector('.dropdown-menu');
-      if (toggle === null || menu === null) return;
-      menu.classList.remove('voyage-menu-fixed');
-      const r = toggle.getBoundingClientRect();
-      const box = W.menuPlace(r, menu.offsetHeight, window.innerHeight);
-      menu.style.setProperty('--voyage-menu-top', `${box.top}px`);
-      menu.style.setProperty('--voyage-menu-left', `${r.left}px`);
-      menu.style.setProperty('--voyage-menu-width', `${r.width}px`);
-      menu.style.setProperty('--voyage-menu-height', `${box.height}px`);
-      menu.classList.add('voyage-menu-fixed');
-    };
-    let unbindMenus;
     SwalLocale.fire({
       ...(f?.portrait ? { imageUrl: f.portrait, ...helpLayout.MSG_IMAGE } : { icon: 'question' }),
       didRender: (el) => {
@@ -712,20 +695,7 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
         const box = document.getElementById('voyage-walk-body');
         if (box === null || box.dataset.voyageBound === '1') return;
         box.dataset.voyageBound = '1';
-        const closeMenus = () => { for (const t of box.querySelectorAll('.dropdown.show [data-toggle="dropdown"]')) window.jQuery?.(t).dropdown('hide'); };
-        window.jQuery?.(box).on('shown.bs.dropdown', (e) => { try { placeMenu(e.target); } catch (err) { log('send menu not placed', err); } });
-        const followMenus = () => {
-          const area = Swal.getHtmlContainer()?.getBoundingClientRect();
-          for (const wrap of box.querySelectorAll('.dropdown.show')) {
-            const t = wrap.querySelector('[data-toggle="dropdown"]');
-            const r = t?.getBoundingClientRect();
-            if (area !== undefined && r !== undefined && r.bottom > area.top && r.top < area.bottom) placeMenu(wrap);
-            else if (t !== null) window.jQuery?.(t).dropdown('hide');
-          }
-        };
-        Swal.getHtmlContainer()?.addEventListener('scroll', followMenus, { passive: true });
-        window.addEventListener('resize', closeMenus);
-        unbindMenus = () => window.removeEventListener('resize', closeMenus);
+        helpLayout.followMenus(Swal.getHtmlContainer(), W.menuPlace, log);
         box.addEventListener('click', (e) => {
           const at = e.target instanceof Element ? e.target : null;
           const place = at?.closest('[data-walk-place]');
@@ -766,7 +736,6 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
         return { id: f.id, actionId: workPicked ?? '', hex: { q, r }, lent };
       },
     }).then((res) => {
-      unbindMenus?.();
       if (!res.isConfirmed || res.value == null) return;
       try { if (send(res.value.id, res.value.actionId, res.value.hex, res.value.lent)) done?.(); } catch (e) { log('walk send failed', e); }
     });

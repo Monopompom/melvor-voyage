@@ -1008,7 +1008,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       : `<div class="voyage-clock-pick"><span class="voyage-clock-pick-num" aria-hidden="true">${n}</span>`
       + `<span class="voyage-clock-pick-label" id="${id}-label">${esc(t(labelKey))}</span><span class="voyage-clock-pick-icon" data-voyage-pick-icon="${id}">${pickIcon(pick)}</span>`
       + helpLayout.dropdownHtml({
-        id, labelId: `${id}-label`, face: `<span>${esc(pickLabel(pick))}</span>`, before: `<input type="hidden" id="${id}" value="${pick}">`, attrs: ` data-voyage-dd="${id}"`,
+        id, labelId: `${id}-label`, face: `<span>${esc(pickLabel(pick))}</span>`, before: `<input type="hidden" id="${id}" value="${pick}">`, attrs: ` data-display="static" data-voyage-dd="${id}"`,
         items: [-1, ...opts.keys()].map((i) => `<a class="dropdown-item pointer-enabled${i === pick ? ' active' : ''}" role="button" data-voyage-dd-for="${id}" data-pick="${i}">${pickFace(i)}</a>`).join(''),
       }) + '</div>');
     // The defaults: what you were doing, if it works there, then the first crafts there. A fight or a dungeon only
@@ -1216,40 +1216,6 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       // The rule of the chain only where there is a chain to pick (two or more things that can start there).
       + (opts.length >= 2 ? `<div class="text-muted voyage-clock-note voyage-clock-note-rule"><i class="fa fa-info-circle" aria-hidden="true"></i><span>${esc(t('MOD_VOY_CLOCK_ARRIVAL_NOTE'))}</span></div>` : '') + '</div></div>'
       + '</div>';
-    // The body scrolls, so an open arrival menu stands over it at its button's place, follows it while the body
-    // scrolls and closes when the button leaves the body or the window changes size (as the Send popup's).
-    let unbindMenus;
-    const placeMenu = (wrap) => {
-      const toggle = wrap.querySelector('[data-toggle="dropdown"]');
-      const menu = wrap.querySelector('.dropdown-menu');
-      if (toggle === null || menu === null || W?.menuPlace === undefined) return;
-      menu.classList.remove('voyage-menu-fixed');
-      const r = toggle.getBoundingClientRect();
-      const box = W.menuPlace(r, menu.offsetHeight, window.innerHeight);
-      menu.style.setProperty('--voyage-menu-top', `${box.top}px`);
-      menu.style.setProperty('--voyage-menu-left', `${r.left}px`);
-      menu.style.setProperty('--voyage-menu-width', `${r.width}px`);
-      menu.style.setProperty('--voyage-menu-height', `${box.height}px`);
-      menu.classList.add('voyage-menu-fixed');
-    };
-    const fitMenus = () => {
-      const box = Swal.getHtmlContainer?.();
-      if (box == null || box.dataset.voyageBound === '1') return;
-      box.dataset.voyageBound = '1';
-      const closeMenus = () => { for (const x of box.querySelectorAll('.dropdown.show [data-toggle="dropdown"]')) window.jQuery?.(x).dropdown('hide'); };
-      window.jQuery?.(box).on('shown.bs.dropdown', (e) => { try { placeMenu(e.target); } catch (err) { log('set off menu not placed', err); } });
-      box.addEventListener('scroll', () => {
-        const area = box.getBoundingClientRect();
-        for (const wrap of box.querySelectorAll('.dropdown.show')) {
-          const x = wrap.querySelector('[data-toggle="dropdown"]');
-          const r = x?.getBoundingClientRect();
-          if (r !== undefined && r.bottom > area.top && r.top < area.bottom) placeMenu(wrap);
-          else if (x !== null) window.jQuery?.(x).dropdown('hide');
-        }
-      }, { passive: true });
-      window.addEventListener('resize', closeMenus);
-      unbindMenus = () => window.removeEventListener('resize', closeMenus);
-    };
     // The picture on top: what carries you most of the way (the hull at sea, the mount or your feet on land).
     let picture;
     try {
@@ -1275,8 +1241,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       denyButtonText: t('MOD_VOY_STORM_WAIT_BTN'),
       confirmButtonText: t(course === undefined ? 'MOD_VOY_CLOCK_SETOFF' : 'MOD_VOY_CLOCK_CHANGE_BTN'),
       cancelButtonText: t('MOD_VOY_CLOCK_CANCEL'),
-      didRender: (el) => { try { state.popupDidRender?.(el); } catch {} fitMenus(); },
-      willClose: () => unbindMenus?.(),
+      didRender: (el) => { try { state.popupDidRender?.(el); } catch {} helpLayout.followMenus(Swal.getHtmlContainer?.(), W?.menuPlace, log); },
       didOpen: (el) => {
         // A pick from a dropdown: the hidden value, the toggle's words, the icon by it and the menu's active row.
         el.querySelectorAll('[data-voyage-dd-for]').forEach((a) => a.addEventListener('click', () => {

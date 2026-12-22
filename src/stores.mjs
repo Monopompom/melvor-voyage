@@ -924,9 +924,9 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     return out;
   };
   /**
-   * Why a courier can't pack `min` ({ food, fuel }, on top of `have`) at `hex`: { place: true, ms } when the places in
-   * reach hold too little (`ms` until they do, Infinity when even full they can't), else { place: false } (your bank is
-   * short).
+   * Why a courier can't pack `min` ({ food, fuel }, on top of `have`) at `hex`: { place: true, ms, short } when the places
+   * in reach hold too little (`ms` until they do, Infinity when even full they can't; `short` what they lack now, or even
+   * full), else { place: false } (your bank is short).
    */
   const roadShort = (hex, min, have) => {
     const want = { food: Math.max(0, (min?.food ?? 0) - (have?.food ?? 0)), fuel: Math.max(0, (min?.fuel ?? 0) - (have?.fuel ?? 0)) };
@@ -936,19 +936,20 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     const now = gameNow();
     const total = (kind, t) => src.filter((p) => p[kind] > 0)
       .reduce((a, p) => a + (p.stock[kind] === Infinity ? Infinity : Math.max(0, SM.stockOf(sup?.[p.key], p.place, cap, now + t)[kind])), 0);
+    const lack = (t) => ({ food: Math.max(0, want.food - total('food', t)), fuel: Math.max(0, want.fuel - total('fuel', t)) });
     let ms = 0;
     for (const kind of ['food', 'fuel']) {
       const need = want[kind] - (kind === 'fuel' ? 0.005 : 1e-6);
       if (!(need > 0) || total(kind, 0) >= need) continue;
       // Full in at most a day past empty, and empty at most DEBT_MAX days under.
       const longest = 3 * SM.DAY_MS;
-      if (total(kind, longest) < need) return { place: true, ms: Infinity };
+      if (total(kind, longest) < need) return { place: true, ms: Infinity, short: lack(longest) };
       let lo = 0;
       let hi = longest;
       for (let i = 0; i < 40 && hi - lo > 1000; i++) { const mid = (lo + hi) / 2; if (total(kind, mid) >= need) hi = mid; else lo = mid; }
       ms = Math.max(ms, hi);
     }
-    return ms > 0 ? { place: true, ms: Math.ceil(ms) } : { place: false };
+    return ms > 0 ? { place: true, ms: Math.ceil(ms), short: lack(0) } : { place: false };
   };
   /** A courier's pack after walking into `step`: what the hex's walk spoils, then what it eats (`cost`). */
   const packAfter = (pack, step, cost) => {

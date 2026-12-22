@@ -1825,9 +1825,12 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const bg = state.ship?.big?.();
     const held = [...(sh?.hold ?? []), ...(bg?.hold ?? [])];
     const pitch = game.items.getObjectByID('voyage:Pitch');
+    // The Crew block's lines: what a courier heads for or waits for, and the time each walker has left.
+    let roads = '';
+    try { roads = [...(state.couriers?.rows?.() ?? []).map((x) => x.line), ...(state.walks?.walking?.() ?? []).map(({ walk }) => `${walk.to} ${walk.leftText}`)].join('|'); } catch {}
     let allLogs = 0;
     try { game.firemaking.actions.forEach((a) => { if (a.log !== undefined) allLogs += game.bank.getQty(a.log); }); } catch {}
-    return `${held.length}:${held.reduce((n, e) => n + e.qty, 0)}|${sh?.q},${sh?.r},${sh?.m},${sh?.cond},${sh?.aboard}|${bg?.q},${bg?.r},${bg?.m},${bg?.cond}|${pitch === undefined ? 0 : game.bank.getQty(pitch)}|${allLogs}|${game.gp.amount}|${logs}|${p?.q},${p?.r},${p?.map?.id}|${state.compass?.owned?.()}|${state.active()}|${st?.food},${st?.fuel}|${game.bank.items.size}|${pickedQty}|${skill()?.level}|${state.stores?.night?.()}|${state.planner?.signature?.()}|${state.land?.tier?.()}|${state.land?.signOwned?.()}|${state.land?.signPoi?.()?.id}|${state.land?.signAction?.()}|${state.cargo?.count?.()}|${typeof setLang === 'string' ? setLang : ''}`; // the language: a live switch draws the page again
+    return `${held.length}:${held.reduce((n, e) => n + e.qty, 0)}|${sh?.q},${sh?.r},${sh?.m},${sh?.cond},${sh?.aboard}|${bg?.q},${bg?.r},${bg?.m},${bg?.cond}|${pitch === undefined ? 0 : game.bank.getQty(pitch)}|${allLogs}|${game.gp.amount}|${logs}|${p?.q},${p?.r},${p?.map?.id}|${state.compass?.owned?.()}|${state.active()}|${st?.food},${st?.fuel}|${game.bank.items.size}|${pickedQty}|${skill()?.level}|${state.stores?.night?.()}|${state.planner?.signature?.()}|${state.land?.tier?.()}|${state.land?.signOwned?.()}|${state.land?.signPoi?.()?.id}|${state.land?.signAction?.()}|${state.cargo?.count?.()}|${roads}|${typeof setLang === 'string' ? setLang : ''}`; // the language: a live switch draws the page again
   };
 
   /**

@@ -103,7 +103,7 @@ export const dropdownHtml = ({ id, labelId, face, items, before = '', attrs = ''
 export const pickHtml = (id, labelId, choices, value) => {
   const on = choices.find((c) => c.value === value && !c.off) ?? choices.find((c) => !c.off) ?? choices[0];
   return dropdownHtml({
-    id, labelId, face: pickFace(on), before: `<input type="hidden" id="${id}" value="${esc(on?.value ?? '')}">`, attrs: ` data-voyage-pick="${id}"`,
+    id, labelId, face: pickFace(on), before: `<input type="hidden" id="${id}" value="${esc(on?.value ?? '')}">`, attrs: ` data-display="static" data-voyage-pick="${id}"`,
     items: choices.map((c) => (c.off
       ? `<a class="dropdown-item disabled voyage-pick-off" role="button" aria-disabled="true" tabindex="-1">${pickRow(c)}</a>`
       : `<a class="dropdown-item pointer-enabled${c === on ? ' active' : ''}" role="button" data-voyage-pick-for="${id}" data-value="${esc(c.value)}" data-face="${esc(pickFace(c))}">${pickRow(c)}</a>`)).join(''),
@@ -120,6 +120,48 @@ export const bindPick = (el, id) => {
     input?.dispatchEvent(new Event('change'));
     el.querySelectorAll(`[data-voyage-pick-for="${id}"]`).forEach((b) => b.classList.toggle('active', b === a));
   }));
+};
+
+/**
+ * A popup's body `box` scrolls, so an open menu in it stands over the body at its button's place on the screen, where
+ * the body's edge can't cut it. It follows its button while the body scrolls (opening one scrolls a half-hidden button
+ * into view) and closes when the button leaves the body or the window changes size. `menuPlace` is walk-model's. The
+ * toggles carry data-display="static", or Bootstrap's own placing wins and the menu lands on its button.
+ */
+export const followMenus = (box, menuPlace, log = () => {}) => {
+  if (box == null || menuPlace === undefined || box.dataset.voyageMenus === '1') return;
+  box.dataset.voyageMenus = '1';
+  const toggleOf = (wrap) => wrap.querySelector('[data-toggle="dropdown"]');
+  const hide = (toggle) => window.jQuery?.(toggle).dropdown('hide');
+  const place = (wrap) => {
+    const toggle = toggleOf(wrap);
+    const menu = wrap.querySelector('.dropdown-menu');
+    if (toggle === null || menu === null) return;
+    menu.classList.remove('voyage-menu-fixed');
+    const r = toggle.getBoundingClientRect();
+    const at = menuPlace(r, menu.offsetHeight, window.innerHeight);
+    menu.style.setProperty('--voyage-menu-top', `${at.top}px`);
+    menu.style.setProperty('--voyage-menu-left', `${r.left}px`);
+    menu.style.setProperty('--voyage-menu-width', `${r.width}px`);
+    menu.style.setProperty('--voyage-menu-height', `${at.height}px`);
+    menu.classList.add('voyage-menu-fixed');
+  };
+  window.jQuery?.(box).on('shown.bs.dropdown', (e) => { try { place(e.target); } catch (err) { log('popup menu not placed', err); } });
+  box.addEventListener('scroll', () => {
+    const area = box.getBoundingClientRect();
+    for (const wrap of box.querySelectorAll('.dropdown.show')) {
+      const toggle = toggleOf(wrap);
+      const r = toggle?.getBoundingClientRect();
+      if (r !== undefined && r.bottom > area.top && r.top < area.bottom) place(wrap);
+      else if (toggle !== null) hide(toggle);
+    }
+  }, { passive: true });
+  // The listener goes with the popup: the first resize after it closed takes it off.
+  const onResize = () => {
+    if (!box.isConnected) { window.removeEventListener('resize', onResize); return; }
+    for (const wrap of box.querySelectorAll('.dropdown.show')) hide(toggleOf(wrap));
+  };
+  window.addEventListener('resize', onResize);
 };
 
 /**

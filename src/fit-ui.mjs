@@ -5,7 +5,7 @@
 const SWAL_CLASS = { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log }) {
+export function install(ctx, { state, F, D, shipModel, helpLayout, menuPlace, decimal, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const times = (x) => `×${decimal(x, 2)}`;
   const pct = (x) => `${Math.round(x * 100)}`;
@@ -165,7 +165,7 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
       + '</div>';
     SwalLocale.fire({
       didRender: state.popupDidRender,
-      customClass: customClass({ htmlContainer: 'voyage-swal-menus' }),
+      customClass: customClass({ popup: 'voyage-ui voyage-popup-fit' }),
       title: t('MOD_VOY_FIT_PICK_TITLE', { hull: state.ship.hullName(v) }),
       html,
       imageUrl: hullMedia(v.hull), ...helpLayout.MSG_IMAGE,
@@ -175,6 +175,7 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
       didOpen: (el) => {
         if (!can) return;
         helpLayout.bindPick(el, 'voyage-fit-choice');
+        helpLayout.followMenus(Swal.getHtmlContainer(), menuPlace, log);
         const input = el.querySelector('#voyage-fit-choice');
         const box = el.querySelector('[data-voyage-fit="about"]');
         const sync = () => {
@@ -261,14 +262,14 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
       + `<div class="mt-2">${esc(t('MOD_VOY_DUTY_WAGE_NOTE'))}</div>`;
     SwalLocale.fire({
       didRender: state.popupDidRender,
-      customClass: customClass({ htmlContainer: 'voyage-swal-menus' }),
+      customClass: customClass({ popup: 'voyage-ui voyage-popup-fit' }),
       title: t('MOD_VOY_DUTY_PICK_TITLE'),
       html,
       ...(f.portrait ? { imageUrl: f.portrait, ...helpLayout.MSG_IMAGE } : {}),
       showCancelButton: true,
       confirmButtonText: t('MOD_VOY_DUTY_CONFIRM'),
       cancelButtonText: t('MOD_VOY_FIT_CANCEL'),
-      didOpen: (el) => helpLayout.bindPick(el, 'voyage-duty-choice'),
+      didOpen: (el) => { helpLayout.bindPick(el, 'voyage-duty-choice'); helpLayout.followMenus(Swal.getHtmlContainer(), menuPlace, log); },
       preConfirm: () => document.getElementById('voyage-duty-choice')?.value ?? '',
     }).then((r) => {
       if (!r.isConfirmed || r.value === cur) return;
@@ -286,6 +287,9 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
     if (fits() === undefined) return '';
     const live = fits().liveTerms();
     const lines = [];
+    // The comma stays with the name before it: outside its box, it could start a line.
+    const sep = t('MOD_VOY_LIST_SEP');
+    const comma = sep.trimEnd();
     for (const kind of kinds) {
       const terms = live[kind];
       if (terms === undefined) continue;
@@ -294,7 +298,7 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, decimal, log 
       const hull = hullWord(terms.hull);
       if (fitted.length > 0) {
         lines.push(`<div class="voyage-aboard-row"><img class="voyage-clock-icon" src="${esc(hullMedia(terms.hull))}" alt=""><span><b>${esc(hull)}</b>${esc(t('MOD_VOY_COLON'))}`
-          + `${fitted.map((id) => `<span class="voyage-keep"><img class="skill-icon-xxs mr-1" src="${esc(fitMedia(id))}" alt="">${esc(fitName(id))}</span>`).join(esc(t('MOD_VOY_LIST_SEP')))}</span></div>`);
+          + `${fitted.map((id, i) => `<span class="voyage-keep"><img class="skill-icon-xxs mr-1" src="${esc(fitMedia(id))}" alt="">${esc(fitName(id))}${i < fitted.length - 1 ? esc(comma) : ''}</span>`).join(sep.slice(comma.length))}</span></div>`);
       }
       for (const duty of D.DUTY_IDS) {
         const step = terms.duties[duty];

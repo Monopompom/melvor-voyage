@@ -401,9 +401,10 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
    */
   const foodWaitText = (x) => {
     const left = { food: Math.max(0, (x?.need?.food ?? 0) - (x?.have?.food ?? 0)), fuel: Math.max(0, (x?.need?.fuel ?? 0) - (x?.have?.fuel ?? 0)) };
-    const amounts = state.stores.shortAmounts(left.food, left.fuel);
     let why = { place: false };
     try { if (x?.hex !== undefined) why = state.stores.roadShort(x.hex, x.need, x.have); } catch (e) { log('courier food wait not read', e); }
+    // A place's line says what the place lacks, not all the way needs: it may hold part of it.
+    const amounts = state.stores.shortAmounts(why.short?.food ?? left.food, why.short?.fuel ?? left.fuel);
     if (why.place && why.ms === Infinity) return t('MOD_VOY_COURIER_NO_FOOD_NEVER', { amounts });
     if (why.place) return t('MOD_VOY_COURIER_NO_FOOD_PLACE', { amounts, time: state.clock?.duration?.(why.ms) ?? '' });
     return t('MOD_VOY_COURIER_NO_FOOD', { amounts });
@@ -633,12 +634,17 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     if (loop.fares > 0) out.push(line('MOD_VOY_COURIER_FARES', 'gp', N.shortNumber(loop.fares)));
     return out;
   };
-  /** Every Folk on the job or with a saved route, for the Crew block. */
+  /** Every Folk on the job or with a saved route, for the Crew block: where it is heading, or what it waits for. */
   const rows = () => {
     const a = folksApi();
     if (a === undefined || !usable()) return [];
     return a.folks().filter((f) => holds(f) || hasRoute(f.id))
-      .map((f) => ({ folk: f, line: holds(f) ? nextText(f) : t('MOD_VOY_COURIER_OFF_JOB'), warn: holds(f) && !hasRoute(f.id) }));
+      .map((f) => {
+        if (!holds(f)) return { folk: f, line: t('MOD_VOY_COURIER_OFF_JOB'), warn: false };
+        // Stuck on its way, the row says why, as its card does: "Next stop" alone read as if it walked.
+        const stuck = couriers()?.[f.id]?.held !== undefined ? t('MOD_VOY_COURIER_BAND') : held.get(f.id)?.text ?? '';
+        return { folk: f, line: stuck !== '' ? stuck : nextText(f), warn: stuck !== '' || !hasRoute(f.id) };
+      });
   };
   /** For the map: each courier on the job, its hex and what is left of this leg. */
   const routes = () => {

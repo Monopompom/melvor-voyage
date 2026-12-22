@@ -16,7 +16,7 @@ globalThis.OfflineProgressElement = class {};
 
 const FOOD = 10;
 /** A row of grass along r = 0, on both maps, with places to load only at `load`. `bankFood` is what the bank holds. */
-function setup({ m, hp = 100, stops = [0, 6], at = 0, load = [0], bankFood = Infinity } = {}) {
+function setup({ m, hp = 100, stops = [0, 6], at = 0, load = [0], bankFood = Infinity, short = { place: false } } = {}) {
   globalThis.game = { gp: { amount: 0 }, shop: { purchases: { getObjectByID: (id) => ({ id, name: id }) }, getPurchaseCount: () => 1 }, items: { getObjectByID: () => undefined }, bank: { getQty: () => 0 }, skills: { getObjectByID: () => undefined } };
   const hex = (q) => ({ q, r: 0, ...(m === undefined ? {} : { m }) });
   const folk = { id: 'c', name: 'Cora', travel: 'walking', place: hex(at), job: M.COURIER_JOB, hp, maxHp: 100, tier: 'Trainee' };
@@ -49,7 +49,7 @@ function setup({ m, hp = 100, stops = [0, 6], at = 0, load = [0], bankFood = Inf
         return { food: was + add, fuel: 0 };
       },
       packAfter: (p, step, cost) => { see(step); return { food: Math.max(0, p.food - cost.food), fuel: 0 }; },
-      shortAmounts: (food) => `${food}`, roadShort: () => ({ place: false }),
+      shortAmounts: (food) => `${food}`, roadShort: () => short,
     },
   };
   s.record = { couriers: { c: M.newCourier(stops.map((q) => ({ kind: 'bank', q, r: 0, ...(m === undefined ? {} : { m }) })), { q: at, r: 0 }, m) } };
@@ -87,6 +87,22 @@ test('the Abyss: its road is packed, eaten and spoiled as Abyss hexes', () => {
     for (let i = 0; i < 40; i += 1) s.look(600000);
     assert.deepEqual([...s.maps], [m ?? 'world']);
   }
+});
+
+test('the Crew row says what a stuck courier waits for, and where it is going again once it leaves', () => {
+  const s = setup({ bankFood: 0 });
+  s.look();
+  assert.match(s.courier.rows()[0].line, /MOD_VOY_COURIER_NO_FOOD/);
+  assert.equal(s.courier.rows()[0].warn, true);
+  s.bankFood = Infinity;
+  s.look(60000);
+  assert.match(s.courier.rows()[0].line, /MOD_VOY_COURIER_NEXT/);
+  assert.equal(s.courier.rows()[0].warn, false);
+});
+
+test('waiting on the places here, the line names what they lack, not all the way needs', () => {
+  const s = setup({ bankFood: 0, short: { place: true, ms: 60000, short: { food: 7, fuel: 0 } } });
+  assert.match(s.look(), /MOD_VOY_COURIER_NO_FOOD_PLACE \{"amounts":"7"/);
 });
 
 test('a new courier with nothing in the bank stands where it can load, and a deleted route lets it go', () => {

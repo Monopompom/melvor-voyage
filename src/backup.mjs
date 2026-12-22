@@ -14,6 +14,8 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
   // These titles name the mod, so the skill's icon stays off them.
   const restoreTitle = () => `<span data-no-skill-names>${esc(t('MOD_VOY_RESTORE_TITLE'))}</span>`;
   const backupTitle = () => `<span data-no-skill-names>${esc(t('MOD_VOY_BACKUP_TITLE'))}</span>`;
+  /** The recovery popups' titles: the mod's name, not the skill's, as in the two above. */
+  const safetyTitle = (key) => `<span data-no-skill-names>${esc(t(key))}</span>`;
   const skill = () => state.voyageSkill?.();
   const STORAGE_KEYS = ['save'];
   /** Why a pasted code was refused (backup-model decode's reasons). */
@@ -107,7 +109,8 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
     log(`backup restored the skill tree: abyssal level ${s.abyssalLevel}, ${plan.nodes.length} nodes, ${plan.points} points free`);
   };
   /**
-   * What a restore of `b` does to the bank, the holds and the shop. `lost`: Voyage's block was missing, not older.
+   * What a restore of `b` does to the bank, the holds and the shop. `lost`: Voyage's block was missing, not older;
+   * so too while the game's Voyage stands in for a lost one, however far it was played on.
    * `crew` what restoring all of Worker Folks does around it (backup-model crewShift), and `ahead` true while that is
    * still to come: the bank is then read as it will be.
    */
@@ -115,7 +118,7 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
     items: ahead ? B.counts(Object.fromEntries([...new Set([...Object.keys(bankItems()), ...Object.keys(crew?.bank ?? {})])].map((id) => [id, bankOf(id) + (crew?.bank[id] ?? 0)]))) : bankItems(),
     buys: shopBuys(), record: skill()?.record, after, crew, foundOf,
     bankOf: (id) => bankOf(id) + (ahead ? crew?.bank[id] ?? 0 : 0),
-    lost: lost || (b.name !== '' && b.name !== game.characterName),
+    lost: lost || skill()?.blockLost === true || (b.name !== '' && b.name !== game.characterName),
     known: (id) => itemOf(id) !== undefined,
     fitItem: (f) => state.fittingsModel?.itemIdOf?.(f),
   });
@@ -579,7 +582,7 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
       try { start = model.backfillXP(game.stats.Cartography.get(19 /* CartographyStats.HexesTravelled */)); } catch {}
       return Math.max(0, s.xp - start);
     },
-    notify: ({ xp, at, ax }) => tell(t('MOD_VOY_SAFETY_TITLE'), [
+    notify: ({ xp, at, ax }) => tell(safetyTitle('MOD_VOY_SAFETY_TITLE'), [
       t('MOD_VOY_SAFETY_BACK', { level: num(level(xp)), when: when(at) }),
       ...(ax === undefined && treeOf(skill()) !== undefined ? [t('MOD_VOY_SAFETY_NO_TREE')] : []),
     ], 'success', 'MOD_VOY_BUTTON_GOT_IT'),
@@ -587,7 +590,7 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
     gaveUp: ({ xp, at, code }) => SwalLocale.fire({
       customClass: swalClass(SWAL_CLASS),
       width: H.HELP_WIDTH,
-      title: `<span data-no-skill-names>${esc(t('MOD_VOY_SAFETY_FAILED_TITLE'))}</span>`,
+      title: safetyTitle('MOD_VOY_SAFETY_FAILED_TITLE'),
       html: body([
         { head: t('MOD_VOY_SAFETY_FAILED_HEAD'), warn: true, body: [t('MOD_VOY_SAFETY_FAILED', { level: num(level(xp)), when: when(at) })] },
         { head: t('MOD_VOY_SAFETY_NEXT_HEAD'), body: [t('MOD_VOY_SAFETY_NEXT_RETRY'), t('MOD_VOY_SAFETY_NEXT_HAND')] },
