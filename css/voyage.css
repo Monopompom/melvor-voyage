@@ -83,6 +83,9 @@ body:not(.darkMode) .bg-voyage { background-color: #6fa8c8 !important; }
 .voyage-legend-item { white-space: nowrap; }
 /* Text that moves to the next line whole (the Here panel's place and coordinates, build .286). */
 .voyage-keep { display: inline-block; max-width: 100%; }
+/* Two forms of one thing: words where there is room, the short form on a phone (upright, or held sideways). */
+@media (max-width: 575.98px), (max-height: 560px) { .voyage-wide { display: none !important; } }
+@media (min-width: 576px) and (min-height: 560.02px) { .voyage-phone { display: none !important; } }
 /* Parts of a line with a dot between them: the dot of a part that starts a new line falls outside and is cut off. */
 .voyage-dots { display: flex; flex-wrap: wrap; column-gap: .8em; overflow: hidden; }
 .voyage-dots > .voyage-keep { position: relative; }
@@ -1638,9 +1641,21 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-clock-pick-icon i { color: var(--voyage-label); font-size: 1.1rem; }
 @media (max-width: 575.98px) {
   .voyage-clock-tiles { grid-template-columns: 1fr; }
-  .voyage-clock-pick { grid-template-columns: 22px 32px minmax(0, 1fr); row-gap: 2px; }
-  .voyage-clock-pick-label { grid-column: 2 / -1; }
-  .voyage-clock-pick-icon { grid-column: 2; }
+}
+/* On a phone, upright or sideways, the Set off popup is compact: each arrival pick on one line under its number (the
+   label stays for a screen reader), the fittings as icons, and no big picture over what the body says again. */
+.voyage-clock-rule { font-size: .9rem; line-height: 1.35; margin: -2px 0 6px; }
+@media (max-width: 575.98px), (max-height: 560px) {
+  .voyage-clock-pick { position: relative; grid-template-columns: 24px minmax(0, 1fr); }
+  .voyage-clock-pick > * { grid-row: 1; }
+  /* The picked action's icon stands inside its menu button, so the button has room for the whole name. */
+  .voyage-clock-pick-icon { grid-column: 2; z-index: 1; margin-left: 6px; width: 24px; height: 24px; background: none; pointer-events: none; }
+  .voyage-clock-pick > .dropdown { grid-column: 2; }
+  .voyage-clock-pick .dropdown-toggle { padding: 2px 8px 2px 35px; }
+  .voyage-clock-pick .dropdown-toggle span { margin-right: 4px; white-space: normal; text-wrap: balance; line-height: 1.2; } /* a long one takes two lines, never cut */
+  .voyage-clock-pick .dropdown-toggle::after { flex: none; }
+  .voyage-clock-pick-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .voyage-setoff-popup .swal2-image { display: none !important; }
 }
 .voyage-clock-top + .voyage-section, .voyage-clock-tiles + .voyage-section { margin-top: 12px; }
 .voyage-clock-wind { font-size: .9rem; font-weight: 600; white-space: nowrap; }
@@ -2458,6 +2473,14 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-aboard-row .voyage-clock-icon { margin-top: 2px; }
 .voyage-aboard-row + .voyage-aboard-row { margin-top: 4px; }
 .voyage-aboard-idle { margin-top: 4px; }
+.voyage-aboard-short { align-items: center; gap: 6px; margin-right: -12px; } /* a vessel has five fittings at most: they stay on the name's line, a little smaller beside a long name (Japanese) */
+.voyage-aboard-short .voyage-clock-icon { margin-top: 0; }
+.voyage-aboard-name { flex: none; }
+.voyage-aboard-fits { display: flex; flex: 1 1 0; align-items: center; gap: 3px; min-width: 0; }
+.voyage-aboard-fit { position: relative; display: flex; align-items: center; justify-content: center; flex: 0 1 30px; min-width: 24px; aspect-ratio: 1; border-radius: 50%; background: var(--voyage-ring-bg); cursor: pointer; }
+.voyage-aboard-fit img { width: 74%; height: auto; aspect-ratio: 1; object-fit: contain; }
+.voyage-aboard-fit::after { content: ''; position: absolute; inset: -5px -1.5px; } /* a 33 by 40px target for a finger */
+.voyage-aboard-fit:focus-visible { outline: 2px solid var(--voyage-gold); outline-offset: 1px; }
 .voyage-aboard-fx { display: block; } /* the duty's effect on its own line under the Folk (the user, 7 Dec 2026) */
 
 /* A fitting ready (round 7, the user 7 Dec 2026): an icon-only button after the vessel's name in the Here panel, in the

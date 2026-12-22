@@ -1020,6 +1020,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     // The planner's own arrival pick goes first (its block's dropdown).
     const preferred = extra.prefer === undefined ? -1 : ([...opts.keys()].find((i) => C.sameChoice(opts[i].choice, extra.prefer)) ?? -1);
     const defaults = [...(preferred >= 0 ? [preferred] : []), ...[...opts.keys()].filter((i) => i !== preferred && folkOn(opts[i].choice.skill) === undefined && ((opts[i].choice.k !== 'fight' && opts[i].choice.k !== 'dungeon') || isNow(opts[i])))].slice(0, 2);
+    const moreOn = (defaults[0] ?? -1) >= 0 || opts.length === 0;
+    const rule = t('MOD_VOY_CLOCK_ARRIVAL_RULE');
     // Hull wear: the condition now less the condition the plan leaves, per vessel.
     let wear = 0;
     if (pl?.cond !== undefined) wear += Math.max(0, (state.ship?.cond?.('boat') ?? pl.cond) - pl.cond);
@@ -1204,17 +1206,20 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       + waitHtml
       + fogBlock
       + `<div class="voyage-section voyage-clock-arrival"><div class="voyage-clock-head"><i class="fa fa-anchor voyage-clock-fa" aria-hidden="true"></i>${esc(t('MOD_VOY_CLOCK_ON_ARRIVAL'))}</div>`
+      // On a phone the rows carry their number alone, so the rule of the chain stands over them, not under.
+      + (opts.length >= 2 ? `<div class="voyage-phone text-muted voyage-clock-rule${moreOn ? '' : ' d-none'}" data-voyage-more="1">${esc(t('MOD_VOY_CLOCK_ARRIVAL_RULE'))}</div>` : '')
       + select('voyage-clock-a1', 1, 'MOD_VOY_CLOCK_FIRST', defaults[0] ?? -1)
       // Rows 2 and 3 and the chain's rule only once row 1 has a pick (the UI/UX scan, 15 Dec 2026: three selects and a
       // note while the first said "Nothing").
-      + `<div class="voyage-clock-more${(defaults[0] ?? -1) >= 0 || opts.length === 0 ? '' : ' d-none'}" data-voyage-more="1">`
-      + select('voyage-clock-a2', 2, 'MOD_VOY_CLOCK_SECOND', defaults[1] ?? -1)
-      + select('voyage-clock-a3', 3, 'MOD_VOY_CLOCK_THIRD', -1)
+      + `<div class="voyage-clock-more${moreOn ? '' : ' d-none'}" data-voyage-more="1">`
+      // No more rows than there are things to pick: a second row with the first one's only choice could never matter.
+      + (opts.length >= 2 ? select('voyage-clock-a2', 2, 'MOD_VOY_CLOCK_SECOND', defaults[1] ?? -1) : '')
+      + (opts.length >= 3 ? select('voyage-clock-a3', 3, 'MOD_VOY_CLOCK_THIRD', -1) : '')
       // Uncharted ground: a fog-tinted band with the cloud, as the level line above it (the user, build .236: "add some
       // designing"); the rule under it a small muted line with the info icon.
       + (known ? '' : `<div class="voyage-clock-unknown"><i class="fa fa-cloud" aria-hidden="true"></i><span>${esc(t('MOD_VOY_CLOCK_ARRIVAL_UNKNOWN'))}</span></div>`)
       // The rule of the chain only where there is a chain to pick (two or more things that can start there).
-      + (opts.length >= 2 ? `<div class="text-muted voyage-clock-note voyage-clock-note-rule"><i class="fa fa-info-circle" aria-hidden="true"></i><span>${esc(t('MOD_VOY_CLOCK_ARRIVAL_NOTE'))}</span></div>` : '') + '</div></div>'
+      + (opts.length >= 2 ? `<div class="text-muted voyage-clock-note voyage-clock-note-rule"><i class="fa fa-info-circle" aria-hidden="true"></i><span><span class="voyage-wide">${esc(rule)}${/[。！？]$/.test(rule) ? '' : ' '}</span>${esc(t('MOD_VOY_CLOCK_ARRIVAL_PAID'))}</span></div>` : '') + '</div></div>'
       + '</div>';
     // The picture on top: what carries you most of the way (the hull at sea, the mount or your feet on land).
     let picture;
@@ -1254,7 +1259,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
           const box = el.querySelector(`[data-voyage-pick-icon="${id}"]`);
           if (box !== null) box.innerHTML = pickIcon(i);
           el.querySelectorAll(`[data-voyage-dd-for="${id}"]`).forEach((b) => b.classList.toggle('active', b === a));
-          if (id === 'voyage-clock-a1') el.querySelector('[data-voyage-more]')?.classList.toggle('d-none', i < 0);
+          if (id === 'voyage-clock-a1') el.querySelectorAll('[data-voyage-more]').forEach((m) => m.classList.toggle('d-none', i < 0));
         }));
         el.querySelectorAll('.voyage-fog-opt-off').forEach((o) => o.addEventListener('click', () => state.refused?.(o.dataset.why)));
         // The hexes beside: the time and the arrival follow the pick.
@@ -1275,7 +1280,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       // The popup's body lets the arrival dropdowns' menus out (Swal clips its html container).
       // Never taller than the screen (shared UI rule, the user, 24 Nov 2026): the Send popup's frame, the body the one
       // scroll area, title and buttons in the normal flow. Wait out the storm commits too (build .386).
-      customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass({ ...SWAL_CLASS, popup: 'voyage-ui voyage-popup-fit', denyButton: 'btn btn-success m-1' }) : { ...SWAL_CLASS, popup: 'voyage-ui voyage-popup-fit', denyButton: 'btn btn-success m-1' },
+      customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass({ ...SWAL_CLASS, popup: 'voyage-ui voyage-popup-fit voyage-setoff-popup', denyButton: 'btn btn-success m-1' }) : { ...SWAL_CLASS, popup: 'voyage-ui voyage-popup-fit voyage-setoff-popup', denyButton: 'btn btn-success m-1' },
       // Wait out the storm keeps the arrival picks too.
       preDeny: () => ({ picks: pickedNow() }),
       preConfirm: () => ({

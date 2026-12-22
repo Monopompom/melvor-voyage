@@ -297,8 +297,10 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, menuPlace, de
       // The row's head is the hull's own name ("Brig"), as the Hold block heads it, not the in-sentence word.
       const hull = hullWord(terms.hull);
       if (fitted.length > 0) {
-        lines.push(`<div class="voyage-aboard-row"><img class="voyage-clock-icon" src="${esc(hullMedia(terms.hull))}" alt=""><span><b>${esc(hull)}</b>${esc(t('MOD_VOY_COLON'))}`
-          + `${fitted.map((id, i) => `<span class="voyage-keep"><img class="skill-icon-xxs mr-1" src="${esc(fitMedia(id))}" alt="">${esc(fitName(id))}${i < fitted.length - 1 ? esc(comma) : ''}</span>`).join(sep.slice(comma.length))}</span></div>`);
+        lines.push(`<div class="voyage-aboard-row voyage-wide"><img class="voyage-clock-icon" src="${esc(hullMedia(terms.hull))}" alt=""><span><b>${esc(hull)}</b>${esc(t('MOD_VOY_COLON'))}`
+          + `${fitted.map((id, i) => `<span class="voyage-keep"><img class="skill-icon-xxs mr-1" src="${esc(fitMedia(id))}" alt="">${esc(fitName(id))}${i < fitted.length - 1 ? esc(comma) : ''}</span>`).join(sep.slice(comma.length))}</span></div>`
+          // On a phone the fittings are icons right after the vessel's name: a tap says a fitting's name and what it does.
+          + `<div class="voyage-aboard-row voyage-aboard-short voyage-phone"><img class="voyage-clock-icon" src="${esc(hullMedia(terms.hull))}" alt=""><span class="voyage-aboard-name"><b>${esc(hull)}</b>${esc(t('MOD_VOY_COLON').trimEnd())}</span><span class="voyage-aboard-fits">${fitted.map((id) => `<span class="voyage-aboard-fit" role="img" tabindex="0" aria-label="${esc(fitName(id))}" data-tip-lines="${esc(tipLines(id))}"><img src="${esc(fitMedia(id))}" alt=""></span>`).join('')}</span></div>`);
       }
       for (const duty of D.DUTY_IDS) {
         const step = terms.duties[duty];
