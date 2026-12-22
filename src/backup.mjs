@@ -24,7 +24,8 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
   };
   /** Why all of Worker Folks in a backup can't come back here (its restorePlan's reasons, and an older Worker Folks). */
   const WHOLE_WHY = { newer: 'MOD_VOY_RESTORE_WHOLE_WHY_NEWER', old: 'MOD_VOY_RESTORE_WHOLE_WHY_OLD', unavailable: 'MOD_VOY_RESTORE_WHOLE_WHY_UNAVAILABLE' };
-  const when = (at) => { try { return new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); } catch { return new Date(at).toISOString(); } };
+  const dateLang = () => B.dateLocale(typeof setLang === 'string' ? setLang : 'en', globalThis.navigator?.language);
+  const when = (at) => { try { return new Date(at).toLocaleString(dateLang(), { dateStyle: 'medium', timeStyle: 'short' }); } catch { return new Date(at).toISOString(); } };
   const level = (xp) => { try { return exp.xpToLevel(xp); } catch { return 1; } };
   /** The abyssal level of an abyssal XP, or undefined where the game can't say. */
   const abyssalLevel = (xp) => { try { const n = abyssalExp.xpToLevel(xp); return Number.isFinite(n) ? n : undefined; } catch { return undefined; } };

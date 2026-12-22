@@ -472,3 +472,11 @@ test('the restored tree spends no more points than its level gives, and every po
   assert.deepEqual(B.treePlan(['d', 'gone'], tree, 5), { nodes: [], points: 4 });
   assert.deepEqual(B.treePlan(null, tree, 1), { nodes: [], points: 0 });
 });
+
+test("a backup's date is written in the game's language, in the browser's own form of it", () => {
+  assert.equal(B.dateLocale('de', 'en-US'), 'de');
+  assert.equal(B.dateLocale('en', 'en-GB'), 'en-GB');
+  assert.equal(B.dateLocale('de', 'de-AT'), 'de-AT');
+  assert.equal(B.dateLocale('zh-TW', 'zh-CN'), 'zh-TW');
+  assert.equal(B.dateLocale('en', undefined), 'en');
+});

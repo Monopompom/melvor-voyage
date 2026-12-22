@@ -625,6 +625,12 @@ export const looksLikeCode = (text) => {
   return s.startsWith(`${PREFIX}:`) || s.startsWith(`${FOLKS_PREFIX}:`);
 };
 
+/**
+ * The locale a date is written in: the game's language, in the browser's own form of it where that is the same language
+ * (en-GB, de-AT), so a German game in an English browser never says "Dec 22, 5:18 PM".
+ */
+export const dateLocale = (lang, own = '') => (own.split('-')[0] === lang ? own : lang);
+
 /** The download's name: voyage-backup-<character>-<yyyy-mm-dd>.txt, the name cut to safe letters. */
 export function fileName(name, at) {
   const slug = String(name ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'character';
