@@ -19,8 +19,8 @@
 // the step puts you (the Swirling Gate going in, the hex you stepped in from coming out). The far leg is an estimate:
 // it is priced with the vessels where the portal will leave them and the cheapest way, and planned again once across.
 // Set off sails the first leg, steps through (abyss.mjs step: refused in a raid, under way, with a hull hauled out),
-// then sails the rest; the arrival pick starts at the end. The crossing under way is kept in memory, not in the save:
-// a reload before the step leaves you at the portal with the plan gone.
+// then sails the rest; the arrival pick starts at the end. The crossing under way is kept in the save beside its
+// voyage (record.crossing), so a reload on the way to the portal, or time away past it, goes on with the rest.
 
 const VOYAGE_PAGE = 'voyage:Voyage';
 const CARTOGRAPHY_PAGE = 'melvorAoD:Cartography';
@@ -209,7 +209,11 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   const planLeg = (r, start) => {
     const walk = [...r.path].reverse();
     const n = walk.length - 1;
-    const steps = state.ship?.stepsOf?.(r.path) ?? [];
+    // A timed trip meets the storms its schedule says, not the ones over the way now.
+    const timed = state.clock?.on?.() === true;
+    let steps;
+    try { steps = timed ? state.clock.stepsAhead?.(r.path, start?.wait) : undefined; } catch (e) { log('plan schedule failed', e); }
+    steps ??= state.ship?.stepsOf?.(r.path) ?? [];
     const st = state.stores;
     let split = { ok: true, legs: [{ from: 0, to: n }] };
     if (st?.enabled?.() === true && steps.length === n) {
@@ -219,11 +223,19 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
       const have = start?.have ?? { ...st.stores(), ...(!on ? {} : sh.big?.() != null ? { conds: { boat: sh.cond('boat'), ship: sh.cond('ship') } } : { cond: sh.cond('boat') }) };
       const cap = st.capacity();
       const bank = start?.bank ?? st.loadable().map((x) => ({ id: x.item.id, kind: x.kind, unit: x.unit, qty: x.qty }));
-      const price = (h, from, to) => st.priceSteps(h, steps.slice(from, to), walk[to]);
+      // A timed trip pays hex by hex, each one a move of its own (voyage-clock.mjs hexRefusal): a leg must stand that
+      // too. The way on from `from` with `h` is asked once; a leg ending before the hex it fails at is good.
+      let asked;
+      const price = (h, from, to) => {
+        const p = st.priceSteps(h, steps.slice(from, to), walk[to]);
+        if (!p.ok || !timed || state.clock.hexRefusal === undefined) return p;
+        if (asked?.h !== h || asked.from !== from) asked = { h, from, bad: state.clock.hexRefusal(steps.slice(from), walk.slice(from), h) };
+        return asked.bad !== undefined && from + asked.bad.at < to ? asked.bad : p;
+      };
       // Local supply (4.4a): each stop's stock as it will be on arrival, the route's own step times with Timed travel
       // (now with it off: the trip is one move). Set off checks again when it is pressed.
       let arrive;
-      if (st.supplyOn?.() === true && state.clock?.on?.() === true) {
+      if (st.supplyOn?.() === true && timed) {
         try {
           const ms = state.clock.routeInfo(r.path)?.stepMs;
           if (Array.isArray(ms)) { arrive = [0]; for (const x of ms) arrive.push(arrive[arrive.length - 1] + x); }
@@ -546,6 +558,32 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const st = state.stores;
     for (const x of st.loadable()) { try { st.load(x.item, x.qty); } catch (e) { log('plan loading failed', e); } }
   };
+  /**
+   * What a trip still has to do as it sets off, in a form the save keeps: a wait for a storm to pass may outlive a reload
+   * (voyage-clock.mjs `waiting`). { load (load here first), to (the target as a recent place), home?, cross? (through
+   * the portal: { dir, to }) }; departed() does it.
+   */
+  const departOf = (load, cross) => {
+    const { home, ...rest } = target;
+    const to = model.recentEntry({ ...rest, pick: arrivalPick });
+    return { ...(load ? { load: true } : {}), ...(to === undefined ? {} : { to }), ...(home === true ? { home: true } : {}), ...(cross === undefined ? {} : { cross: { dir: cross.dir, to: cross.to } }) };
+  };
+  /** The voyage of `d` (departOf) set off after its wait: the plan is done with, and a crossing goes on at the portal. */
+  const departed = (d) => {
+    const e = model.cleanRecentEntry(d?.to);
+    if (e === undefined) return;
+    const now = target === undefined ? undefined : model.recentEntry({ ...target, home: undefined });
+    const same = now !== undefined && model.sameRecent(now, e);
+    const go = same ? target : { ...targetOf(e), ...(d.home === true ? { home: true } : {}) };
+    remember(go);
+    if (d.cross !== null && typeof d.cross === 'object' && (d.cross.dir === 'in' || d.cross.dir === 'out')) {
+      setPending({ target: go, pick: e.pick, dir: d.cross.dir, to: d.cross.to === 'abyss' ? 'abyss' : undefined, timed: true, began: state.clock?.began?.() });
+    }
+    // Another place planned meanwhile stays planned.
+    if (same) target = undefined;
+    try { game.cartography.render(); } catch {}
+    refresh();
+  };
   const sail = () => {
     const plan = compute();
     if (plan?.cross !== undefined) { sailCross(plan); return; }
@@ -563,6 +601,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
         loads,
         split: plan.split,
         prefer: pickChoice(),
+        depart: departOf(plan.split.depart !== undefined),
         started: () => {
           remember(target);
           if (plan.split.depart !== undefined) loadHere();
@@ -592,6 +631,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
       name: target.name,
       ...(stops ? { loads: plan.split.legs.filter((leg) => leg.load !== undefined).map((leg) => leg.to), split: plan.split } : {}),
       prefer: pickChoice(),
+      depart: departOf(stops && plan.split.depart !== undefined),
       started: () => {
         remember(target);
         if (stops && plan.split.depart !== undefined) loadHere();
@@ -644,7 +684,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
       if (cart.activeMap?.playerPosition !== plan.walk[leg.to]) {
         notify(t('MOD_VOY_PLAN_STOPPED', { at: at(cart.activeMap?.playerPosition ?? plan.walk[leg.from]) }), 'danger');
         // A crossing stopped short keeps its plan in the block, to be set off again from here.
-        if (then !== undefined && pending !== undefined) { target = pending.target; arrivalPick = pending.pick; pending = undefined; }
+        if (then !== undefined && pending !== undefined) { target = pending.target; arrivalPick = pending.pick; setPending(undefined); }
         try { cart.render(); } catch {}
         refresh();
         return;
@@ -662,10 +702,34 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
 
   // ---- Set off through the portal ---------------------------------------------------------------------------------
   /**
-   * A crossing under way, until it is through the portal: { target, pick, dir, to, timed } (timed: the near leg is a
-   * Timed travel voyage, so its end is heard through the state listeners). In memory only.
+   * A crossing under way, until it is through the portal: { target, pick, dir, to, timed, began } (timed: the near leg is
+   * a Timed travel voyage, so its end is heard through the state listeners; `began` tells that voyage from another). A
+   * timed one is kept in the save too (record.crossing, voyage-model cleanCrossing); the others are over in one go.
    */
   let pending;
+  const setPending = (go) => {
+    pending = go;
+    const r = record();
+    if (r === undefined) return;
+    let kept = null;
+    if (go?.timed === true) {
+      const { home, ...rest } = go.target;
+      kept = model.cleanCrossing({ to: model.recentEntry({ ...rest, pick: go.pick }), home, dir: go.dir, m: go.to, began: go.began });
+    }
+    r.crossing = kept;
+  };
+  /** The crossing the save was made in, taken up again as the character loads: before time away is played out. */
+  ctx.onCharacterLoaded?.(() => {
+    try {
+      const c = model.cleanCrossing(record()?.crossing);
+      if (c === null) return;
+      const go = { ...targetOf({ ...c.to, name: recentName(c.to) }), ...(c.home ? { home: true } : {}) };
+      setPending({ target: go, pick: c.to.pick, dir: c.dir, to: c.m, timed: true, began: c.began });
+      log(`crossing to ${go.name} taken up again`);
+    } catch (e) { log('crossing not taken up again', e); }
+  });
+  // Its voyage may have ended while you were away, or in the moment before the save.
+  ctx.onInterfaceReady?.(() => { if (pending?.timed === true) { clearTimeout(crossTimer); crossTimer = setTimeout(continueCross, 0); } });
   const crossOk = (plan) => plan.cross.failed === undefined && plan.split.ok && plan.refused === undefined && owned() && (plan.costs?.checkIfOwned() ?? true);
   /** Set off on a plan through the portal: the near leg (the Set off popup with Timed travel), then continueCross. */
   const sailCross = (plan) => {
@@ -676,7 +740,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const portal = portalNames(X).from;
     if (near === undefined) {
       // By the portal already: the step, then the far side.
-      pending = go;
+      setPending(go);
       remember(target);
       target = undefined;
       refresh();
@@ -686,14 +750,15 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const clock = state.clock;
     if (clock?.on?.() === true && typeof clock.confirmSetOff === 'function') {
       const loads = near.split.legs.filter((leg) => leg.load !== undefined).map((leg) => leg.to);
-      clock.confirmSetOff(near.path, () => { pending = go; sailLegs(near, portal, continueCross); }, undefined, {
+      clock.confirmSetOff(near.path, () => { setPending(go); sailLegs(near, portal, continueCross); }, undefined, {
         name: portal,
         loads,
         split: near.split,
+        depart: departOf(near.split.depart !== undefined, go),
         started: () => {
           remember(go.target);
           if (near.split.depart !== undefined) loadHere();
-          pending = { ...go, timed: true };
+          setPending({ ...go, timed: true, began: clock.began?.() });
           target = undefined;
           try { game.cartography.render(); } catch {}
           refresh();
@@ -701,7 +766,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
       });
       return;
     }
-    pending = go;
+    setPending(go);
     sailLegs(near, portal, continueCross);
   };
   let crossRetries = 0;
@@ -716,7 +781,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const go = pending;
     if (go === undefined || crossStepping) return;
     const a = state.abyss;
-    if (a === undefined) { pending = undefined; return; }
+    if (a === undefined) { setPending(undefined); return; }
     let offline = false;
     try { offline = game._isInOnlineLoop === false; } catch {}
     let near = false;
@@ -727,17 +792,28 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
       return;
     }
     crossRetries = 0;
-    if (next === 'drop') { pending = undefined; log('crossing given up: the voyage stopped short of the portal'); return; }
-    if (next === 'on') { pending = undefined; onOtherSide(go); return; }
+    if (next === 'drop') {
+      setPending(undefined);
+      log('crossing given up: the voyage stopped short of the portal');
+      // The plan goes back to the block, unless another was made meanwhile, and says so.
+      if (target === undefined) {
+        target = go.target;
+        arrivalPick = go.pick;
+        notify(t('MOD_VOY_PLAN_CROSS_SHORT', { name: target.name }), 'danger');
+      }
+      refresh();
+      return;
+    }
+    if (next === 'on') { setPending(undefined); onOtherSide(go); return; }
     crossStepping = true;
     Promise.resolve().then(() => a.step(go.dir)).then((ok) => {
-      pending = undefined;
+      setPending(undefined);
       if (ok === true && state.mapM?.() === go.to) { onOtherSide(go); return; }
       // Refused (a raid, a hull hauled out): step() said why; the plan waits in the block.
       target = go.target;
       arrivalPick = go.pick;
       refresh();
-    }).catch((e) => { pending = undefined; log('portal step failed', e); target = go.target; arrivalPick = go.pick; refresh(); })
+    }).catch((e) => { setPending(undefined); log('portal step failed', e); target = go.target; arrivalPick = go.pick; refresh(); })
       .finally(() => { crossStepping = false; });
   };
   /** Through the portal: the rest of the way planned on this map and sailed, or left in the block with its reason. */
@@ -788,7 +864,12 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   // A Timed travel voyage to the portal ends: the crossing goes on once the voyage's own ending is done.
   try {
     state.listeners?.push?.(() => {
-      if (pending?.timed !== true || state.clock?.running?.() === true) return;
+      if (pending?.timed !== true) return;
+      if (state.clock?.running?.() === true) {
+        // Another course set: the way to the portal is given up with the voyage it belonged to.
+        if (state.clock.began?.() !== pending.began) { setPending(undefined); log('crossing given up: another course set'); }
+        return;
+      }
       clearTimeout(crossTimer);
       crossTimer = setTimeout(continueCross, 0);
     });
@@ -1039,10 +1120,12 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
       }
     }
     const gpOk = plan.costs?.checkIfOwned() ?? true;
+    // Short of the way ashore from a hex on the way, not from where the trip ends: which hex it is.
+    const shortAt = !sp.ok && sp.why === 'ashore' && sp.at !== undefined && plan.steps !== undefined && sp.at < plan.steps.length - 1 ? sp.at + 1 : undefined;
     const verdictKey = !sp.ok ? `MOD_VOY_PLAN_VERDICT_${VERDICT[sp.why] ?? 'SHORT'}` : !gpOk ? 'MOD_VOY_PLAN_VERDICT_COSTS' : owned() ? 'MOD_VOY_PLAN_VERDICT_OK' : 'MOD_VOY_PLAN_VERDICT_CLEAR';
     const good = sp.ok && gpOk && plan.refused === undefined;
     // A crew the vessels have no berths for, or a hull hauled out: the refusal is the verdict (build .386).
-    const verdict = plan.refused ?? t(verdictKey);
+    const verdict = plan.refused ?? (shortAt === undefined ? t(verdictKey) : t('MOD_VOY_PLAN_VERDICT_ASHORE_AT', { hexes: hexesText(shortAt) }));
     // On arrival: what the game would refuse is flagged in amber under the verdict (a hint; Set off still goes).
     const opts = arrivalOptions();
     const pick = arrivalNow(opts);
@@ -1112,7 +1195,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   const planTo = (next) => {
     if (!open() || next === undefined || !Array.isArray(next.hexes) || next.hexes.length === 0) return false;
     // A new plan gives up a crossing under way: the voyage to the portal ends there.
-    pending = undefined;
+    setPending(undefined);
     target = next;
     arrivalPick = next.pick;
     refresh();
@@ -1209,10 +1292,8 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     if (r === undefined || tg === undefined) return;
     try { r.recent = model.addRecent(r.recent, model.recentEntry(tg)); } catch (e) { log('recent place failed', e); }
   };
-  /** Plans a recent place again: its action or area found by id; gone (a mod off), the place is planned without it. */
-  const fromRecent = (i) => {
-    const e = recent()[i];
-    if (e === undefined) return false;
+  /** A recent place as a target: its action or area found by id; gone (a mod off), the place without it. */
+  const targetOf = (e) => {
     let arrival;
     let media;
     try {
@@ -1226,7 +1307,12 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
       }
     } catch (err) { log('recent place lookup failed', err); }
     if (media === undefined && e.hexes.length === 1) media = placeOf(hexOn(e.hexes[0].q, e.hexes[0].r, e.hexes[0].m))?.media;
-    return planTo({ name: e.name, media, hexes: e.hexes, arrival, pick: arrival === undefined ? undefined : e.pick });
+    return { name: e.name, media, hexes: e.hexes, arrival, pick: arrival === undefined ? undefined : e.pick };
+  };
+  /** Plans a recent place again. */
+  const fromRecent = (i) => {
+    const e = recent()[i];
+    return e === undefined ? false : planTo(targetOf(e));
   };
   const awayText = (n) => (n === undefined ? '?' : hexesText(n));
   /** The empty block's home row: the home and Plan home, or how to set one. */
@@ -1261,7 +1347,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   };
   const reopen = () => { if (target === undefined) return false; showBlock(); return true; };
   // startAction and startable: a Folk arriving from a walk (6d) starts its resource the same way.
-  const api = { pathFor, planTo, forAction, forArea, home, homeHere, setHome, planHome, recent, fromRecent, forTravel, travelInstant, html, onClick, signature, open, owned, summary, reopen, navHtml, startAction, startable, isRunning, navReady: () => navBlocker() === undefined, NAV: P.NAVIGATOR, PLAN_LEVEL: model.PLAN_LEVEL };
+  const api = { pathFor, planTo, forAction, forArea, home, homeHere, setHome, planHome, recent, fromRecent, forTravel, departed, travelInstant, html, onClick, signature, open, owned, summary, reopen, navHtml, startAction, startable, isRunning, navReady: () => navBlocker() === undefined, NAV: P.NAVIGATOR, PLAN_LEVEL: model.PLAN_LEVEL };
   state.planner = api;
   return api;
 }

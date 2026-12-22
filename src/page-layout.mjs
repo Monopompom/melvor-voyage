@@ -7,12 +7,13 @@
 
 const KEY = 'voyage-page-layout';
 
-export function install(ctx, { container, L, t, tips, log }) {
+export function install(ctx, { container, L, t, tips, onLanguage, log }) {
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const cols = Object.fromEntries(L.COLUMNS.map((col) => [col, container.querySelector(`[data-voyage="col-${col}"]`)]));
   if (L.COLUMNS.some((col) => cols[col] === null)) return undefined;
   // The full-width rows name themselves while a drag shows them empty.
-  for (const col of L.COLUMNS) if (!L.SIDES.includes(col)) cols[col].dataset.dropLabel = t('MOD_VOY_PAGE_DROP_WIDE');
+  const nameRows = () => { for (const col of L.COLUMNS) if (!L.SIDES.includes(col)) cols[col].dataset.dropLabel = t('MOD_VOY_PAGE_DROP_WIDE'); };
+  nameRows();
   const block = (id) => container.querySelector(`[data-voyage="${id}"]`);
   const foot = container.querySelector('[data-voyage="layout-foot"]');
 
@@ -55,7 +56,9 @@ export function install(ctx, { container, L, t, tips, log }) {
     grip.setAttribute('aria-expanded', 'false');
     if (focusGrip) grip.focus({ preventScroll: true });
   };
-  const MOVE_KEYS = { up: 'MOD_VOY_PAGE_MOVE_UP', down: 'MOD_VOY_PAGE_MOVE_DOWN', side: 'MOD_VOY_PAGE_MOVE_SIDE', wide: 'MOD_VOY_PAGE_MOVE_WIDE' };
+  const MOVE_KEYS = { up: 'MOD_VOY_PAGE_MOVE_UP', down: 'MOD_VOY_PAGE_MOVE_DOWN', side: 'MOD_VOY_PAGE_MOVE_SIDE', wide: 'MOD_VOY_PAGE_MOVE_WIDE', low: 'MOD_VOY_PAGE_MOVE_LOW' };
+  /** The blocks not on the page now (no Worker Folks, no vessel): a move up or down steps over them. */
+  const hidden = () => L.BLOCKS.filter((id) => block(id)?.classList.contains('d-none') !== false);
   const openMoves = (id, grip) => {
     const again = menu?.grip === grip;
     closeMoves(false);
@@ -63,13 +66,13 @@ export function install(ctx, { container, L, t, tips, log }) {
     const el = document.createElement('div');
     el.className = 'voyage-move-menu';
     el.setAttribute('role', 'menu');
-    el.innerHTML = L.movesFor(shownLayout(), id).map((how) => `<button type="button" role="menuitem" data-move="${how}">${esc(t(MOVE_KEYS[how]))}</button>`).join('');
+    el.innerHTML = L.movesFor(shownLayout(), id, hidden()).map((how) => `<button type="button" role="menuitem" data-move="${how}">${esc(t(MOVE_KEYS[how]))}</button>`).join('');
     el.onclick = (e) => {
       const how = e.target instanceof Element ? e.target.closest('[data-move]')?.dataset.move : undefined;
       if (how === undefined) return;
       e.stopPropagation();
       closeMoves(false);
-      layout = L.moveBlock(shownLayout(), id, how);
+      layout = L.moveBlock(shownLayout(), id, how, hidden());
       place();
       write();
       block(id)?.querySelector('.voyage-block-grip')?.focus({ preventScroll: true });
@@ -91,6 +94,11 @@ export function install(ctx, { container, L, t, tips, log }) {
   };
   document.addEventListener('click', (e) => { if (menu !== null && !(e.target instanceof Element && menu.el.contains(e.target))) closeMoves(false); });
 
+  const nameGrip = (id, grip) => {
+    if (grip == null) return;
+    grip.setAttribute('aria-label', t('MOD_VOY_PAGE_MOVE_MENU', { name: nameOf(id) }));
+    if (tips !== undefined) tips.set(grip, t('MOD_VOY_PAGE_DRAG')); else grip.title = t('MOD_VOY_PAGE_DRAG');
+  };
   const dress = (id) => {
     const b = block(id);
     const head = b?.querySelector('.voyage-block-head');
@@ -110,8 +118,7 @@ export function install(ctx, { container, L, t, tips, log }) {
     grip.innerHTML = '<i class="fa fa-grip-vertical" aria-hidden="true"></i>';
     grip.setAttribute('aria-haspopup', 'menu');
     grip.setAttribute('aria-expanded', 'false');
-    grip.setAttribute('aria-label', t('MOD_VOY_PAGE_MOVE_MENU', { name: nameOf(id) }));
-    if (tips !== undefined) tips.set(grip, t('MOD_VOY_PAGE_DRAG')); else grip.title = t('MOD_VOY_PAGE_DRAG');
+    nameGrip(id, grip);
     grip.onclick = (e) => { e.stopPropagation(); openMoves(id, grip); };
     head.append(grip);
     showFold(id);
@@ -121,9 +128,10 @@ export function install(ctx, { container, L, t, tips, log }) {
   const place = () => {
     const shown = shownLayout();
     for (const col of L.COLUMNS) shown[col].forEach((id) => { const b = block(id); if (b !== null) cols[col].append(b); });
-    // On a phone the columns are one, in turn (build .367): each block's place in it.
-    L.phoneOrder(shown).forEach((id, i) => block(id)?.style.setProperty('--voyage-phone-order', `${i + 1}`));
+    phoneNow();
   };
+  /** On a phone the columns are one, in turn (build .367): each block's place in it. */
+  const phoneNow = () => L.phoneOrder(shownLayout()).forEach((id, i) => block(id)?.style.setProperty('--voyage-phone-order', `${i + 1}`));
   const fromPage = () => {
     const ids = (col) => [...cols[col].children].map((el) => el.dataset?.voyage).filter((id) => L.BLOCKS.includes(id));
     layout = L.clean({ ...Object.fromEntries(L.COLUMNS.map((col) => [col, ids(col)])), folded: layout.folded });
@@ -144,6 +152,15 @@ export function install(ctx, { container, L, t, tips, log }) {
   place();
   L.BLOCKS.forEach(dress);
   footNow();
+  // A language switched in place: the names of the carets, the grips, the empty rows and the reset button. The titles
+  // they are named after are the game's own text elements, which may change after this runs.
+  onLanguage?.(() => setTimeout(() => {
+    closeMoves(false);
+    nameRows();
+    L.BLOCKS.forEach((id) => { showFold(id); nameGrip(id, block(id)?.querySelector('.voyage-block-grip')); });
+    foot?.replaceChildren();
+    footNow();
+  }, 0));
 
   // Build .204 (found in game): a column with no block showing is hidden, and on a drag it came back FIRST in the row,
   // so the blocks shifted right under the pointer and every drag fell into it (no reordering within the column). Now
@@ -198,7 +215,7 @@ export function install(ctx, { container, L, t, tips, log }) {
       animation: 150,
       ghostClass: 'voyage-block-ghost',
       onStart: () => { closeMoves(false); steady(() => { lateStart(); container.classList.add('voyage-dragging'); }); swipe(true); try { tippy.hideAll(); } catch {} },
-      onEnd: () => { steady(() => { container.classList.remove('voyage-dragging'); lateEnd(); }); swipe(false); fromPage(); write(); },
+      onEnd: () => { steady(() => { container.classList.remove('voyage-dragging'); lateEnd(); }); swipe(false); fromPage(); phoneNow(); write(); },
     };
     try { L.COLUMNS.forEach((col) => new Sortable(cols[col], options)); } catch (e) { log('page drag failed', e); }
   }
@@ -210,6 +227,8 @@ export function install(ctx, { container, L, t, tips, log }) {
     situate: ({ noVessel: nv }) => {
       if (nv === noVessel) return;
       noVessel = nv;
+      // The first vessel is there: the order lent to the page while there was none goes with it.
+      if (!nv) { layout = L.settled(layout); write(); }
       place();
       L.BLOCKS.forEach(showFold);
     },

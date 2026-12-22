@@ -110,15 +110,17 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
         // them are locked. fishing 11"; a river's fish start at 20). The tooltip says from which level.
         if (here.length === 0) {
           const later = state.zoneActionsHere(id, { later: true });
-          const first = later[0]?.level ?? 1;
-          const names = later.filter((a) => (a.level ?? 1) === first).map((a) => a.name).join(getLangString('MOD_VOY_GATE_LIST_SEP'));
+          // An Abyss action may ask for the abyssal level instead of the ordinary one (gate.mjs actionReach).
+          const need = state.actionReach(later[0], skill);
+          const first = need.level;
+          const names = later.filter((a) => { const r = state.actionReach(a, skill); return r.level === first && r.abyssal === need.abyssal; }).map((a) => a.name).join(getLangString('MOD_VOY_GATE_LIST_SEP'));
           // The level it opens at, red under the icon as the amber "80%" in Works (build .280, the user: "show red
           // 'lvl' as '80%'").
           const lvl = later.length > 0 ? `<small class="text-danger">${esc(templateLangString('MOD_VOY_PANEL_ZONE_LVL', { level: `${first}` }))}</small>` : '';
           // Styled as the other locked tooltips (build .282): the verdict, then from which level.
-          const lines = [lockedHead(skill, name), later.length > 0 ? templateLangString('MOD_VOY_PANEL_ZONE_FROM', { level: `${first}`, names }) : getLangString('MOD_VOY_PANEL_ZONE_NONE_HERE')];
+          const lines = [lockedHead(skill, name), later.length > 0 ? templateLangString(need.abyssal ? 'MOD_VOY_PANEL_ZONE_FROM_ABYSS' : 'MOD_VOY_PANEL_ZONE_FROM', { level: `${first}`, names }) : getLangString('MOD_VOY_PANEL_ZONE_NONE_HERE')];
           locked.push(skillIcon(skill, later.length > 0
-            ? templateLangString('MOD_VOY_PANEL_ZONE_LATER', { skill: name, level: `${first}`, names })
+            ? templateLangString(need.abyssal ? 'MOD_VOY_PANEL_ZONE_LATER_ABYSS' : 'MOD_VOY_PANEL_ZONE_LATER', { skill: name, level: `${first}`, names })
             : templateLangString('MOD_VOY_PANEL_ZONE_NEVER', { skill: name }), `<img class="skill-icon-xs voyage-skill-locked" src="${skill.media}" alt="">${lvl}`, lvl === '' ? '' : 'voyage-skill-rate', lines));
           continue;
         }
@@ -259,14 +261,21 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     } catch (e) { log('stranded road failed', e); }
     return out;
   };
-  /** The level this sea's fish start at when yours is under it, else undefined (resource zones on). */
+  /** The level this sea's fish start at when yours is under it, { level, abyssal }, else undefined (resource zones on). */
   const fishingLevelHere = () => {
     try {
       if (!state.zonesOn?.()) return undefined;
       if (state.zoneActionsHere('melvorD:Fishing').length > 0) return undefined;
-      const first = state.zoneActionsHere('melvorD:Fishing', { later: true })[0]?.level;
-      return Number.isFinite(first) && first > (game.fishing?.level ?? 0) ? first : undefined;
+      const first = state.zoneActionsHere('melvorD:Fishing', { later: true })[0];
+      const need = first === undefined ? undefined : state.actionReach(first, game.fishing);
+      return need?.ok === false ? need : undefined;
     } catch { return undefined; }
+  };
+  /** Adrift: Fishing is all that works, and from which level where yours is short. */
+  const fishOnlyText = () => {
+    const need = fishingLevelHere();
+    if (need === undefined) return getLangString('MOD_VOY_ADRIFT_PANEL_ONLY');
+    return templateLangString(need.abyssal ? 'MOD_VOY_ADRIFT_PANEL_ONLY_ABYSSAL' : 'MOD_VOY_ADRIFT_PANEL_ONLY_LEVEL', { level: `${need.level}` });
   };
   /**
    * Stranded rows, right under "You are here" (user feedback, build .60): out of GP with the road out unaffordable
@@ -278,7 +287,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     const adrift = state.adrift?.chip?.();
     if (adrift !== undefined) {
       return strandedRow(adrift.row, adrift.tip, 'voyage-adrift-link', getLangString('MOD_VOY_ADRIFT_PANEL_BUTTON'), 'water')
-        + `<div class="voyage-here-ship text-muted"><span><i class="fa fa-fish mr-1"></i>${esc(fishingLevelHere() === undefined ? getLangString('MOD_VOY_ADRIFT_PANEL_ONLY') : templateLangString('MOD_VOY_ADRIFT_PANEL_ONLY_LEVEL', { level: `${fishingLevelHere()}` }))}</span></div>`; // the level this sea's fish start at, when yours is under it (.309, scan B-48)
+        + `<div class="voyage-here-ship text-muted"><span><i class="fa fa-fish mr-1"></i>${esc(fishOnlyText())}</span></div>`; // the level this sea's fish start at, when yours is under it (.309, scan B-48)
     }
     let out = status === 'stranded' ? strandedRow(getLangString('MOD_VOY_PANEL_STRANDED'), getLangString('MOD_VOY_PANEL_STRANDED_HINT'), 'voyage-trader-link', undefined, undefined, strandedNote()) : '';
     try {
@@ -537,7 +546,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
       if (info === undefined || info.blocker !== undefined) return '';
       const hull = sh.hullName({ hull: info.id });
       return `<div class="voyage-here-ship"><span><i class="fa fa-hammer mr-1"></i>${esc(templateLangString('MOD_VOY_PANEL_SHIPYARD_READY', { hull }))}</span>` +
-        `<button type="button" class="btn btn-sm btn-outline-info voyage-row-btn voyage-shipyard-link">${esc(getLangString('MOD_VOY_PANEL_SHIPYARD_BUTTON'))}</button></div>`;
+        `<button type="button" class="btn btn-sm btn-outline-info voyage-row-btn voyage-shipyard-link" data-kind="${kind}">${esc(getLangString('MOD_VOY_PANEL_SHIPYARD_BUTTON'))}</button></div>`;
     }).join('');
   };
 
@@ -673,6 +682,12 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
   };
   const placeSumText = (pos) => {
     const parts = [];
+    const add = (key, on) => { try { if (on() === true) parts.push(getLangString(key)); } catch (e) { log('place summary failed', e); } };
+    // What waits for you here comes first: a run to hand over, the story's step, loot or a dig on this hex, a blockade.
+    add('MOD_VOY_PANEL_PLACE_SUM_CARGO', () => (state.cargo?.pill?.()?.due ?? 0) > 0);
+    add('MOD_VOY_PANEL_PLACE_SUM_STORY', () => (state.story?.panelHtml?.() ?? '') !== '');
+    add('MOD_VOY_PANEL_PLACE_SUM_MAP', () => state.treasure?.busyHere?.() === true);
+    add('MOD_VOY_PANEL_PLACE_SUM_BLOCKADE', () => (state.happenings?.panelHtml?.() ?? '') !== '');
     if (state.active() && state.settings.trade() && !state.tradeLocked?.()) parts.push(getLangString('MOD_VOY_PANEL_PLACE_SUM_TRADE'));
     if (state.active() && state.settings.combat() && (state.combatHere?.() ?? []).length > 0) parts.push(getLangString('MOD_VOY_PANEL_PLACE_SUM_COMBAT'));
     const n = state.active() && state.folksGuarded
@@ -1393,18 +1408,13 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
       const fitLink = e.target instanceof Element ? e.target.closest('.voyage-fit-link') : null;
       if (fitLink !== null) {
         e.preventDefault();
-        try {
-          state.openPage(game.pages.getObjectByID('voyage:Voyage'));
-          setTimeout(() => document.querySelector(`#voyage-container [data-voyage-action="fit-slot"][data-kind="${fitLink.dataset.kind}"]`)?.scrollIntoView({ block: 'center' }), 100);
-        } catch (err) { log('fit link failed', err); }
+        state.showShip?.('fit', fitLink.dataset.kind);
         return;
       }
-      if (e.target instanceof Element && e.target.closest('.voyage-shipyard-link')) {
+      const yardLink = e.target instanceof Element ? e.target.closest('.voyage-shipyard-link') : null;
+      if (yardLink !== null) {
         e.preventDefault();
-        try {
-          state.openPage(game.pages.getObjectByID('voyage:Voyage'));
-          setTimeout(() => document.querySelector('#voyage-container [data-voyage-action="upgrade"]')?.scrollIntoView({ block: 'center' }), 100);
-        } catch (err) { log('shipyard link failed', err); }
+        state.showShip?.('hull', yardLink.dataset.kind);
         return;
       }
       // Stock up (the open panel's stores row and the strip's chip; build .266, the user: "open skill page and scroll
@@ -1430,6 +1440,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     let holdTimer = 0;
     let holdAt = undefined;
     const stopHold = () => { clearTimeout(holdTimer); holdTimer = 0; holdAt = undefined; };
+    panel.addEventListener('pointerdown', (e) => { pressedOn = e.target instanceof Element ? e.target : null; });
     panel.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'touch' || !(e.target instanceof Element) || e.target.closest('.voyage-mini-caret, .voyage-open-caret') === null) return;
       stopHold();
@@ -1441,6 +1452,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
         const from = panelOpen ? 'open' : 'strip';
         if (panelOpen) { panelOpen = false; try { localStorage.setItem(PANEL_KEY, '0'); } catch {} }
         setTucked(true, from);
+        pressedOn = null; // the shrink shows while the finger is still down
         render();
       }, HOLD_MS);
     });
@@ -1485,6 +1497,21 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
   // panel, so it is neither set again nor given its tooltips again (build .401): a render per move and per listener call
   // destroyed and remade every tooltip in it.
   let drew = false;
+  // A press held down on the panel, and whether a redraw waits for its release: a button replaced between the press and
+  // the release never gets its click.
+  let pressedOn = null;
+  let drawWaits = false;
+  const releasePress = () => { pressedOn = null; if (drawWaits) { drawWaits = false; setTimeout(render, 0); } };
+  window.addEventListener('pointerup', releasePress, true);
+  window.addEventListener('pointercancel', releasePress, true);
+  /** The keyboard's place in the panel (a focus that shows), as a selector and its index, to put back after a redraw. */
+  const focusOf = (panel) => {
+    const el = document.activeElement;
+    if (!(el instanceof Element) || !panel.contains(el) || !el.matches(':focus-visible')) return undefined;
+    const data = [...el.attributes].filter((a) => /^data-(?!tip)/.test(a.name)).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+    const sel = `${el.tagName.toLowerCase()}${[...el.classList].filter((c) => c.startsWith('voyage-')).map((c) => `.${CSS.escape(c)}`).join('')}${data}`;
+    return { sel, i: [...panel.querySelectorAll(sel)].indexOf(el) };
+  };
   // The placement pass (placeUnderBar, alignRowButtons) reads the layout between its writes, so each one laid out the
   // whole map page again: 19 ms a draw on average, up to 54 (build .519, measured on slot 8). It runs only when the
   // panel's HTML changed, or once after the map page is shown again; a resize of the panel, the search box or the top
@@ -1500,9 +1527,12 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     // A row's label is followed by a space; after a full-width colon (Chinese, Japanese) the value runs straight on.
     const html = raw.replace(/(：<\/span>) /g, '$1');
     if (panel.voyageHtml === html && panel.childNodes.length > 0) return;
+    if (pressedOn !== null && panel.contains(pressedOn)) { drawWaits = true; return; }
+    const focused = focusOf(panel);
     panel.voyageHtml = html;
     panel.innerHTML = html;
     drew = true;
+    if (focused !== undefined) panel.querySelectorAll(focused.sel)[focused.i]?.focus({ preventScroll: true });
   };
   const draw = () => {
     try {

@@ -300,3 +300,31 @@ test('the Abyss harbours are its piers on the sea the gate opens on, and their l
   for (const poi of NO_CARGO) assert.equal(cross[poi], undefined);
   assert.equal(lanes.BeaconPort?.CrimsonVillage, undefined);
 });
+
+test('given up, a sack or crate never fetches more than it would pay late', async () => {
+  const { salePer, latePer: late } = await import('../src/cargo-model.mjs');
+  for (const [price, hexes] of [[1, 12], [1, 60], [12, 40], [100, 40], [1000, 12]]) {
+    const run = { id: 'x', item: 'a', c: 'sack', n: 1, hexes, ...payPer(price, hexes) };
+    const s = sellOff(load([], run, 1), run);
+    assert.equal(s.gp, salePer(run));
+    assert.ok(s.gp <= late(run), `price ${price}, ${hexes} hexes: ${s.gp} given up, ${late(run)} late`);
+    // Goods bought or made at their price and packed at the port they were posted at bring nothing extra.
+    assert.ok(s.gp <= price * PER_CONTAINER, `price ${price}, ${hexes} hexes: more than the goods`);
+    assert.ok(s.gp <= Math.round(run.gp * SALE_SHARE));
+  }
+});
+
+test('containers lost from the hold are no longer packed: the run loads them again and can be finished', async () => {
+  const { recount } = await import('../src/cargo-model.mjs');
+  const run = { id: 'r', item: 'a', c: 'crate', from: 'A', to: 'B', n: 3, hexes: 14, gp: 3000, xp: 1, packed: 3, done: 0, due: 0 };
+  // One of three overboard, two delivered.
+  const [after] = recount([run], load([], run, 2));
+  assert.equal(after.packed, 2);
+  const done = { ...after, done: 2 };
+  assert.equal(loadable(done, 1000, 10, 10), 1);
+  assert.equal(finished({ ...done, done: 3 }), true);
+  // Delivered ones stay counted, nothing changes for a run in step, and never more than the run asks for.
+  assert.equal(recount([{ ...run, done: 2 }], [])[0].packed, 2);
+  assert.equal(recount([run], load([], run, 3))[0], run);
+  assert.equal(recount([run], load([], run, 5))[0].packed, 3);
+});

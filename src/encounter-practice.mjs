@@ -73,6 +73,8 @@ export function install(ctx, { state, F, M, log }) {
     E.pressOn(cur.s);
     cur.f.stage = 'fight';
     cur.f.res.press = false;
+    // A Powder Keg lit in the winning round can break their captain as this one starts.
+    if (cur.s.over) finish();
     draw();
   };
   const take = () => {

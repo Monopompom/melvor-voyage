@@ -22,16 +22,16 @@ export const fightOpt = ({ kit, pick, strength, roll, seed, gp, toll, know = [] 
 
 /**
  * What the same ending would have done to your GP in a real fight: `{ net, toll, battered, atWin }`. `net` counts what
- * would be owed too. `atWin`: the win's settling, which Press on doubles or halves.
+ * would be owed too. `atWin`: the win's settling, which Press on doubles or halves, less what Coin cards spent since.
  */
 export function reckon(s, { toll, purse, gp }, R, atWin) {
   if (s.over === 'presswin' || s.over === 'presslose') {
     const base = atWin ?? { now: 0, purse: 0 };
-    const net = base.now + Math.round(base.purse * (s.over === 'presswin' ? 2 : 0.5));
+    const net = base.now - Math.max(0, (s.spent ?? 0) - (base.spent ?? 0)) + Math.round(base.purse * (s.over === 'presswin' ? 2 : 0.5));
     return { net, toll, battered: s.over === 'presslose', atWin: base };
   }
   const st = R.settle(s, { toll, purse, gp });
-  return { net: st.now + st.purse - st.short, toll, battered: st.battered, atWin: { now: st.now, purse: st.purse } };
+  return { net: st.now + st.purse - st.short, toll, battered: st.battered, atWin: { now: st.now, purse: st.purse, spent: s.spent ?? 0 } };
 }
 
 /** The result's heading for how the fight ended. */

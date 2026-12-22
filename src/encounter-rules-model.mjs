@@ -428,6 +428,8 @@ function cleanAway(raw, BANDS) {
   }
   return out.sort(stronger).slice(0, AWAY_MAX);
 }
+/** The most a Broadside hits: a Foreman Gunner's 14 against 9 without, that lead doubled at the skill tree's cap. */
+export const BROADSIDE_MAX = 19;
 /**
  * The open encounter: `opt` the fight's options as it began (newFight's, so a reload replays it on the same seed),
  * `stage` meet, fight or result, `actions` taken so far, and the stakes: toll (its rule), purse, `where` and the
@@ -457,6 +459,11 @@ export function cleanFight(raw, E) {
   // The skill tree's Short rations: Resolve lost at the start, kept so a reload replays the fight as it began.
   const loss = intIn(o.resolveLoss, 0, 10);
   if (loss > 0) opt.resolveLoss = loss;
+  // The crew's duties (a Gunner's harder Broadside and extra card, a Foreman Lookout's first card seen): without them a
+  // reload would deal another hand and play the same actions on it.
+  if (intIn(o.broadsideN, 0, BROADSIDE_MAX) > 0) opt.broadsideN = intIn(o.broadsideN, 0, BROADSIDE_MAX);
+  if (intIn(o.firstHand, 0, 1) > 0) opt.firstHand = 1;
+  if (o.peek === true) opt.peek = true;
   // The rival captain's deck (round 5): his captain cards, as the fight began; a reload replays it with the same.
   if (o.band === 'rival') opt.rival = Array.isArray(o.rival) ? o.rival.filter((id) => E.CAPTAIN_CARDS?.[id] !== undefined).slice(0, 12) : (E.RIVAL_START ?? []).slice();
   const actions = [];

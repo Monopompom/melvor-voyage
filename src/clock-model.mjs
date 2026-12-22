@@ -116,6 +116,8 @@ export function stormWaitMs(stormsNow, stormsAfter) {
   for (let w = STORM_WAIT_STEP_MS; w <= STORM_WAIT_MAX_MS; w += STORM_WAIT_STEP_MS) if (stormsAfter(w) === 0) return w;
   return undefined;
 }
+/** A storm's hull wear factor on a sea hex (weather-model.mjs STORM_WEAR; modules here can't import each other). */
+export const STORM_WEAR = 3;
 /** Milliseconds of a list of steps. */
 export const routeMs = (steps, opts) => (steps ?? []).reduce((sum, s) => sum + stepMs(s, opts), 0);
 
@@ -185,6 +187,15 @@ export const cleanChain = (chain) => (Array.isArray(chain) ? chain : []).map(cle
   .filter((c, i, all) => c !== undefined && all.findIndex((d) => sameChoice(c, d)) === i).slice(0, 3);
 
 const isInt = (n) => Number.isInteger(n);
+/** The longest one step may be scheduled to take, in ticks (about 58 days: far over any hop). */
+const STEP_TICKS_MAX = 1e8;
+/** A voyage's saved schedule for `n` steps, { st, sm }, or undefined when it is missing or does not fit the walk. */
+function cleanSchedule(st, sm, n) {
+  if (!Array.isArray(st) || st.length !== n || !st.every((x) => isInt(x) && x > 0 && x <= STEP_TICKS_MAX)) return undefined;
+  const storms = (Array.isArray(sm) ? sm : []).filter((x, k, all) => Array.isArray(x) && isInt(x[0]) && x[0] >= 0 && x[0] < n && all.findIndex((y) => y?.[0] === x[0]) === k)
+    .map((x) => (isInt(x[1]) && x[1] >= 0 && x[1] < 6 ? [x[0], x[1]] : [x[0]]));
+  return { st: [...st], sm: storms };
+}
 const cleanMode = (m) => (m != null && typeof m === 'object' ? JSON.parse(JSON.stringify(m)) : undefined);
 /**
  * The voyage under way, or null. { walk: [{ q, r, m? }] start first (m: the path's voyageModes entry for the step into
@@ -198,6 +209,9 @@ const cleanMode = (m) => (m != null && typeof m === 'object' ? JSON.parse(JSON.s
  * `cx` is the Cartography XP at departure (-1: set off before receipts were kept) and `rc` the running tally of what the voyage has cost and earned so far
  * (TALLY_FIELDS), filed as its receipt when it ends. `nameAt` { q, r } (build .703): the hex whose own name `name` is,
  * so a shown name is said again in the player's language; none when the name is the planner's pick, a tow's port.
+ * `st` is the schedule fixed at departure, the ticks of each step (so a load never times the voyage anew), and `sm` the
+ * steps it meets a storm on, [step] or [step, side] when the storm pushes that way: the time and the hull wear of a storm
+ * are one decision. Without them (a voyage set off before they were kept, a tow) the schedule is worked out when read.
  */
 export function cleanVoyage(v) {
   if (v == null || typeof v !== 'object' || !Array.isArray(v.walk) || v.walk.length < 2) return null;
@@ -209,8 +223,10 @@ export function cleanVoyage(v) {
   }
   const at = isInt(v.at) ? v.at : 0;
   if (at < 0 || at >= walk.length - 1) return null;
+  const plan = cleanSchedule(v.st, v.sm, walk.length - 1);
   return {
     walk,
+    ...(plan === undefined ? {} : plan),
     // The map it is sailed on: 'abyss' on the Abyss, none on the world map (every voyage saved before the Abyss). A
     // walk entry's own `m` is the vessel of its step, not a map.
     ...(v.m === 'abyss' ? { m: 'abyss' } : {}),
@@ -282,12 +298,16 @@ function cleanQueue(sv) {
  * arrival or stop), how: 'arrived' | 'stopped' | 'refused' | 'adrift' (5b part two: the next hex could not be paid
  * out at sea; `why` 'food', 'gp' or 'hull'), tow (the kind of tow it was, '' none), started (label of what started, '' none), failed: [labels
  * that could not start, with their reason], seen (the offline summary told it), closed (dismissed on the page) }, and
- * `nameAt` as on a voyage.
+ * `nameAt` as on a voyage. So a language switch says it all again: `go` the choice that started, a failed one's `c` the
+ * choice, and a reason's language key `wk` with its level `wl` and hex `wp`; the texts stand where these are missing.
  */
 export function cleanEnding(e) {
   if (e == null || typeof e !== 'object') return null;
   const how = ['arrived', 'stopped', 'refused', 'adrift'].includes(e.how) ? e.how : 'arrived';
   const str = (s) => (typeof s === 'string' ? s.slice(0, 300) : '');
+  const reason = (x) => (typeof x.wk === 'string' && /^MOD_VOY_[A-Z0-9_]{1,60}$/.test(x.wk)
+    ? { wk: x.wk, ...(isInt(x.wl) ? { wl: x.wl } : {}), ...(cleanNameAt(x.wp) === undefined ? {} : { wp: cleanNameAt(x.wp) }) } : {});
+  const go = cleanChoice(e.go);
   return {
     name: str(e.name),
     ...(cleanNameAt(e.nameAt) === undefined ? {} : { nameAt: cleanNameAt(e.nameAt) }),
@@ -298,12 +318,14 @@ export function cleanEnding(e) {
     how,
     tow: TOW_KINDS.includes(e.tow) ? e.tow : '',
     started: str(e.started),
+    ...(go === undefined ? {} : { go }),
     // Why a refused voyage stopped, when it was not the GP (build .227: a fog hex it could not survey); '' the GP.
     why: str(e.why),
+    ...reason(e),
     // Something was set for the arrival (build .227); old endings say yes, as they read before.
     asked: e.asked !== false,
     failed: (Array.isArray(e.failed) ? e.failed : []).filter((f) => f != null && typeof f === 'object').slice(0, 3)
-      .map((f) => ({ name: str(f.name), why: str(f.why) })),
+      .map((f) => { const c = cleanChoice(f.c); return { name: str(f.name), why: str(f.why), ...(c === undefined ? {} : { c }), ...reason(f) }; }),
     seen: e.seen === true,
     closed: e.closed === true,
   };
@@ -360,6 +382,28 @@ export function polySlice(pts, a, b) {
     }
     walked += seg;
     if (walked >= to) break;
+  }
+  return out;
+}
+
+/**
+ * What a route with loadings spends in all: each leg of `split` ({ legs: [{ from, to, load? }], depart? }) priced by
+ * `price(have, from, to)` from the stores it is sailed with, starting at `have`. The hulls end as the last leg leaves
+ * them, the hungry steps are counted from the route's start. Undefined when a leg can't be paid after all.
+ */
+export function splitPlan(have, split, price) {
+  let cur = { ...have, ...split.depart?.stores };
+  const out = { ok: true, spent: { food: 0, fuel: 0 }, hungry: [] };
+  for (const { from, to, load } of split.legs) {
+    const p = price(cur, from, to);
+    if (p?.ok !== true) return undefined;
+    out.spent.food += p.spent.food;
+    out.spent.fuel += p.spent.fuel;
+    out.hungry.push(...p.hungry.map((i) => from + i));
+    if (p.light !== undefined) out.light = (out.light ?? 0) + p.light;
+    const ends = { ...(p.cond === undefined ? {} : { cond: p.cond }), ...(p.conds === undefined ? {} : { conds: p.conds }) };
+    Object.assign(out, { food: p.food, fuel: p.fuel }, ends);
+    cur = { ...cur, food: p.food, fuel: p.fuel, ...ends, ...load?.stores };
   }
   return out;
 }

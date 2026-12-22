@@ -41,6 +41,9 @@ const build = () => {
   pattern = namePattern(byName.keys());
 };
 
+/** Forgets the names, so the next popup reads them again (a language switch). */
+export const resetNames = () => { pattern = undefined; byName = undefined; };
+
 const chip = (skill, name) => {
   const span = document.createElement('span');
   span.className = 'voyage-skill-name';

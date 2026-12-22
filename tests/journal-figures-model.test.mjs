@@ -22,6 +22,9 @@ test('figOdds reads a chance in words', () => {
   assert.equal(figOdds('1 in 10'), 0.1);
   assert.equal(figOdds('about 1 in 4'), 0.25);
   assert.equal(figOdds('never'), undefined);
+  // Chinese and Japanese say the larger number first.
+  assert.equal(figOdds('10分の1'), 0.1);
+  assert.equal(figOdds('約4分之1'), 0.25);
 });
 
 test('a bar is scaled to the longest and a small value stays visible', () => {

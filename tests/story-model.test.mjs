@@ -201,8 +201,8 @@ test('cleanStory keeps good fields and drops the rest', () => {
 });
 
 test('pending grants queue for a full bank and come back once', () => {
-  let s = S.queue(S.defaultStory(), [{ item: 'melvorD:Normal_Logs', n: 25 }, { card: 'hardport' }]);
-  assert.deepEqual(s.pend, [{ item: 'melvorD:Normal_Logs', n: 25 }], 'only bank grants queue');
+  let s = S.queue(S.defaultStory(), [{ item: 'melvorD:Normal_Logs', n: 25 }, { yard: 5 }]);
+  assert.deepEqual(s.pend, [{ item: 'melvorD:Normal_Logs', n: 25 }], 'the yard note lives in the record: it never waits');
   const r = S.unqueue(s);
   assert.equal(r.pend.length, 1);
   assert.deepEqual(r.story.pend, []);

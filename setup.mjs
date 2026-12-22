@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-20.848';
+export const BUILD = '2026-12-22.852';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -399,6 +399,8 @@ export async function setup(ctx) {
   const state = {
     mode: 'dormant',
     addHaulSetting,
+    /** Runs a function now and after every language switch (src/lang.mjs): the names written once, not with a redraw. */
+    onLanguage,
     terrain: undefined,
     reasons: [],
     listeners: [],
@@ -413,6 +415,7 @@ export async function setup(ctx) {
       supply: () => flag('supply'),
       spoilage: () => flag('spoilage'),
       haul: () => flag('haul'),
+      haulOffered: () => haulSettingAdded, // the switch is in Mod Settings only with a Worker Folks that has the haul
       night: () => flag('night'),
       weather: () => flag('weather'),
       abyssWeather: () => flag('abyssWeather'),
@@ -553,6 +556,7 @@ export async function setup(ctx) {
   const { shortNumber, decimal, wideCount } = await ctx.loadModule('src/number-format.mjs');
   // Every popup we open runs this on render: skill names get their icon and bold.
   const skillNamesMod = await ctx.loadModule('src/skill-names.mjs');
+  onLanguage(skillNamesMod.resetNames);
   // German and French: a place's own article after a preposition goes in quotes in marked popup lines too (the set-off
   // title).
   helpLayout.setMarkQuote((key, marks) => {

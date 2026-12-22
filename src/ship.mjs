@@ -299,8 +299,9 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
       const adrift = sea && adriftOn && homeOf(recOf(prev), v) > 1;
       // The weather on the hex entered (phase 5c, weather.mjs): its band's fuel, rations and time, Lemon's sea rations.
       const wx = state.weather?.stepWeather?.(rec);
-      // A storm on the sea hex entered now (phase 5c-3): its wear factor (stores-model wearOf).
-      const storm = sea && !fastTravel ? state.weather?.stepStorm?.(rec) : undefined;
+      // A storm on the sea hex entered (phase 5c-3): its wear factor (stores-model wearOf). A timed voyage's step brings
+      // its own (`voyageStorm`, voyage-clock.mjs): the storm its schedule met, wherever that one is by now.
+      const storm = sea && !fastTravel ? ('voyageStorm' in path ? path.voyageStorm : state.weather?.stepStorm?.(rec)) : undefined;
       // Pilotage (4.36): from level 60 a hex of a sea or land you know well takes less time (0.9 at 99); not a hop.
       const pilot = fastTravel ? 1 : state.pilotage?.speedAt?.(next) ?? 1;
       // The vessel's terms (round 7: fittings and crew duties) on a sailed step: rations, the stove, rowing, wind, time.
@@ -441,7 +442,9 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     costsOf(info.upgrade).consumeCosts();
     if (info.yard > 0) state.story?.useYard?.();
     // The new hull takes the old one's place, hold and all; a boat aboard the big ship stays aboard (setVessel).
-    setVessel(kind, { ...vessel(kind), hull: info.id, cond: 100 }, `upgraded to ${info.id}`);
+    // A careen of the old hull ends with it: the new one leaves the yard sound.
+    const { careen: _old, ...old } = vessel(kind);
+    setVessel(kind, { ...old, hull: info.id, cond: 100 }, `upgraded to ${info.id}`);
     // The new hull's guide page (build .174): the longboat's or the galleon's, the first time it is yours.
     state.journal?.learn(info.id);
     try { game.notifications.createSuccessNotification('voyage:ship', t('MOD_VOY_SHIP_UPGRADED', { hull: hullWord(info.hull) }), ctx.getResourceUrl(info.hull.media)); } catch {}

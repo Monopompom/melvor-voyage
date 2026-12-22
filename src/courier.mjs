@@ -18,6 +18,8 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   const mapsOk = () => state.folksMapOk?.() === true;
   /** A bare hex of a route as a place on its map: { q, r }, plus `m` on the Abyss. */
   const tag = (h, m) => (h == null ? h : m === 'abyss' ? { q: h.q, r: h.r, m } : { q: h.q, r: h.r });
+  /** A road's hexes with their map, for what they cost and spoil: on the Abyss the same numbers are other land. */
+  const onMap = (steps, m) => (m === 'abyss' ? (steps ?? []).map((s) => ({ ...s, m })) : steps);
   /** One map's terrain ('abyss', or undefined for the world map), wherever you are. */
   const tableOf = (m) => state.terrain?.for?.(m) ?? state.terrain;
   /** One map's game WorldMap, for its places' names and the game's travel prices. */
@@ -351,12 +353,17 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
         return got.pack;
       },
       topUp: provisions ? (p, at) => topUpFood(f, p, at, m, (x) => { shortOf = x; }) : undefined,
-      eat: provisions ? (p, s) => {
+      eat: provisions ? (p, s, at) => {
+        const step = m === 'abyss' ? { ...s, m } : s;
         const cost = state.walks.stepCost(s, f);
-        const h = canHeal ? M.roadHeal(p, cost, hp, f.maxHp) : { cost, heal: 0 };
+        const plain = state.stores.packAfter(p, step, cost);
+        if (!canHeal || hp >= f.maxHp) return plain;
+        // Hurt, it eats double only of what the rest of the way leaves over: what the hex's walk spoils is gone first.
+        const h = M.roadHeal(state.stores.packAfter(p, step, { food: 0, fuel: 0 }), cost, hp, f.maxHp, needAfter(f, at, m, step, cost));
+        if (!(h.heal > 0)) return plain;
         hp += h.heal;
         fed += h.heal;
-        return state.stores.packAfter(p, s, h.cost);
+        return state.stores.packAfter(p, step, h.cost);
       } : undefined,
       visit: (stop, here) => { standOn(a, f.id, here, m); if (stop.kind === 'bank') atBank(); return visit(a, f.id, stop, offline, m); },
       // A band may stop it on a hex it enters, on land or on its packet's deep sea (round 5): online its walk holds
@@ -504,6 +511,23 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     return on;
   };
   const stretchOpts = (f, m) => ({ stopHex: stopHexOn(m), road: roadFor(f, m), packet: packetOn(m), distance: flat });
+  /** A road's food and fuel for this Folk on map `m`. */
+  const packFor = (steps, f, m) => state.walks.packFor(onMap(steps, m), f);
+  /** What it still walks to its next bank stop: this leg's hexes from index `from` on, then the way after the leg. */
+  const restOf = (f, at, from, m) => [...at.road.slice(from), ...M.stretchSteps({ ...at, reached: at.road.length, into: 0 }, stretchOpts(f, m))];
+  /**
+   * Folk id → { road, reached, need }: the food the rest of its way needed after a hex. The whole way is worked out at the
+   * first hurt hex of a leg; each hex after it only takes its own cost off, so a long catch-up pays for one look a leg.
+   */
+  const needs = new Map();
+  /** The food the way needs after the hex just entered (`at`, the courier on it; `step` the hex with its map, `cost` its plain cost). */
+  const needAfter = (f, at, m, step, cost) => {
+    const was = needs.get(f.id);
+    const before = was !== undefined && was.road === at.road && was.reached === at.reached - 1 ? was.need : packFor(restOf(f, at, at.reached - 1, m), f, m).food;
+    const need = state.stores.packAfter({ food: before, fuel: 0 }, step, { food: cost.food, fuel: 0 }).food;
+    needs.set(f.id, { road: at.road, reached: at.reached, need });
+    return need;
+  };
   /**
    * Whether a route's road food can ever be packed (round 5, the .711 check: Milo stood at its bank stop for good): for
    * each bank stop, the way to the next one split where it can top up, against what the places there hold when full.
@@ -524,7 +548,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
       const steps = M.stretchSteps({ stops, next: (i + 1) % stops.length, from, road: [], reached: 0, into: 0 }, stretchOpts(f, m));
       if (steps.length === 0) continue;
       const parts = M.stretchParts(steps, supply);
-      const points = parts.map((part, k) => ({ need: state.walks.packFor(part, f), stock: state.stores.fullStockAt(tag(k === 0 ? from : parts[k - 1][parts[k - 1].length - 1], m)) }));
+      const points = parts.map((part, k) => ({ need: packFor(part, f, m), stock: state.stores.fullStockAt(tag(k === 0 ? from : parts[k - 1][parts[k - 1].length - 1], m)) }));
       const miss = M.stretchFits(points);
       if (miss !== undefined) return { at: i, short: miss.short, hex: tag(miss.at === 0 ? from : parts[miss.at - 1][parts[miss.at - 1].length - 1], m) };
     }
@@ -546,17 +570,17 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     if (state.stores?.enabled?.() !== true) return { pack: c.pack ?? none, need: none };
     const m = M.mapOf(c);
     const steps = M.stretchSteps(c, stretchOpts(f, m));
-    const need = state.walks.packFor(steps, f);
+    const need = packFor(steps, f, m);
     // As much as the bank and the places give for the whole way, but at least to the first hex where it can top up
     // (round 5: a stretch longer than the places here hold no longer keeps it at the bank for good).
-    const min = state.walks.packFor(M.stretchParts(steps, (h) => isSupply(h, m))[0], f);
+    const min = packFor(M.stretchParts(steps, (h) => isSupply(h, m))[0], f, m);
     // Hurt, it packs the extra food its healing eats on the first hexes (round 5); a bank short of that packs the plain
     // road food, so healing never keeps it waiting.
     const a = api();
     const now = a?.folkById(f.id) ?? f;
     const n = typeof a?.heal === 'function' && Array.isArray(steps) ? M.roadHealHexes(now.hp ?? now.maxHp, now.maxHp) : 0;
     if (n > 0) {
-      const extra = state.walks.packFor(steps.slice(0, n), f);
+      const extra = packFor(steps.slice(0, n), f, m);
       const more = state.stores.packRoad(tag(M.hexOf(c), m), { ...need, food: need.food + extra.food * (M.ROAD_HEAL_FOOD - 1) }, c.pack);
       if (more !== undefined) return { pack: more, need, min };
     }
@@ -570,11 +594,11 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   const topUpFood = (f, p, at, m, short) => {
     const here = tag(M.hexOf(at), m);
     if (!isSupply(here, m)) return p;
-    const rest = [...at.road.slice(at.reached), ...M.stretchSteps({ ...at, reached: at.road.length, into: 0 }, stretchOpts(f, m))];
+    const rest = restOf(f, at, at.reached, m);
     if (rest.length === 0) return p;
-    const need = state.walks.packFor(rest, f);
+    const need = packFor(rest, f, m);
     if (p.food >= need.food - 1e-6 && p.fuel >= need.fuel - 0.005) return p;
-    const min = state.walks.packFor(M.stretchParts(rest, (h) => isSupply(h, m))[0], f);
+    const min = packFor(M.stretchParts(rest, (h) => isSupply(h, m))[0], f, m);
     const got = state.stores.packRoad(here, need, p, min);
     if (got === undefined) { short({ need: min, hex: here, have: p }); return undefined; }
     if (got.food > p.food + 0.5 || got.fuel > p.fuel + 0.005) log(`courier ${f.name} topped up its road food at (${here.q},${here.r}): ${Math.round(p.food)} -> ${Math.round(got.food)} food`);
@@ -722,7 +746,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     }
     standOn(a, folk.id, from, m);
     if (folk.travel !== 'walking') a.setTravel(folk.id, 'walking');
-    if (was !== undefined) list[folk.id] = M.startLeg(M.land(was), { q: from.q, r: from.r }, []);
+    if (was !== undefined) list[folk.id] = M.resume(was, { q: from.q, r: from.r });
     held.delete(folk.id);
   };
   /** Off the job it stands on its hex; the route stays saved for when it takes the job again. */
@@ -744,6 +768,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     held.delete(id);
     loops.delete(id);
     partsMemo.delete(id);
+    needs.delete(id);
     awayTally.delete(id);
     elsewhereTally.delete(id);
     linksChanged();
@@ -869,8 +894,11 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     const list = couriers();
     const c = list?.[id];
     if (c === undefined) return false;
-    if (holds(folksApi()?.folkById(id))) list[id] = M.retire(c, flat);
+    const f = folksApi()?.folkById(id);
+    if (holds(f)) list[id] = M.retire(c, flat, M.wayMsBy(stretchOpts(f, M.mapOf(c))));
     else delete list[id];
+    // What it waited for (food, a road, a fare) was the route's.
+    held.delete(id);
     linksChanged();
     return true;
   };
@@ -921,7 +949,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   const kept = () => M.keptReport({
     roads: roadMemo,
     packets: packetMemo,
-    perCourier: { held, loops, parts: partsMemo, awayTally },
+    perCourier: { held, loops, parts: partsMemo, needs, awayTally },
     tentCounts,
     tents: tents().length,
     couriers: couriers() ?? {},

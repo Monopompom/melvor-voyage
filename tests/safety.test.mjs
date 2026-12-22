@@ -14,7 +14,7 @@ const copyStore = () => {
 };
 
 /** One device: what outlives a reload. */
-const device = () => ({ store: copyStore(), local: memory(), session: memory(), finished: [], written: [], notes: [] });
+const device = () => ({ store: copyStore(), local: memory(), session: memory(), finished: [], written: [], notes: [], saves: 0 });
 
 /** One page load of one mod on that device. */
 function load(d, over = {}) {
@@ -32,6 +32,7 @@ function load(d, over = {}) {
     store: d.store,
     local: d.local,
     session: d.session,
+    save: () => { d.saves += 1; },
     finish: (failed) => d.finished.push(failed),
     who: () => ({ slot: 7, name: 'Ada', mode: 'std', progress: 100 }),
     now: () => 1000,
@@ -63,8 +64,11 @@ test('a save without the block brings back the highest copy, saves and reloads',
   await settle();
   assert.deepEqual(d.written, [900]);
   assert.deepEqual(d.finished, [false]);
-  assert.equal(d.local.map.size, 0);
+  assert.equal(d.saves, 1);
   assert.equal(d.store.map.get(KEY).length, 2, 'no copy of the empty game');
+  await load(d).run();
+  await settle();
+  assert.equal(d.local.map.size, 0, 'the block is back: the mark goes');
 });
 
 test('the popup shows once, after the reload', async () => {
@@ -85,9 +89,68 @@ test('the mark outlives an autosave of an empty block before the game was ready'
   const d = device();
   d.store.map.set(KEY, [saved(2, 900)]);
   load(d, { hadSave: () => false }).hooks.character();
-  await load(d, { hadSave: () => true }).run();
+  await load(d, { placeholder: () => true }).run();
   await settle();
   assert.deepEqual(d.written, [900]);
+});
+
+test('a mark left by a recovery cut short never replaces a save with a block of its own', async () => {
+  const d = device();
+  d.store.map.set(KEY, [saved(2, 900)]);
+  const broken = { get: async () => { throw new Error('storage refused'); }, put: async () => {} };
+  const p = load(d, { hadSave: () => false, store: broken });
+  p.hooks.character();
+  await p.run();
+  assert.equal(d.local.get(`test:safety-lost:${KEY}`), '1');
+  await load(d).run();
+  await settle();
+  assert.deepEqual(d.written, []);
+  assert.deepEqual(d.notes, []);
+  assert.equal(d.local.get(`test:safety-lost:${KEY}`), null);
+});
+
+test('a save that fails keeps the mark, tells nothing, and is tried again up to the limit', async () => {
+  const d = device();
+  d.store.map.set(KEY, [saved(2, 900)]);
+  const save = () => { d.saves += 1; throw new Error('storage full'); };
+  for (let i = 0; i < 4; i++) {
+    await load(d, { hadSave: () => false, save }).run();
+    await settle();
+  }
+  assert.equal(d.saves, 2);
+  assert.deepEqual(d.finished, [true, true]);
+  assert.deepEqual(d.notes, []);
+  assert.equal(d.local.get(`test:safety-lost:${KEY}`), '1');
+});
+
+test('the other mod\'s queue saying done before it saves is not believed until the block is there', async () => {
+  const d = device();
+  d.store.map.set(KEY, [saved(2, 900)]);
+  // The other mod came last, so its timer runs the queue: every write, every done, then a save that fails unseen.
+  const queue = { busy: 0, timer: 0, failed: false, chain: Promise.resolve(), writes: [] };
+  await load(d, { hadSave: () => false, queue, reloadMs: 100000 }).run();
+  clearTimeout(queue.timer);
+  const writes = queue.writes.splice(0);
+  for (const w of writes) w.write();
+  for (const w of writes) w.done();
+  assert.equal(d.local.get(`test:safety-lost:${KEY}`), '1');
+  await load(d, { hadSave: () => false }).run();
+  assert.deepEqual(d.notes, [], 'still missing: nothing came back');
+  await settle();
+  assert.deepEqual(d.written, [900, 900]);
+  await load(d).run();
+  await settle();
+  assert.deepEqual(d.notes, [{ xp: 900, at: 2 }]);
+});
+
+test('a stand-in block played on past the copies is kept', async () => {
+  const d = device();
+  d.store.map.set(KEY, [saved(2, 900)]);
+  let settledAs = 0;
+  await load(d, { placeholder: () => true, xpNow: () => 1000, settled: () => { settledAs += 1; } }).run();
+  await settle();
+  assert.deepEqual(d.written, []);
+  assert.equal(settledAs, 1);
 });
 
 test('a marked game makes no copy while it waits to come back', async () => {
@@ -217,4 +280,23 @@ test('a mod that switched itself off does nothing', async () => {
   await settle();
   assert.deepEqual(d.written, []);
   assert.equal(d.local.map.size, 0);
+});
+
+test('out of tries, the player is told once, with the copy, and the next session tries again', async () => {
+  const d = device();
+  d.store.map.set(KEY, [saved(3, 950, { code: 'bad' }), saved(2, 900)]);
+  const told = [];
+  const save = () => { throw new Error('storage full'); };
+  for (let i = 0; i < 5; i++) {
+    await load(d, { hadSave: () => false, save, gaveUp: (x) => told.push(x) }).run();
+    await settle();
+    if (i < 2) assert.deepEqual(told, [], 'not while a try is left');
+  }
+  assert.deepEqual(told, [{ xp: 900, at: 2, code: 'code:900' }]);
+  assert.equal(d.local.get(`test:safety-lost:${KEY}`), '1');
+  d.session = memory();
+  d.written.length = 0;
+  await load(d, { hadSave: () => false }).run();
+  await settle();
+  assert.deepEqual(d.written, [900]);
 });

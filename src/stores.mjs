@@ -228,12 +228,12 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
    * to a farm in the Snowlands, and no help came).
    */
   /** The Fall harvest (phase 5c-1): food loads a quarter better where it loads at all; `harvest` marks the lift. */
-  const harvested = (rates) => state.weather?.harvest?.(rates) ?? rates;
+  const harvested = (rates, rec) => state.weather?.harvest?.(rates, rec) ?? rates;
   const safe = (hex, food = bankFood()) => {
     const rec = recOf(hex);
     if (rec === undefined || rec.cloud === true) return false;
     if (S.isEasy(rec.t)) return true;
-    const rates = harvested(S.loadingAt(rec, knownNeighbours(rec)));
+    const rates = harvested(S.loadingAt(rec, knownNeighbours(rec)), rec);
     if (rates === undefined || !(rates.food > 0) || !(food > 0)) return false;
     // Local supply (4.4a): a place sold out of food is no way out either; one ration's worth in reach will do.
     return !supplyOn() || SM.totalStock(sourcesAt(hex), 'food') >= S.RATION_HP;
@@ -510,7 +510,7 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
   const loadingAtHex = (hex) => {
     const rec = hex === undefined ? undefined : recOf(hex);
     if (rec === undefined || state.terrain === undefined) return undefined;
-    return harvested(S.loadingAt(rec, knownNeighbours(rec)));
+    return harvested(S.loadingAt(rec, knownNeighbours(rec)), rec);
   };
   /** Loading rates where the player stands: { place, food, fuel } or undefined (wild, sea, or provisions off). */
   const loadingHere = () => loadingAtHex(state.position());
@@ -546,7 +546,7 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     const sup = on ? supplyOf() : undefined;
     const now = at ?? gameNow();
     // On land with no easy ground a place never runs out (state.supplyIslands, set when the table loads).
-    return S.loadingList(rec, knownNeighbours(rec)).map((p) => ({ ...harvested(p),
+    return S.loadingList(rec, knownNeighbours(rec)).map((p) => ({ ...harvested(p, rec),
       stock: on && !onIsland(p.key) ? SM.stockOf(sup[p.key], p.place, cap, now) : { food: Infinity, fuel: Infinity } }));
   };
   /**
@@ -766,6 +766,8 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     const f = P.legFloor(legAhead(), reserveFood(pos));
     return { food: Math.ceil(f.food), fuel: f.fuel };
   };
+  /** A hex with its map: the same numbers on the world map are another place, with other weather. */
+  const placeOf = (x) => ({ q: x.q, r: x.r, ...(x.m === 'abyss' ? { m: 'abyss' } : {}) });
   /** What spoiled during this catch-up, for the Welcome Back box (not saved: the box comes in the same session). */
   let spoiledAway = { food: 0, fuel: 0 };
   /** Settles every store from the last stamp to now (the passive tick, once a game-minute; a load, a move). */
@@ -797,8 +799,8 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     try {
       state.outposts?.mapStores?.((key, store) => {
         if (!(store.food > 0 || store.fuel > 0)) { delete sp.tents[key]; return undefined; }
-        const [q, r] = key.split(',').map(Number);
-        const r1 = P.spoil(store, sp.tents[key], ms, spoilFactors('tent', { q, r }));
+        const [q, r, m] = key.split(',');
+        const r1 = P.spoil(store, sp.tents[key], ms, spoilFactors('tent', placeOf({ q: Number(q), r: Number(r), m })));
         sp.tents[key] = r1.debt;
         return r1.lost.food > 0 || r1.lost.fuel > 0 ? r1.have : undefined;
       });
@@ -879,13 +881,13 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
   /** What a tent's store (`o`: { q, r, food, fuel }) loses an hour, or undefined with spoilage off or nothing to lose. */
   const tentRate = (o) => {
     if (!spoilOn() || !(o?.food > 0 || o?.fuel > 0)) return undefined;
-    const f = spoilFactors('tent', { q: o.q, r: o.r });
+    const f = spoilFactors('tent', placeOf(o));
     return { food: P.lossPerHour('food', o.food, f.food), fuel: P.lossPerHour('fuel', o.fuel, f.fuel), parts: f.parts };
   };
   /** A walking Folk's pack (4.4b): the road's costs grossed up by what it spoils on the way. `costOf(step)` { food, fuel }. */
   const packWith = (road, costOf) => {
     if (!spoilOn()) return undefined;
-    return P.packWith((road ?? []).map((s) => ({ ...costOf(s), ms: Number.isFinite(s.ms) ? s.ms : 0, f: spoilFactors('pack', { q: s.q, r: s.r }) })));
+    return P.packWith((road ?? []).map((s) => ({ ...costOf(s), ms: Number.isFinite(s.ms) ? s.ms : 0, f: spoilFactors('pack', placeOf(s)) })));
   };
   /**
    * A courier's road food (round 4): tops `have` up to `need` from the bank at the rates and local stock in reach of
@@ -950,7 +952,7 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
   };
   /** A courier's pack after walking into `step`: what the hex's walk spoils, then what it eats (`cost`). */
   const packAfter = (pack, step, cost) => {
-    const f = spoilOn() ? spoilFactors('pack', { q: step.q, r: step.r }) : undefined;
+    const f = spoilOn() ? spoilFactors('pack', placeOf(step)) : undefined;
     const kept = (k) => (f === undefined ? 1 : P.keptShare(k, step.ms, f[k]));
     return { food: Math.max(0, pack.food * kept('food') - cost.food), fuel: S.roundFuel(Math.max(0, pack.fuel * kept('fuel') - cost.fuel)) };
   };

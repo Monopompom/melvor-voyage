@@ -33,24 +33,31 @@ export function progressOf(skills) {
 /** The newest copy, or undefined. */
 export const newest = (list) => valid(list).reduce((a, c) => (a === undefined || c.at > a.at ? c : a), undefined);
 
+/**
+ * Which of two copies holds more: by XP, then by abyssal XP (`ax`, in copies of a mod that has it). Both only grow on
+ * one character, and a stay on the Abyss adds to the second alone.
+ */
+const ax = (c) => (Number.isFinite(c.ax) && c.ax > 0 ? c.ax : 0);
+const byXp = (a, b) => a.xp - b.xp || ax(a) - ax(b);
+
 /** The list with `copy` added: the newest few and the highest XP, so a run of poor copies can't push out the best. */
 export function keep(list, copy) {
   const all = [...valid(list), copy].filter(isCopy).sort((a, b) => b.at - a.at);
   if (all.length === 0) return [];
-  const best = all.reduce((a, c) => (c.xp > a.xp ? c : a));
+  const best = all.reduce((a, c) => (byXp(c, a) > 0 ? c : a));
   const out = all.slice(0, KEEP_NEWEST);
   if (!out.includes(best)) out.push(best);
   return out;
 }
 
 /**
- * The copies that may come back to this character, best first (highest XP, then newest): same name and game mode, and
+ * The copies that may come back to this character, best first (most XP, then newest): same name and game mode, and
  * made at no more progress in the game's own skills than it has now.
  */
 export function candidates(list, { name, mode, progress }) {
   return valid(list)
     .filter((c) => c.xp > 0 && c.name === name && c.mode === mode && c.progress <= progress + 1)
-    .sort((a, b) => b.xp - a.xp || b.at - a.at);
+    .sort((a, b) => byXp(b, a) || b.at - a.at);
 }
 
 /** A new copy is due with none yet, or when the game has changed and the last one is at least `gap` old. */

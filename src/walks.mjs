@@ -160,7 +160,8 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
       const p = { ...W.placeOn(h, m), distance: h.distance, road: r, skillId: find.skillId, actionId: find.id, action: find.action, outpost: h.outpost };
       if (r === undefined) return { ...p, why: t('MOD_VOY_WALK_ACROSS_WATER', { name: f.name }) };
       if (r.length === 0) return { ...p, ms: 0, pack: { food: 0, fuel: 0 }, why: t('MOD_VOY_WALK_THERE_ALREADY', { name: f.name }) };
-      const pack = packFor(r, f);
+      // With its map: the same numbers on the world map are other land, with other weather.
+      const pack = packFor(m === 'abyss' ? r.map((s) => ({ ...s, m })) : r, f);
       const out = { ...p, ms: W.roadMs(r), pack };
       const work = state.folkWorkAt?.(f, find.skillId, find.action, h);
       if (work !== undefined) return { ...out, why: work };

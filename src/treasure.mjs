@@ -62,6 +62,11 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     return rec.maps;
   };
   const held = () => maps()?.held ?? [];
+  /** A map held is over (dug up, fallen apart, thrown away): gone, and the guard left on its prize with it. */
+  const endMap = (mm, id) => {
+    mm.held = mm.held.filter((x) => x.id !== id);
+    mm.left = T.ownGuards(mm.left, mm.held);
+  };
   const mapById = (id) => held().find((m) => m.id === id);
   let stamp = 0;
   const changed = () => {
@@ -157,7 +162,8 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
   /** A cargo delivered at `poi`: a wrecked sea gives a map now and then, of the sea's grade. */
   const rollWreck = (poi) => {
     const sea = state.charts?.seaOf?.(poi);
-    if (!Array.isArray(sea) || !sea.some((h) => Array.isArray(h.f) && h.f.includes('wreckage'))) return undefined;
+    // A sea is a list of coordinates: what lies there is in the terrain table.
+    if (!Array.isArray(sea) || !sea.some((h) => byKey.get(`${h.q},${h.r}`)?.f?.includes('wreckage') === true)) return undefined;
     if (Math.random() >= T.WRECK_CHANCE) return undefined;
     const tier = state.encounters?.R?.SEA_TIER?.[poi] ?? 1;
     const item = giveMap(T.gradeOfTier(tier), `wreck by ${poi}`);
@@ -419,8 +425,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
       }
     }
     const mm = maps();
-    mm.held = mm.held.filter((x) => x.id !== m.id);
-    mm.left = mm.left.filter((x) => !same(x, m));
+    endMap(mm, m.id);
     mm.found = (Number.isInteger(mm.found) ? mm.found : 0) + 1;
     log(`treasure: ${m.id} found at ${m.q},${m.r}${ap !== undefined ? ` on the Abyss: ${prize.ap} AP, ${prize.goods.qty} ${prize.goods.id}` : `: ${prize.gp} GP, ${prize.pitch} Pitch`}, ${prize.extra.join(', ') || 'no extra'}`);
     popup(t('MOD_VOY_MAP_FOUND_TITLE'), mapItem(m.grade)?.media, [
@@ -448,7 +453,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     delete mm.dig;
     // The storyline's map: found, the story takes it (no prize, no guard); fallen apart, the story offers it again.
     if (out !== 'nothing' && state.story?.mapName?.(m.id) !== undefined) {
-      mm.held = mm.held.filter((x) => x.id !== m.id);
+      endMap(mm, m.id);
       changed();
       if (out === 'apart') popup(mapName(m), mapItem(m.grade)?.media, [{ body: [{ html: esc(t('MOD_VOY_MAP_APART', { n: `${T.MAX_WRONG}` })) }] }]);
       log(`treasure: story map ${m.id} ${out}`);
@@ -460,18 +465,20 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
       notify(t('MOD_VOY_MAP_DUG_NOTHING', { name: mapName(m), n: `${T.MAX_WRONG - m.dug.length}` }), 'info');
       log(`treasure: ${m.id} dug ${d.q},${d.r}: nothing (${m.dug.length} wrong)`);
     } else if (out === 'apart') {
-      mm.held = mm.held.filter((x) => x.id !== m.id);
+      endMap(mm, m.id);
       mm.lost = (Number.isInteger(mm.lost) ? mm.lost : 0) + 1;
       popup(mapName(m), mapItem(m.grade)?.media, [{ body: [{ html: esc(t('MOD_VOY_MAP_APART', { n: `${T.MAX_WRONG}` })) }] }]);
       log(`treasure: ${m.id} fell apart`);
     } else {
-      const left = mm.left.find((x) => same(x, m));
+      // Its own guard; one from an older save that several maps could own is the first one's to dig there.
+      const left = mm.left.find((x) => x.id === m.id) ?? mm.left.find((x) => x.id === undefined && same(x, m));
+      if (left !== undefined) left.id = m.id;
       const guarded = m.grade === 3 && (left !== undefined || (forceGuard ?? Math.random() < T.GUARD_CHANCE));
       forceGuard = undefined;
       if (!guarded) { payPrize(m); return; }
       const g = groundOf(m);
       const band = left?.band ?? bandFor(g.where, `${m.id}|guard`);
-      if (left === undefined && band !== undefined) { mm.left.push({ q: m.q, r: m.r, ...(mapOf(m) === 'abyss' ? { m: 'abyss' } : {}), grade: m.grade, band }); if (mm.left.length > T.LEFT_MAX) mm.left.shift(); }
+      if (left === undefined && band !== undefined) { mm.left.push({ id: m.id, q: m.q, r: m.r, ...(mapOf(m) === 'abyss' ? { m: 'abyss' } : {}), grade: m.grade, band }); if (mm.left.length > T.LEFT_MAX) mm.left.shift(); }
       const began = band !== undefined && state.encounters?.guardFight?.({ id: `treasure:${m.id}`, name: mapName(m), guard: { band, tier: g.tier, ground: g.ground } }) === true;
       if (!began) { payPrize(m); return; }
       log(`treasure: ${m.id} guarded by ${band}`);
@@ -640,11 +647,8 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
   const throwAway = (id) => {
     const mm = maps();
     if (mm === undefined || mapById(id) === undefined) return false;
-    const m = mapById(id);
     if (mm.dig?.id === id) delete mm.dig;
-    mm.held = mm.held.filter((x) => x.id !== id);
-    // A guarded prize it led to goes with it: nothing else could dig there.
-    mm.left = mm.left.filter((x) => !same(x, m));
+    endMap(mm, id);
     log(`treasure: ${id} thrown away`);
     changed();
     return true;
@@ -658,6 +662,8 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     gradeOfItem: T.gradeOfItem, maxWrong: T.MAX_WRONG, art: (grade) => ctx.getResourceUrl(MAP_ART[grade] ?? MAP_ART[1]),
     digWhy, start, stop, dig, digLeft, finish, guardDone, passiveTick, panelHtml, click, digLeftHtml, refreshMarkers, throwAway,
     left: () => maps()?.left ?? [],
+    /** A dig under way on the hex you stand on, or a guarded prize left there. */
+    busyHere: () => { const pos = state.position?.(); const mm = maps(); return pos != null && mm !== undefined && (same(mm.dig, pos) || mm.left.some((x) => same(x, pos))); },
     counts: () => { const mm = maps(); return { read: mm?.n ?? 0, found: Number.isInteger(mm?.found) ? mm.found : 0, lost: Number.isInteger(mm?.lost) ? mm.lost : 0 }; },
     stamp: () => stamp,
     /** For voyageDev.map (src/dev.mjs). */

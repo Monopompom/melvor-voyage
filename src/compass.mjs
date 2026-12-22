@@ -85,7 +85,11 @@ export function install(ctx, { state, rules, terrainMod, model, helpLayout, shor
     return terrainMod.CLASS_INFO[rec.t] === undefined ? undefined : getLangString(terrainMod.classKey(rec.t));
   };
 
-  /** The trip time to a reading's target by the game's cheapest route, memoised by place; undefined without one. */
+  /**
+   * The trip time to a reading's target by the game's cheapest route, memoised by place; undefined without one. Kept for
+   * TIME_KEPT_MS at most: the wind turns, storms drift, a hull wears or a road opens while you stand still.
+   */
+  const TIME_KEPT_MS = 30000;
   const timeMemo = new Map();
   const tripMs = (target) => {
     try {
@@ -93,10 +97,9 @@ export function install(ctx, { state, rules, terrainMod, model, helpLayout, shor
       const map = game.cartography?.activeMap;
       const from = map?.playerPosition;
       if (map === undefined || from === undefined || state.mOf(target) !== state.mOf(from)) return undefined;
-      const key = `${map.id}|${from.q},${from.r}|${target.q},${target.r}|${state.terrain?.version}|${state.land?.speed?.()}`;
-      // A trip time is kept; "no route" only for 30 s, since surveying the hexes on the way opens one.
+      const key = `${map.id}|${from.q},${from.r}|${target.q},${target.r}|${state.terrain?.version}|${state.land?.speed?.()}|${state.gear?.pace?.()}|${state.weather?.key?.() ?? ''}|${state.weather?.windKey?.() ?? ''}`;
       const kept = timeMemo.get(key);
-      if (kept !== undefined && (kept.ms !== undefined || Date.now() - kept.at < 30000)) return kept.ms;
+      if (kept !== undefined && Date.now() - kept.at < TIME_KEPT_MS) return kept.ms;
       const goal = map.getHex(new HexCoords(target.q, target.r));
       const path = goal === undefined ? undefined : map.computePath(from, goal);
       const ms = Array.isArray(path) && path.length > 1 ? state.clock.routeMs(path) : undefined;
@@ -122,11 +125,13 @@ export function install(ctx, { state, rules, terrainMod, model, helpLayout, shor
       time: Number.isFinite(ms) && ms > 0 ? templateLangString('MOD_VOY_COMPASS_TIME', { time: state.clock.duration(ms) }) : '',
       across: reading.across ? getLangString('MOD_VOY_COMPASS_ACROSS') : '',
     };
-    // The html escapes everything but the coloured word, which goes in through a marker.
+    // The html escapes everything but the coloured word, which goes in through a marker. `bare`: the same from the word
+    // on, without the "Compass:" label, for a line that names the compass itself.
     const MARK = '\u0001';
-    const html = esc(templateLangString('MOD_VOY_COMPASS_READING', { ...parts, word: MARK })).replace(MARK, wordHtml(reading.word));
+    const safe = esc(templateLangString('MOD_VOY_COMPASS_READING', { ...parts, word: MARK }));
+    const line = (s) => `<span class="voyage-compass-line">${s.replace(MARK, wordHtml(reading.word))}</span>`;
     // `word` (build .282): the warmth word alone, for a tooltip that colours it.
-    return { text: templateLangString('MOD_VOY_COMPASS_READING', { ...parts, word: wordText(reading.word) }), word: wordText(reading.word), html: `<span class="voyage-compass-line">${html}</span>` };
+    return { text: templateLangString('MOD_VOY_COMPASS_READING', { ...parts, word: wordText(reading.word) }), word: wordText(reading.word), html: line(safe), bare: line(safe.slice(Math.max(0, safe.indexOf(MARK)))) };
   };
 
   const memo = new Map();
@@ -180,7 +185,7 @@ export function install(ctx, { state, rules, terrainMod, model, helpLayout, shor
     /** voyageDev.welcome(): the welcome popup again, without a purse. */
     welcome: (purse = 0) => { const it = item(); if (it !== undefined) popup(it, purse); },
   };
-  state.listeners.push(() => memo.clear());
+  state.listeners.push(() => { memo.clear(); timeMemo.clear(); });
 
   /**
    * The first-steps band. Where skills are bought (Adventure) every skill starts locked and there is nothing to sell,

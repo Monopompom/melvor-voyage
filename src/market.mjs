@@ -178,11 +178,18 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, helpLayout, short
   const pressNow = (m, kind) => (m === undefined ? 1 : PM.pressAt(entryOf(m, kind), gameNow()));
   /** Game ms until a kind is back at its list price at a market (0: it is). */
   const backIn = (m, kind) => (m === undefined ? 0 : PM.msUntilFull(entryOf(m, kind), gameNow()));
+  /** How much of a sale of `value` presses the market: what a shortage of the item still wants goes first (as noteSale has it). */
+  const pressing = (m, item, value) => {
+    try {
+      const sh = state.happenings?.shortageAt?.(m.id, item.id);
+      return sh === undefined ? value : Math.max(0, value - state.happenings.H.wantLeft(sh));
+    } catch { return value; }
+  };
   /** The multiplier a sale of `qty` of an item fetches: the average of the pressure it makes as it sells. */
   const saleMultiplier = (m, item, qty) => {
     if (m === undefined || !pressable(item, m)) return 1;
     const share = PM.shareAt(entryOf(m, kindOf(item)), gameNow());
-    return PM.averagePress(share, item.sellsFor.quantity * Math.max(1, qty || 1), depthFor(m, item));
+    return PM.averagePress(share, pressing(m, item, item.sellsFor.quantity * Math.max(1, qty || 1)), depthFor(m, item));
   };
   /** A duration in the game clock's words ("9h 5m"), or undefined while the clock is not loaded. */
   const duration = (ms) => { try { const d = C.durationText(ms, numberWithCommas); return t(d.key, d.vars); } catch { return undefined; } };
@@ -245,6 +252,10 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, helpLayout, short
     };
     return saleCtx;
   };
+  /** What a price rests on changed (the trader came or left, a setting, another character): the next price reads it anew. */
+  const dropSaleTerms = () => { saleCtx = undefined; };
+  (state.listeners ??= []).push(dropSaleTerms);
+  ctx.onCharacterLoaded?.(dropSaleTerms);
   ctx.patch(Bank, 'getItemSalePrice').after((price, item, quantity = 1) => {
     try {
       if (!Number.isFinite(price)) return undefined;
@@ -445,7 +456,7 @@ export function install(ctx, { state, MM, PM, C, rules, hexes, helpLayout, short
   };
 
   const api = {
-    enabled, here, known, marketAt, name, listOf, categoryOf, percent, soldForNothing, noteSale, duration, total: () => markets.length,
+    enabled, here, known, marketAt, name, listOf, categoryOf, percent, soldForNothing, noteSale, dropSaleTerms, duration, total: () => markets.length,
     // For the port happenings (src/happenings.mjs): every market, its size and depth, the goods and their kinds.
     all: () => [...byId.values()], sizeOf, depth, pressable, coinOf, kindOf, goods: categories, catName, pctHtml,
     redrawSell: () => redrawSellSoon(),

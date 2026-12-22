@@ -96,7 +96,12 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const j = journal();
     if (j === undefined || hex === undefined || id === undefined) return;
     const m = state.mOf(hex);
-    if (jm.addPlace(j, kind, id, hex.q, hex.r, m)) { markKnown([terrainMod.at(hex, m)]); unread(j, `p:${kind}|${id}`, 'new'); refresh(); }
+    if (jm.addPlace(j, kind, id, hex.q, hex.r, m)) {
+      markKnown([terrainMod.at(hex, m)]);
+      // A trade at a port you use is on the port's page, not in the list: a mark on it could never be read away.
+      if (kind !== 'trade' || jm.portAt(j, hex.q, hex.r, m) === undefined) unread(j, `p:${kind}|${id}`, 'new');
+      refresh();
+    }
   };
 
   /** What a running gathering skill is doing (several trees at once for Woodcutting). */
@@ -149,8 +154,9 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     // A crop rolls for its almanac when it is harvested: the plot is empty afterwards (a full bank leaves it planted).
     ctx.patch(Farming, 'harvestPlot').replace(function (original, plot, ...rest) {
       const recipe = plot?.plantedRecipe;
+      const grown = plot?.growthTime; // how long this crop took, read before the plot is cleared
       const result = original(plot, ...rest);
-      try { if (recipe !== undefined && plot.plantedRecipe !== recipe) rollChart(recipe, this.id); } catch (e) { log('journal almanac roll failed', e); }
+      try { if (recipe !== undefined && plot.plantedRecipe !== recipe) rollChart(recipe, this.id, grown); } catch (e) { log('journal almanac roll failed', e); }
       return result;
     });
   } catch (e) { log('journal: crops are not recorded', e); }
@@ -218,24 +224,33 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const home = world?.get(MAINLAND_HEX.q, MAINLAND_HEX.r);
     return home !== undefined && world.landmass(rec.q, rec.r) === world.landmass(home.q, home.r) ? 'mainland' : undefined;
   };
-  const onLand = () => {
+  const onLand = (hexes) => {
     try {
       if (!state.active()) return;
-      const rec = state.recordAt(state.position());
-      const id = islandIdOf(rec);
-      if (id !== undefined) place('island', id, rec);
+      for (const h of hexes) {
+        const rec = state.recordAt(h);
+        const id = islandIdOf(rec);
+        if (id !== undefined) place('island', id, rec);
+      }
     } catch (e) { log('journal island place failed', e); }
   };
   // One deferred look per burst of moves (build .401): a catch-up replays a voyage hex by hex inside one run of ticks.
-  let landQueued = false;
+  // The hexes stood on in the burst are kept, each once, so an island only passed through is noted too, at the hex you
+  // landed on.
+  const stoodOn = new Map();
   ctx.patch(WorldMap, 'setPlayerPosition').after(function () {
     try {
-      if (game.cartography?.activeMap !== this || landQueued) return;
-      landQueued = true;
-      setTimeout(() => { landQueued = false; onLand(); }, 0);
+      if (game.cartography?.activeMap !== this) return;
+      const pos = state.position();
+      if (pos === undefined || state.mOf(pos) !== undefined) return;
+      const key = `${pos.q},${pos.r}`;
+      if (stoodOn.has(key)) return;
+      stoodOn.set(key, { q: pos.q, r: pos.r });
+      if (stoodOn.size > 1) return;
+      setTimeout(() => { const hexes = [...stoodOn.values()]; stoodOn.clear(); onLand(hexes); }, 0);
     } catch {}
   });
-  ctx.onCharacterLoaded(() => { setTimeout(onLand, 0); });
+  ctx.onCharacterLoaded(() => { stoodOn.clear(); setTimeout(() => { const pos = state.position(); if (pos !== undefined) onLand([pos]); }, 0); });
   /**
    * Ports used (phase 4 wrap-up): cargo.mjs, charts.mjs and tasks.mjs call this for a load, a delivery, a chart bought,
    * a task taken or handed in at the port `poi` (the table's POI key, at { q, r }).
@@ -244,6 +259,8 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const j = journal();
     if (j === undefined || hex === undefined || !model.PORT_DEEDS.includes(deed)) return;
     const m = state.mOf(hex);
+    // The trade noted here before the port was used moves to the port's page, and its mark with it.
+    if (jm.markRead(j, `p:trade|${jm.hexStr(hex.q, hex.r, m)}`)) badge();
     if (jm.notePort(j, poi, deed, hex.q, hex.r, m)) { markKnown([terrainMod.at(hex, m)]); unread(j, `p:port|${poi}`, 'new'); }
     else unread(j, `p:port|${poi}`, 'more');
     refresh();
@@ -1189,9 +1206,13 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       // Local supply and spoilage (1.3.0, 1.4.0; scan .555: the table left them out).
       [t('MOD_VOY_SETTING_SUPPLY'), onOff(s.supply())],
       [t('MOD_VOY_SETTING_SPOILAGE'), onOff(s.spoilage())],
+      // Only where the switch itself is offered: a Worker Folks with the haul, Into the Abyss.
+      ...(s.haulOffered?.() === true ? [[t('MOD_VOY_SETTING_HAUL'), onOff(s.haul())]] : []),
       [t('MOD_VOY_SETTING_NIGHT'), onOff(s.night())],
+      [t('MOD_VOY_SETTING_NIGHT_SHIFT'), { text: `${s.nightShift() > 0 ? '+' : ''}${s.nightShift()}`.replace('-', '−'), cls: 'vj-num' }],
       // The rest of the typed table's switches (build .423, scan: the live table left them out).
       [t('MOD_VOY_SETTING_WEATHER'), onOff(s.weather())],
+      ...(itaOn() ? [[t('MOD_VOY_SETTING_ABYSS_WEATHER'), onOff(s.abyssWeather())]] : []),
       [t('MOD_VOY_SETTING_TIMED'), onOff(s.timedTravel())],
       [t('MOD_VOY_JOURNAL_SET_TINT'), onOff(s.overlay())], // on the map's Legend card since 1.8.1
       [t('MOD_VOY_SETTING_MAP_MOTION'), onOff(s.mapMotion())],
@@ -1524,7 +1545,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     resIdx = { all };
     if (view.entry === undefined || !all.some((e) => e.id === view.entry)) view.entry = all[0]?.id;
     const picker = view.pick !== undefined ? pickerPage() : view.maps !== undefined ? mapsPage() : undefined;
-    if (picker === undefined && view.entry !== undefined) seen(`a:${view.entry}`);
+    if (picker === undefined && view.entry !== undefined && rightShown()) seen(`a:${view.entry}`);
     const left = runningHead(t('MOD_VOY_JOURNAL_TITLE'), t('MOD_VOY_JOURNAL_TAB_RESOURCES'))
       + `<h2 class="vj-h1">${esc(t('MOD_VOY_JOURNAL_RESOURCES_TITLE'))}</h2>`
       + chartsBand() + mapsBand() + readAll('a:')
@@ -1626,12 +1647,12 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       const skill = skillOf(skillId);
       const j = journal();
       const list = [...zoned].filter(([, s]) => s === skillId).map(([id]) => actionOf(id))
-        .filter((a) => a !== undefined && (a.level ?? 1) <= (skill?.level ?? 1) && !j.charted.includes(a.id));
+        .filter((a) => a !== undefined && jm.levelsMet(a, skill) && !j.charted.includes(a.id));
       html += `<h3 class="vj-h3">${esc(t('MOD_VOY_JOURNAL_PICK_ACTION'))}</h3>`;
       if (list.length === 0) html += empty('MOD_VOY_JOURNAL_PICK_NONE');
       for (const a of list) {
         const known = (j.found[a.id]?.length ?? 0) > 0;
-        html += option('data-vj-pick-action', a.id, a.id === p.action, a.media, a.name, `${t('MOD_VOY_JOURNAL_LEVEL_SHORT', { level: `${a.level ?? 1}` })}${known ? '' : ` · ${t('MOD_VOY_JOURNAL_PICK_UNMET')}`}`);
+        html += option('data-vj-pick-action', a.id, a.id === p.action, a.media, a.name, `${(a.abyssalLevel ?? 0) > 0 ? t('MOD_VOY_JOURNAL_ABYSS_LEVEL', { level: `${a.abyssalLevel}` }) : t('MOD_VOY_JOURNAL_LEVEL_SHORT', { level: `${a.level ?? 1}` })}${known ? '' : ` · ${t('MOD_VOY_JOURNAL_PICK_UNMET')}`}`);
         if (a.id === p.action) {
           const source = p.source === 'free' ? t('MOD_VOY_JOURNAL_FREE_SOURCE') : chartItem(p.source)?.name ?? '';
           html += `<div class="vj-confirm" role="group" aria-label="${esc(t('MOD_VOY_JOURNAL_PICK_TITLE'))}"><p class="vj-p">${esc(t('MOD_VOY_JOURNAL_PICK_CONFIRM', { name: a.name, source }))}</p>`
@@ -1646,13 +1667,18 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   };
   /**
    * A rumour with no place left to find charts a resource country instead: one zoned action of an
-   * unlocked skill, within its level and not charted yet, picked by `r`. Returns { name, count, media } or undefined.
+   * unlocked skill, within its level and not charted yet, picked by `r`. Returns { name, count, media } or undefined;
+   * nothing with zones off, where a country means nothing.
    */
+  const chartable = (id, skillId, j) => {
+    const a = actionOf(id);
+    const skill = skillOf(skillId);
+    return a !== undefined && skill !== undefined && skill.isUnlocked !== false && jm.levelsMet(a, skill) && !j.charted.includes(id);
+  };
   const chartAny = (r = Math.random) => {
+    if (!canChart()) return undefined;
     const j = journal();
-    if (j === undefined) return undefined;
-    const list = [...zoned].map(([id, skillId]) => ({ a: actionOf(id), skill: skillOf(skillId) }))
-      .filter(({ a, skill }) => a !== undefined && skill !== undefined && skill.isUnlocked !== false && (a.level ?? 1) <= (skill.level ?? 1) && !j.charted.includes(a.id))
+    const list = [...zoned].filter(([id, skillId]) => chartable(id, skillId, j)).map(([id]) => ({ a: actionOf(id) }))
       .sort((x, y) => (x.a.id < y.a.id ? -1 : 1));
     if (list.length === 0) return undefined;
     const { a } = list[Math.floor(r() * list.length) % list.length];
@@ -1668,7 +1694,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   /** True when a rumour could still chart a country (chartAny would find one). */
   const canChartAny = () => {
     const j = journal();
-    return j !== undefined && [...zoned].some(([id, skillId]) => { const a = actionOf(id); const sk = skillOf(skillId); return a !== undefined && sk !== undefined && sk.isUnlocked !== false && (a.level ?? 1) <= (sk.level ?? 1) && !j.charted.includes(id); });
+    return canChart() && [...zoned].some(([id, skillId]) => chartable(id, skillId, j));
   };
   /** Uses the chosen chart: the item (or a free chart) goes, the action is charted and its entry opens. */
   const doChart = () => {
@@ -1705,8 +1731,10 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const kind = journal()?.unread?.[key];
     return kind === undefined ? '' : `<span class="vj-unread">${esc(t(kind === 'new' ? 'MOD_VOY_JOURNAL_UNREAD_NEW' : 'MOD_VOY_JOURNAL_UNREAD_MORE'))}</span>`;
   };
-  /** The page shown is read. */
-  const seen = (key) => { const j = journal(); if (j !== undefined && jm.markRead(j, key)) badge(); };
+  /** The page shown is read. True when it had a mark. */
+  const seen = (key) => { const j = journal(); const had = j !== undefined && jm.markRead(j, key); if (had) badge(); return had; };
+  /** The entry, place or guide page on the right is in view: beside the list on a wide screen, turned to on a phone. */
+  const rightShown = () => !narrow() || view.side === 'right';
   /** "Mark all as read" under a tab's title, while it has unread marks. */
   const readAll = (prefix) => {
     const j = journal();
@@ -1737,7 +1765,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     }
     // A trade noted before build .173 at a place still undiscovered waits until it is found (and is not left unread).
     const usedPort = (h) => out.some((p) => p.group === 'port' && terrainMod.sameHex(p, h));
-    for (const p of jm.placesOf(j, 'trade')) { if (usedPort(p)) continue; if (!tradeKnown(p)) { jm.markRead(j, `p:trade|${p.id}`); continue; } const poi = poiAt(p.q, p.r, p.m); out.push({ key: `trade|${p.id}`, group: 'trade', name: poi?.name ?? land(p.q, p.r, p.m), media: poi?.media, q: p.q, r: p.r, m: p.m }); }
+    for (const p of jm.placesOf(j, 'trade')) { if (usedPort(p) || !tradeKnown(p)) { if (jm.markRead(j, `p:trade|${p.id}`)) badge(); continue; } const poi = poiAt(p.q, p.r, p.m); out.push({ key: `trade|${p.id}`, group: 'trade', name: poi?.name ?? land(p.q, p.r, p.m), media: poi?.media, q: p.q, r: p.r, m: p.m }); }
     // The points of interest found on both maps (the Abyss's only with Into the Abyss on).
     for (const m of [undefined, 'abyss']) {
       try {
@@ -2088,7 +2116,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const all = placeList();
     placeIdx = { all };
     if (view.place === undefined || !all.some((p) => p.key === view.place)) view.place = all[0]?.key;
-    if (view.place !== undefined) seen(`p:${view.place}`);
+    if (view.place !== undefined && rightShown()) seen(`p:${view.place}`);
     const left = runningHead(t('MOD_VOY_JOURNAL_TITLE'), t('MOD_VOY_JOURNAL_TAB_PLACES'))
       + `<h2 class="vj-h1">${esc(t('MOD_VOY_JOURNAL_PLACES_TITLE'))}</h2>` + readAll('p:')
       + (all.length === 0 ? '' : searchBox('vj-place-search', 'MOD_VOY_JOURNAL_PLACES_SEARCH_LABEL', view.placeQuery))
@@ -2115,7 +2143,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const j = journal();
     const written = j?.guides ?? [];
     if (view.guide === undefined || !written.includes(view.guide)) view.guide = written[written.length - 1];
-    if (view.guide !== undefined) seen(`g:${view.guide}`);
+    if (view.guide !== undefined && rightShown()) seen(`g:${view.guide}`);
     const rows = written.map((id) => `<li><button type="button" class="vj-index${id === view.guide ? ' vj-on' : ''}" data-vj-guide="${id}" aria-current="${id === view.guide ? 'page' : 'false'}">${esc(guideTitle(id))}${unreadTag(`g:${id}`)}</button></li>`).join('')
       + model.JOURNAL_GUIDES.filter((id) => !written.includes(id)).map(() => `<li class="vj-blank"><span aria-hidden="true"></span><i>${esc(t('MOD_VOY_JOURNAL_NOT_WRITTEN'))}</i></li>`).join('');
     const left = runningHead(t('MOD_VOY_JOURNAL_TITLE'), t('MOD_VOY_JOURNAL_TAB_GUIDE'))
@@ -2191,6 +2219,21 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       if (el) el.scrollTop = top;
     }
   };
+  /** The button or box of a page that has the focus, as a selector and its index, and a box's caret: a redraw puts it back. */
+  const focusOf = () => {
+    const el = document.activeElement;
+    if (!(el instanceof HTMLElement) || el.closest('.vj-page') === null || !root.contains(el)) return undefined;
+    const data = [...el.attributes].filter((a) => a.name.startsWith('data-vj-')).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+    const sel = el.id !== '' ? `#${CSS.escape(el.id)}` : data === '' ? undefined : `${el.tagName.toLowerCase()}${data}`;
+    if (sel === undefined) return undefined;
+    return { sel, i: [...root.querySelectorAll(sel)].indexOf(el), caret: el instanceof HTMLInputElement ? [el.selectionStart, el.selectionEnd] : undefined };
+  };
+  const restoreFocus = (k) => {
+    const el = k === undefined ? undefined : root.querySelectorAll(k.sel)[k.i];
+    if (el === undefined) return;
+    el.focus({ preventScroll: true });
+    if (k.caret !== undefined) { try { el.setSelectionRange(...k.caret); } catch {} }
+  };
   /**
    * Draws the open book; `keepScroll` (a record changed under the reader) leaves the pages where they were.
    * `keepLeft` (an entry, place or guide page picked from the list, build .424, the user: the list jumped to its top)
@@ -2205,7 +2248,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       spread = view.tab === 'story' ? state.story.spread({ runningHead, empty }) : view.tab === 'resources' ? resourcesSpread() : view.tab === 'places' ? placesSpread() : view.tab === 'guide' ? guideSpread()
         : view.tab === 'crew' ? howSpread(jm.JOURNAL_CREW, 'crewSpread') : howSpread();
     } catch (e) { log('journal render failed', e); spread = { left: empty('MOD_VOY_JOURNAL_ENTRY_NONE'), right: '' }; }
-    const searchHadFocus = ['vj-search', 'vj-place-search'].includes(document.activeElement?.id) ? document.activeElement.id : undefined;
+    const focused = focusOf();
     // On a phone the book shows one page at a time; a list tab's right page (the entry, place or guide page picked
     // from the list) starts with the way back to the list.
     const listBack = ['resources', 'places', 'guide'].includes(view.tab) && spread.right
@@ -2214,7 +2257,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     if (keepLeft && view.side !== 'right') view.listAt = root.querySelector('.vj-spread')?.scrollTop ?? 0;
     for (const [side, html] of [['.vj-left', spread.left], ['.vj-right', listBack + (spread.right ?? '')]]) {
       const page = root.querySelector(side);
-      const kept = keepLeft && side === '.vj-left' ? scrollsOf(page) : [];
+      const kept = keepScroll || (keepLeft && side === '.vj-left') ? scrollsOf(page) : [];
       page.innerHTML = html;
       page.classList.toggle('vj-pinned', spread.pinned === true);
       page.classList.toggle('vj-chart-page', side === '.vj-left' && spread.chart === true);
@@ -2240,7 +2283,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     // The name is on the tab beside the icon, except on a phone or where the named tabs don't fit: there it is the tab's tooltip.
     fitTabs();
     try { state.skillNames?.(root.querySelector('.vj-spread')); } catch {}
-    if (searchHadFocus) { const s = root.querySelector(`#${searchHadFocus}`); s?.focus(); s?.setSelectionRange(s.value.length, s.value.length); }
+    restoreFocus(focused);
   };
   /** A crosslink: opens its chapter, guide page or tab, and puts focus on the page it lands on. */
   const goTo = (kind, id) => {
@@ -2274,8 +2317,11 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     sp.classList.toggle('vj-on-left', view.side !== 'right');
   };
   const showPage = (sel, focus = true) => {
+    const was = view.side;
     view.side = sel === '.vj-right' ? 'right' : 'left';
     applySide();
+    // Turned to on a phone, the page is read now: its mark goes from the list and the tab.
+    if (narrow() && was !== 'right' && view.side === 'right' && Object.keys(TAB_UNREAD).includes(view.tab)) render(true);
     const page = root?.querySelector(view.side === 'right' ? '.vj-right' : '.vj-left');
     if (!page) return;
     if (focus) page.focus({ preventScroll: true });
@@ -2296,6 +2342,13 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     document.body.append(root);
     // Melvor's tooltips for every title in the book and the heat map over it (build .161).
     state.tips?.watch(root);
+    // A language switched in place: the book's own names, then its pages.
+    state.onLanguage?.(() => {
+      root.querySelector('.vj-book')?.setAttribute('aria-label', t('MOD_VOY_JOURNAL_TITLE'));
+      root.querySelector('.vj-tabs')?.setAttribute('aria-label', t('MOD_VOY_JOURNAL_SECTIONS'));
+      root.querySelector('.vj-close')?.setAttribute('aria-label', t('MOD_VOY_JOURNAL_CLOSE'));
+      refresh();
+    });
     // The tab tooltips come and go with the phone layout.
     window.matchMedia?.('(max-width: 991.98px)').addEventListener?.('change', refresh);
     window.addEventListener('resize', fitSoon);
@@ -2344,10 +2397,10 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       if (el.closest('[data-vj-tmaps="open"]')) { view.maps = {}; view.pick = undefined; render(); showPage('.vj-right'); return; }
       if (el.closest('[data-vj-tmap-close]')) { view.maps = undefined; render(); return; }
       const tThrow = el.closest('[data-vj-tmap-throw]');
-      if (tThrow !== null) { view.maps = { confirm: tThrow.dataset.vjTmapThrow }; render(); root.querySelector('[data-vj-tmap-yes]')?.focus(); return; }
-      if (el.closest('[data-vj-tmap-no]')) { view.maps = {}; render(); return; }
+      if (tThrow !== null) { view.maps = { confirm: tThrow.dataset.vjTmapThrow }; render(true); root.querySelector('[data-vj-tmap-yes]')?.focus(); return; }
+      if (el.closest('[data-vj-tmap-no]')) { view.maps = {}; render(true); return; }
       const tYes = el.closest('[data-vj-tmap-yes]');
-      if (tYes !== null) { state.treasure?.throwAway?.(tYes.dataset.vjTmapYes); view.maps = {}; render(); return; }
+      if (tYes !== null) { state.treasure?.throwAway?.(tYes.dataset.vjTmapYes); view.maps = {}; render(true); return; }
       const tShow = el.closest('[data-vj-tmap-show]');
       if (tShow !== null) {
         const m = state.treasure?.mapById?.(tShow.dataset.vjTmapShow);
@@ -2355,13 +2408,13 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
         return;
       }
       const src = el.closest('[data-vj-pick-source]');
-      if (src !== null) { view.pick = { source: src.dataset.vjPickSource }; render(); return; }
+      if (src !== null) { view.pick = { source: src.dataset.vjPickSource }; render(true); return; }
       const psk = el.closest('[data-vj-pick-skill]');
-      if (psk !== null) { view.pick = { ...view.pick, skill: psk.dataset.vjPickSkill, action: undefined }; render(); return; }
+      if (psk !== null) { view.pick = { ...view.pick, skill: psk.dataset.vjPickSkill, action: undefined }; render(true); return; }
       const pac = el.closest('[data-vj-pick-action]');
-      if (pac !== null) { view.pick = { ...view.pick, action: pac.dataset.vjPickAction }; render(); root.querySelector('[data-vj-pick-go]')?.focus(); return; }
+      if (pac !== null) { view.pick = { ...view.pick, action: pac.dataset.vjPickAction }; render(true); root.querySelector('[data-vj-pick-go]')?.focus(); return; }
       if (el.closest('[data-vj-pick-go]')) { doChart(); return; }
-      if (el.closest('[data-vj-pick-cancel]')) { if (view.pick?.action !== undefined) view.pick = { ...view.pick, action: undefined }; else view.pick = undefined; render(); return; }
+      if (el.closest('[data-vj-pick-cancel]')) { const step = view.pick?.action !== undefined; view.pick = step ? { ...view.pick, action: undefined } : undefined; render(step); return; }
       const ra = el.closest('[data-vj-readall]');
       if (ra !== null) { const jr = journal(); if (jr !== undefined) { for (const k of Object.keys(jr.unread)) if (k.startsWith(ra.dataset.vjReadall)) delete jr.unread[k]; badge(); } render(); return; }
       const heat = el.closest('[data-vj-heat]');
@@ -2654,8 +2707,9 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     // The skill minibar's book button.
     try {
       const mb = game.minibar;
-      const item = mb.createMinibarItem('voyage-minibar-journal', iconUrl, `<div class="text-center"><small>${esc(t('MOD_VOY_JOURNAL_TITLE'))}</small></div>`, { onClick: () => { open(); item.element.blur(); } });
-      item.element.setAttribute('aria-label', t('MOD_VOY_JOURNAL_OPEN'));
+      const barTip = () => `<div class="text-center"><small>${esc(t('MOD_VOY_JOURNAL_TITLE'))}</small></div>`;
+      const item = mb.createMinibarItem('voyage-minibar-journal', iconUrl, barTip(), { onClick: () => { open(); item.element.blur(); } });
+      state.onLanguage?.(() => { item.element.setAttribute('aria-label', t('MOD_VOY_JOURNAL_OPEN')); item.tooltip?.setContent?.(barTip()); });
       item.element.classList.add('voyage-minibar-journal');
       minibarEl = item.element;
       badge();
@@ -2669,7 +2723,10 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
         wrap.className = 'd-inline-block mr-1';
         wrap.innerHTML = `<button type="button" class="btn btn-sm btn-dual text-combat-smoke voyage-header-journal" aria-label="${esc(t('MOD_VOY_JOURNAL_OPEN'))}"><img class="skill-icon-xxs" src="${iconUrl}" alt=""></button>`;
         headerEl = wrap.firstElementChild;
-        if (state.tips !== undefined) state.tips.set(headerEl, t('MOD_VOY_JOURNAL_TITLE'), { placement: 'bottom' }); else headerEl.title = t('MOD_VOY_JOURNAL_TITLE');
+        state.onLanguage?.(() => {
+          headerEl.setAttribute('aria-label', t('MOD_VOY_JOURNAL_OPEN'));
+          if (state.tips !== undefined) state.tips.set(headerEl, t('MOD_VOY_JOURNAL_TITLE'), { placement: 'bottom' }); else headerEl.title = t('MOD_VOY_JOURNAL_TITLE');
+        });
         headerEl.addEventListener('click', () => { open(); headerEl.blur(); });
         potions.before(wrap);
         badge();

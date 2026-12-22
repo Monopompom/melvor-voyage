@@ -187,6 +187,21 @@ test('a blockade: a tier worse on its sea, three wins lift it, the bounty and a 
   assert.equal(api.panelHtml(), '');
 });
 
+test('a blockade or a festival ends on the game clock, however fast a catch-up runs it', () => {
+  const was = now;
+  const s = slot();
+  setHappen({ at: s, live: [{ id: `${s}:blockade`, kind: 'blockade', slot: s, start: now - HOUR, end: now + 1000, sea: 'Port', tier: 2, band: 'corsairs', wins: 0 }], told: {} });
+  assert.ok(api.blockadeOn('Port'));
+  now += 2000;
+  assert.equal(api.blockadeOn('Port'), undefined, 'no real time went by');
+  assert.equal(api.cargoPay({ from: 'Port', to: 'City' }, 1000), 1000);
+  now = 4 * H.OWN_SEASON_MS + 24 * HOUR - 1000;
+  assert.ok(api.adjust(city, ITEMS.Herb, 1, 100));
+  now += 2000;
+  assert.equal(api.adjust(city, ITEMS.Herb, 1, 100), undefined);
+  now = was;
+});
+
 test('the check hook forces a blockade on the sea you are on', () => {
   setHappen({ at: slot(), live: [], told: {} });
   const h = api.force.blockade();

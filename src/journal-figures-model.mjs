@@ -16,10 +16,12 @@ export function figNumber(text) {
   const sign = /[-−]$/.test(s.slice(0, m.index)) ? -1 : 1;
   return Number.isFinite(n) ? sign * n * unit : undefined;
 }
-/** "1 in 10", "about 1 in 3": the chance as a share, or undefined. */
+/** "1 in 10", "about 1 in 3": the chance as a share, or undefined. Chinese and Japanese put the larger number first ("10分の1"). */
 export function figOdds(text) {
   const m = /(\d+)\D+(\d+)/.exec(String(text));
-  return m === null || Number(m[2]) === 0 ? undefined : Number(m[1]) / Number(m[2]);
+  if (m === null) return undefined;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return Math.max(a, b) === 0 ? undefined : Math.min(a, b) / Math.max(a, b);
 }
 /** A bar's width in percent of the longest; anything above nothing stays visible. */
 export const barWidth = (value, max) => (!(value > 0) || !(max > 0) ? 0 : Math.min(100, Math.max(3, Math.round((value / max) * 100))));

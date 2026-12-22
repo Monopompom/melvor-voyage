@@ -230,11 +230,11 @@ div.form-inline:has(> .dropdown > [id="voyage:strictness"]) > .dropdown { width:
 @media (hover: hover) { .voyage-places-show:hover { background: rgba(127, 127, 127, .18); } }
 .voyage-places-show:focus-visible { outline: 2px solid var(--voyage-label); }
 .voyage-places-icon { flex: 0 0 auto; width: 20px; height: 20px; object-fit: contain; }
-.voyage-places-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voyage-places-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
 .voyage-places-dist { flex: 0 0 auto; font-size: .85rem; white-space: nowrap; }
 .voyage-places-plan { flex: 0 0 auto; }
 .voyage-places-empty { max-width: 18rem; overflow-wrap: break-word; }
-@media (max-width: 575.98px) { .voyage-places-show, .voyage-places-plan { min-height: 40px; } }
+@media (max-width: 575.98px), (pointer: coarse) { .voyage-places-show, .voyage-places-plan { min-height: 40px; } }
 .voyage-legend-card .voyage-legend { margin-top: 2px; grid-template-columns: repeat(2, max-content); }
 /* Locked here, at the panel's foot under a rule (build .296). */
 .voyage-locked-block { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--voyage-rule-soft); }
@@ -297,6 +297,7 @@ div.form-inline:has(> .dropdown > [id="voyage:strictness"]) > .dropdown { width:
 .voyage-wx-next { display: flex; align-items: center; gap: 6px; }
 /* A square box: rotated, the narrow arrow would reach over the side beside it (the user, build .294: "arrow too close"). */
 .voyage-wind-arrow { display: inline-block; width: 1em; text-align: center; transition: transform .3s; }
+@media (prefers-reduced-motion: reduce) { .voyage-wind-arrow, .voyage-toggle-pill { transition: none; } }
 .voyage-wind-box { display: inline-flex; align-items: center; justify-content: center; font-size: 1.05rem; }
 .voyage-wind-sum { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-weight: 600; }
 .voyage-wx-fx { white-space: nowrap; cursor: help; }
@@ -510,6 +511,13 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
 .voyage-season-now { box-shadow: inset 0 0 0 2px currentColor; }
 .voyage-season-text { margin-top: 8px; }
 .voyage-season-mid { text-align: center; }
+/* A centred line's second half (when the sky changes, when the wind turns): after a dot; where the band has no room for
+   both, on a line of its own without the dot, which would hang at the end of the first. */
+.voyage-season { container-type: inline-size; container-name: voyage-season; }
+@container voyage-season (max-width: 26rem) {
+  .voyage-side-note { display: block; }
+  .voyage-side-dot { display: none; }
+}
 /* The ringed cell: the name on one line, the time left under it (build .296, no wrap mid-phrase at phone width). */
 .voyage-season-cell { flex-direction: column; }
 .voyage-season-name, .voyage-season-left { white-space: nowrap; }
@@ -553,7 +561,8 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
 @container voyage-status (max-width: 959px) {
   .voyage-status-more { grid-template-columns: minmax(0, 1fr); }
   .voyage-land-spacer { display: none; }
-  .voyage-land-wrap { flex-direction: row; flex-wrap: wrap; align-items: stretch; }
+  .voyage-land-wrap { flex-direction: row; align-items: stretch; padding: 0 8px; } /* in line with the panels above and below */
+  .voyage-land-tile { flex: 0 1 184px; width: auto; min-width: 0; }
 }
 
 /* Buttons at the right end of a panel row (Show, Load) share one width. */
@@ -1284,7 +1293,8 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 .voyage-move-menu { position: absolute; right: 0; top: 100%; z-index: 20; display: flex; flex-direction: column; min-width: 12rem; padding: 4px 0; border-radius: 6px; background: var(--voyage-tile); border: 1px solid var(--voyage-rule); box-shadow: 0 6px 16px rgba(0, 0, 0, .35); }
 .voyage-move-menu-up { top: auto; bottom: 100%; }
 .voyage-move-menu button { background: none; border: 0; text-align: left; padding: 8px 14px; min-height: 40px; color: inherit; font-size: .95rem; }
-.voyage-move-menu button:hover, .voyage-move-menu button:focus { background: var(--voyage-band); }
+.voyage-move-menu button:focus { background: var(--voyage-band); }
+@media (hover: hover) { .voyage-move-menu button:hover { background: var(--voyage-band); } }
 /* A phone (build .367): one column, the blocks taken from the two in turn (layout-model phoneOrder). */
 @media (max-width: 991.98px) {
   #voyage-container .voyage-col-left, #voyage-container .voyage-col-right { display: contents; }
@@ -1876,7 +1886,8 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
   .voyage-enc-hand > :first-child { margin-left: auto; } .voyage-enc-hand > :last-child { margin-right: auto; }
 }
 .voyage-enc-card-btn { all: unset; position: relative; cursor: pointer; border-radius: 8px; transition: transform .12s ease; flex: none; }
-.voyage-enc-card-btn:hover:not([aria-disabled="true"]) { transform: translateY(-4px); }
+@media (hover: hover) { .voyage-enc-card-btn:hover:not([aria-disabled="true"]) { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .voyage-enc-card-btn { transition: none; } }
 .voyage-enc-card-btn:focus-visible { outline: 2px solid var(--voyage-help); outline-offset: 3px; }
 .voyage-enc-card-btn[aria-disabled="true"] { cursor: not-allowed; }
 .voyage-enc-card-btn[aria-disabled="true"] .voyage-enc-card { opacity: .5; }
@@ -2473,6 +2484,21 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
   .voyage-head-pill-wrap { margin-left: 0; flex: 1 1 100%; }
   .voyage-folded .voyage-block-head .voyage-head-pill { display: none; }
 }
+/* A pill in two parts: a dot between them on one line; the second part on a line of its own has none. */
+.voyage-pill-parts > span + span::before { content: ' · '; }
+@media (max-width: 767.98px) {
+  .voyage-pill-parts { display: flex; flex-wrap: wrap; column-gap: .8em; }
+  .voyage-pill-parts > span + span { position: relative; }
+  .voyage-pill-parts > span + span::before { content: '·'; position: absolute; left: -.55em; }
+}
+/* A block's title row and its pill (voyage-page.mjs fitHead): the title stays whole on one line, and a pill that does
+   not fit beside it takes a full line under it. -measure is on only while the row is measured. */
+.voyage-head-measure { flex-wrap: nowrap !important; }
+.voyage-head-measure > h5, .voyage-head-measure > .voyage-head-pill { flex: none; white-space: nowrap; }
+.voyage-head-low { flex-wrap: wrap; row-gap: 6px; }
+.voyage-head-low > h5 { flex: 1 1 0; min-width: 0; white-space: nowrap; }
+.voyage-head-low > .voyage-head-pill { order: 9; flex: 1 1 100%; justify-content: space-between; }
+.voyage-head-low .voyage-head-bar { flex: 0 1 40%; min-width: 60px; }
 /* The finished compass (the UI/UX scan): its head as one line, the rows behind a tap. */
 .voyage-compass-done > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; cursor: pointer; list-style: none; }
 .voyage-compass-done > summary::-webkit-details-marker { display: none; }
@@ -2488,7 +2514,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-cost-cell img { flex: none; }
 /* A hull's traits as chips (the UI/UX scan); the sentence is the tooltip. */
 .voyage-hull-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.voyage-hull-chip { padding: 1px 8px; border-radius: 10px; background: var(--voyage-tile); font-size: .85rem; color: var(--voyage-label-hover); }
+.voyage-hull-chip { padding: 1px 8px; border-radius: 10px; background: var(--voyage-tile); font-size: .9rem; color: var(--voyage-label-hover); }
 /* Short facts as chips (the UI/UX scan): notices on the board and the blockade line in the Here panel; the full
    sentence is the row's tooltip. */
 .voyage-here-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 2px; }

@@ -17,7 +17,14 @@ export function install(ctx, { state, shipModel, helpLayout, shortNumber, log })
   const hold = (kind = defaultKind()) => (usable() ? vessel(kind)?.hold ?? [] : []);
   /** The skill tree's share of slots on top (Into the Abyss), or none. */
   const treeSlots = (n) => { try { const e = state.tree?.effects?.(); return e === undefined ? n : state.tree.T.holdSlots(n, e); } catch { return n; } };
-  const slots = (kind = defaultKind()) => (usable() ? treeSlots(shipModel.holdSlots(vessel(kind), skill().level)) : 0);
+  /** A vessel's crates with these fittings in: the one count, for what it has now and for a change ahead. */
+  const slotsWith = (kind, fit) => { const v = vessel(kind); return usable() && v != null ? treeSlots(shipModel.holdSlots({ ...v, fit }, skill().level)) : 0; };
+  /** A vessel's crates now; while a fitting is being changed, the fewest it may end with (a locker takes three). */
+  const slots = (kind = defaultKind()) => {
+    let ahead = [];
+    try { ahead = state.fittings?.fitsAhead?.(kind) ?? []; } catch {}
+    return Math.min(...[vessel(kind)?.fit, ...ahead].map((fit) => slotsWith(kind, fit)));
+  };
   const hullName = (kind = defaultKind()) => state.ship?.hullName?.(vessel(kind)) ?? t('MOD_VOY_SHIP_BOAT');
   /** The vessels you own, the big ship first. */
   const kinds = () => ['ship', 'boat'].filter((k) => vessel(k) != null);
@@ -47,7 +54,12 @@ export function install(ctx, { state, shipModel, helpLayout, shortNumber, log })
     if (!reachable(kind)) return t('MOD_VOY_HOLD_AWAY', { hull: hullName(kind), where: state.ship.whereIs(s) });
     return undefined;
   };
-  const write = (kind, next) => { state.ship.setVessel(kind, { ...vessel(kind), hold: next }); changed(); };
+  const write = (kind, next) => {
+    state.ship.setVessel(kind, { ...vessel(kind), hold: next });
+    // Packed cargo thrown overboard or taken: its run counts it as not loaded again, so it can be loaded once more.
+    try { state.cargo?.recount?.(); } catch (e) { log('cargo recount failed', e); }
+    changed();
+  };
 
   /** Take or Sell with no usable amount in the box. */
   const refuseAmount = () => notifyPlayer(skill(), t('MOD_VOY_HOLD_AMOUNT_TAKE'), 'danger');
@@ -94,11 +106,14 @@ export function install(ctx, { state, shipModel, helpLayout, shortNumber, log })
     try {
       if (!game.tutorial.complete && game.tutorial.bannedItemSales.has(item)) { notifyPlayer(skill(), getLangString('MENU_TEXT_ITEM_SALE_LOCKED'), 'danger'); return; }
     } catch {}
-    const sell = () => {
+    const guarded = (run) => (state.guardTrade !== undefined ? state.guardTrade('sell', run) : run());
+    /** `told`: the count and price the popup showed. Fewer aboard or a lower price by now is asked again, never sold. */
+    const sell = (told) => {
       const { hold: next, taken } = shipModel.takeOut(hold(kind), item.id, n);
       if (taken <= 0 || blocker(kind) !== undefined) return;
       const currency = item.sellsFor.currency;
       const price = game.bank.getItemSalePrice(item, taken);
+      if (told !== undefined && (taken < told.n || price < told.price)) { confirmThenSell(); return; }
       write(kind, next);
       currency.add(price);
       try {
@@ -118,20 +133,23 @@ export function install(ctx, { state, shipModel, helpLayout, shortNumber, log })
       // The game's sale popup, in our message look: the item on top, the price amber after its coin.
       const { mark, msgHtml, MSG_IMAGE } = helpLayout;
       const currency = item.sellsFor.currency;
-      const price = game.bank.getItemSalePrice(item, n);
+      const now = Math.min(n, hold(kind).find((e) => e.id === item.id && e.cargo === undefined)?.qty ?? 0);
+      if (!(now > 0)) return;
+      const price = game.bank.getItemSalePrice(item, now);
       SwalLocale.fire({
         didRender: state.popupDidRender,
         customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass(SWAL_CLASS) : SWAL_CLASS,
         title: getLangString('BANK_STRING_23'),
-        html: msgHtml([`${esc(numberWithCommas(n))} × ${mark.name(item.name)}`, mark.gp(currency.media, currency.formatAmount(money(price)), false, currency.formatAmount(numberWithCommas(price)))]),
+        html: msgHtml([`${esc(numberWithCommas(now))} × ${mark.name(item.name)}`, mark.gp(currency.media, currency.formatAmount(money(price)), false, currency.formatAmount(numberWithCommas(price)))]),
         imageUrl: item.media,
         ...MSG_IMAGE,
         showCancelButton: true,
         confirmButtonText: getLangString('BANK_STRING_22'),
         cancelButtonText: t('MOD_VOY_HOLD_SELL_NOT_NOW'),
-      }).then((r) => { if (r.value) sell(); });
+        // The trade is asked for again on the answer: the trader may have left, or you the market, while it stood open.
+      }).then((r) => { if (r.value) guarded(() => sell({ n: now, price })); });
     };
-    state.guardTrade !== undefined ? state.guardTrade('sell', confirmThenSell) : confirmThenSell();
+    guarded(confirmThenSell);
   };
   /**
    * The hold for the page: [{ item, qty, entry }] for items the game knows (an expansion switched off keeps its
@@ -261,14 +279,16 @@ export function install(ctx, { state, shipModel, helpLayout, shortNumber, log })
         stowKind = b.dataset.holdKind;
         try { menu0.setItem(bankItem, game.bank); } catch (e) { log('stow redraw failed', e); }
       }));
-      box.querySelectorAll('[data-hold-preset]').forEach((b) => b.addEventListener('click', () => { if (input) input.value = b.dataset.holdPreset; }));
       // Redraw after a part stow: the slot count and the amount follow (it kept "0 / 6 slots", 16 Oct 2026). A whole
       // stack stowed leaves the bank, and the game moves the menu on by itself.
       const menu = this;
       // More than the most that can go: an amber line says the most, and Stow moves that many (one pattern with the
       // Voyage page's Stock up, Take and Sell; the UI/UX review, 7 Dec 2026).
       const qtyBox = box.querySelector('.voyage-hold-qty');
-      qtyBox?.addEventListener('input', () => helpLayout.capLine?.(qtyBox, box.querySelector('.voyage-hold-stow-body'), t));
+      const cap = () => { if (qtyBox !== null) helpLayout.capLine?.(qtyBox, box.querySelector('.voyage-hold-stow-body'), t); };
+      qtyBox?.addEventListener('input', cap);
+      // A preset sets the amount as typing it does: the line shows or goes with it.
+      box.querySelectorAll('[data-hold-preset]').forEach((b) => b.addEventListener('click', () => { if (input) { input.value = b.dataset.holdPreset; cap(); } }));
       box.querySelector('.voyage-hold-stow-go')?.addEventListener('click', () => {
         if (stowItem(item, Number(input?.value), kind) <= 0) return;
         const left = game.bank.items.get(item);
@@ -301,7 +321,7 @@ export function install(ctx, { state, shipModel, helpLayout, shortNumber, log })
     log(`the smuggler's hold found: ${taken.map((e) => `${e.qty} ${e.id}`).join(', ')}`);
     return taken.map((e) => ({ item: game.items.getObjectByID(e.id), qty: e.qty, cargo: e.cargo }));
   };
-  const api = { hold, slots, contents, blocker, stow: stowItem, take: takeItem, sell: sellItem, jettison, slotWorths, seizeBest, kinds, reachable, defaultKind, hullName, refuseAmount };
+  const api = { hold, slots, slotsWith, contents, blocker, stow: stowItem, take: takeItem, sell: sellItem, jettison, slotWorths, seizeBest, kinds, reachable, defaultKind, hullName, refuseAmount };
   state.hold = api;
   return api;
 }

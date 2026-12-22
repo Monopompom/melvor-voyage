@@ -27,7 +27,8 @@ const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const localIds = Object.keys(rules.SKILL_RULES).map((id) => id.split(':').pop());
 const nameAndDesc = (ids) => ids.flatMap((id) => [`${id.toUpperCase()}_NAME`, `${id.toUpperCase()}_DESC`]);
 const zones = JSON.parse(readFileSync(new URL('data/zones.json', root), 'utf8'));
-const zoneNotes = Object.values(zones.skills).flatMap((s) => Object.entries(s.actions).filter(([, a]) => a.why !== undefined));
+const abyssZones = JSON.parse(readFileSync(new URL('data/abyss_zones.json', root), 'utf8'));
+const zoneNotes = [zones, abyssZones].flatMap((z) => Object.values(z.skills)).flatMap((s) => Object.entries(s.actions).filter(([, a]) => a.why !== undefined));
 export const FAMILIES = {
   // the old hand's note on where each resource is found, one per action in the zone table
   MOD_VOY_ZONE_WHY_: zoneNotes.map(([id]) => id.replace(':', '_')),

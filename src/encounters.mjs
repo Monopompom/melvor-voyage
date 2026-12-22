@@ -802,6 +802,13 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
   const pressed = (s) => {
     const f = enc().fight;
     const r = f.res;
+    // Coin cards played since the win cost their GP now: the result's own line says what was settled with the win.
+    const paid = r.lines.find((l) => l.key === 'MOD_VOY_ENC_RES_SPENT');
+    const more = f.folk === undefined ? s.spent + (paid?.gp ?? 0) : 0;
+    if (more > 0) {
+      gpBy(-more, f);
+      if (paid !== undefined) paid.gp = -s.spent; else r.lines.push(k('MOD_VOY_ENC_RES_SPENT', {}, -s.spent));
+    }
     for (const id of s.found) if (!r.lines.some((l) => l.key === 'MOD_VOY_ENC_RES_TRICK' && l.vars.name === E.trickKey(id))) r.lines.push(trickLine(id));
     useUp(s, r.lines);
     f.stage = 'result';
@@ -833,7 +840,11 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     if (mult < 1) r.loot = L.halveHaul(r.loot);
     for (const x of r.loot) {
       if (x.trophy !== undefined) { e.trophies[x.trophy] = true; continue; }
-      try { game.bank.addItemByID(x.id, x.qty, true, true); if (mineFight(e.fight)) onReceipt(e.fight, { loot: lootGp(x.id, x.qty) }); } catch (err) { log(`encounters: loot ${x.id} not banked`, err); }
+      try {
+        // Past a full bank too: loot won is never lost.
+        game.bank.addItemByID(x.id, x.qty, true, true, true);
+        if (mineFight(e.fight)) onReceipt(e.fight, { loot: lootGp(x.id, x.qty) });
+      } catch (err) { log(`encounters: loot ${x.id} not banked`, err); }
     }
     r.banked = true;
     r.press = false;
@@ -848,7 +859,17 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     v.f.actions.push(['o']);
     v.f.stage = 'fight';
     v.f.res.press = false;
+    // A Powder Keg lit in the round that won goes off as this one starts, and can break their captain at once.
+    if (v.s.over) over(v.s);
     render();
+  };
+  /** A fight already over by its replay, but never settled (a save from before that was done): settled now. */
+  const settleOver = () => {
+    const v = fight();
+    if (v?.s === undefined || v.f.stage !== 'fight' || !v.s.over) return;
+    log(`encounters: a ${v.f.opt.band} fight was over (${v.s.over}) and not settled; settled now`);
+    harvest(v.s);
+    over(v.s);
   };
 
   // ---- the meet's answers --------------------------------------------------------------------------------------------
@@ -1200,6 +1221,7 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
   const open = (onDone) => {
     const done = () => { try { onDone?.(); } catch {} };
     if (asking || offlineNow() || enc()?.fight == null) { done(); return; }
+    try { settleOver(); } catch (e) { log('encounters: fight not settled', e); }
     asking = true;
     try { state.encounterPractice?.closeForBand?.(); } catch {}
     prepOdds();

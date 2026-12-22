@@ -140,6 +140,20 @@ test('an open fight survives the save: replayed from its options and actions, it
   for (const bad of [{ you: [30, 28], band: [0, 65] }, { you: [1, 28] }, { you: [-1, 28], band: [0, 65] }, { you: [1.5, 28], band: [0, 65] }, 'x']) assert.equal(end(bad), undefined);
 });
 
+test("a fight keeps the crew's Broadside, extra card and seen move, so a reload deals the same hand", () => {
+  const opt = { band: E.bandsOf('sea')[0], tier: 1, where: 'sea', seed: 1, strength: 1, deck: STARTER.slice(), cannons: 2, hull: true, charms: [], tilt: {}, gp: 50000, toll: 2500, battered: 0, know: [], learn: true, broadsideN: 14, firstHand: 1, peek: true };
+  const f = fightOf(JSON.parse(JSON.stringify({ opt, actions: [['p', 5]], stage: 'fight' })));
+  assert.deepEqual(f.opt, opt);
+  const a = replay(opt, [['p', 5]]);
+  const b = replay(f.opt, f.actions);
+  assert.deepEqual([a.hand.map((c) => c.id), a.plays, a.band.nerve, a.revealed], [b.hand.map((c) => c.id), b.plays, b.band.nerve, b.revealed]);
+  const junk = fightOf({ opt: { ...opt, broadsideN: 500, firstHand: 9, peek: 'yes' } }).opt;
+  assert.deepEqual([junk.broadsideN, junk.firstHand, junk.peek], [undefined, undefined, undefined]);
+  const plain = { ...opt };
+  for (const key of ['broadsideN', 'firstHand', 'peek']) delete plain[key];
+  assert.deepEqual(fightOf({ opt: plain }).opt, plain, 'none of them: none added');
+});
+
 test('a fight keeps the supplies already taken from the bank, so Press on takes only its own', () => {
   const opt = { band: 'highwaymen', tier: 2, where: 'land', seed: 12345, strength: 1.1, deck: STARTER.slice(), cannons: 0, hull: false, charms: [], tilt: {}, gp: 0, toll: 1, battered: 0, know: [], learn: true };
   assert.deepEqual(fightOf({ opt, usedDone: { hotmeal: 2, bitter3: 1, slash: 4, grapeshot: 0.5, nope: 1 } }).usedDone, { hotmeal: 2, bitter3: 1 });

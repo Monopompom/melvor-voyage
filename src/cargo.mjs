@@ -176,8 +176,21 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   const data = () => {
     if (!usable()) return undefined;
     const rec = skill().record;
-    if (cleanedFor !== rec) { rec.cargo = M.cleanCargo(rec.cargo); cleanedFor = rec; }
+    if (cleanedFor !== rec) {
+      rec.cargo = M.cleanCargo(rec.cargo);
+      cleanedFor = rec;
+      // A run that lost crates before the holds and the runs were kept in step can be loaded again.
+      recount();
+    }
     return rec.cargo;
+  };
+  /** Each run's packed count set to what was delivered and what the holds have (after crates went overboard or were taken). */
+  const recount = () => {
+    const rec = usable() ? skill().record : undefined;
+    if (rec === undefined || cleanedFor !== rec) return; // not read yet: the first read counts them
+    const aboard = [rec.boat, rec.ship].flatMap((v) => (Array.isArray(v?.hold) ? v.hold : []));
+    // Written on the run itself: a delivery or a load may hold it.
+    M.recount(rec.cargo.runs, aboard).forEach((r, i) => { rec.cargo.runs[i].packed = r.packed; });
   };
   const changed = () => {
     const s = skill();
@@ -545,9 +558,9 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     const near = packedIn(run, reachable());
     const all = packedIn(run, allKinds());
     const why = all > near ? t('MOD_VOY_CARGO_DROP_AWAY') : undefined;
-    return { k: near, gp: Math.round(near * run.gp * M.SALE_SHARE), why };
+    return { k: near, gp: near * M.salePer(run), why };
   };
-  /** Gives a run up at a harbour board: its packed cargo sells for SALE_SHARE of the pay, the rest is forgotten. */
+  /** Gives a run up at a harbour board: its packed cargo sells for a share of the pay (cargo-model salePer), the rest is forgotten. */
   const drop = (runId) => {
     const c = data();
     const run = c?.runs.find((r) => r.id === runId);
@@ -949,7 +962,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   /** The board is up (the Quay key closes it again). */
   const boardUp = () => { try { return openPoi !== undefined && Swal.isVisible(); } catch { return false; } };
   const close = () => { try { Swal.close(); } catch {} };
-  const api = { max: M.MAX_RUNS, shares, open, isOpen: boardUp, portOpen: (poi) => isOpen(poi), storyWhy, takeStory, hasRun, close, ports, allPorts, knownPort, portHere, portName, untilNext, panelLine, pill, errandsHtml, onPageClick, sealOf, art, has: () => (data()?.runs.length ?? 0) > 0 || state.tasks?.has?.() === true, count: () => data()?.runs.length ?? 0, redraw };
+  const api = { max: M.MAX_RUNS, shares, open, isOpen: boardUp, portOpen: (poi) => isOpen(poi), storyWhy, takeStory, hasRun, close, ports, allPorts, knownPort, portHere, portName, untilNext, panelLine, pill, errandsHtml, onPageClick, sealOf, art, has: () => (data()?.runs.length ?? 0) > 0 || state.tasks?.has?.() === true, count: () => data()?.runs.length ?? 0, recount, redraw };
   state.cargo = api;
   return api;
 }

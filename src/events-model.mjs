@@ -60,8 +60,8 @@ export function stowawayName(roll, taken = []) {
 }
 
 /**
- * The Voyage save's `events` (save v23): the stowaway aboard ({ name, v?: the vessel it hides in, ask?: true while it
- * was found offline and has not asked yet; build .386 }) or null.
+ * The Voyage save's `events` (save v23): the stowaway aboard ({ name, v?: the vessel it hides in, ask?: true until
+ * its question is answered }) or null.
  */
 export function cleanEvents(raw) {
   const src = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};

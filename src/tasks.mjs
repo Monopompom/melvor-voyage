@@ -210,7 +210,12 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     if (d === undefined || p === undefined) return [];
     const s = M.seasonOf(Date.now());
     const b = d.boards[poi];
-    if (b !== undefined && b.s === s) return b.list;
+    if (b !== undefined && b.s === s) {
+      // A place found since (by another board's notice, or a map): nothing to find there any more, the notice comes down.
+      const list = b.list.filter((n) => n.k !== 'reach' || liveHex(n.q, n.r, n.m)?.pointOfInterest?.isDiscovered !== true);
+      if (list.length < b.list.length) b.list = list;
+      return b.list;
+    }
     const { unfound, found: foundPlaces } = places(p);
     const list = TM.makeNotices(p, s, { places: unfound, foundPlaces, goods: goods(), ports: ports.filter(knownPort), costOf: (place) => tripCost(p, place), dist }, M.rng(M.hash(`${seedOf()}|${poi}|${s}|tasks`)));
     d.boards[poi] = { s, list };
@@ -223,24 +228,27 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
   const bankQty = (id) => { try { return game.bank.getQty(game.items.getObjectByID(id)); } catch { return 0; } };
   const here = () => state.cargo?.portHere?.()?.poi;
   const pay = (task, why, rumour = true, vars = {}) => {
+    // The map the task ends on: its place may be behind you by now (a catch-up).
+    const m = abyssEnd(task) ? 'abyss' : undefined;
     // The gear's cargo pay (gear.mjs) goes on a task's GP too.
     let gp = task.gp;
     try { gp = state.gear?.payOf?.(gp) ?? gp; } catch {}
     game.gp.add(gp);
     // The Abyss's part of a trip pays its own coin.
-    if (task.ap > 0) try { state.apCurrency?.()?.add(task.ap); } catch (e) { log('task pieces failed', e); }
+    let ap = 0;
+    if (task.ap > 0) try { const coin = state.apCurrency?.(); if (coin != null) { coin.add(task.ap); ap = task.ap; } } catch (e) { log('task pieces failed', e); }
     // Handed in on the Abyss, a task pays abyssal Voyage XP (the skill tree's points), as its hexes do.
     let paid = { xp: task.xp, abyssal: false };
     // A late task pays no XP, and says which XP it missed.
-    try { const m = state.abyss?.here?.() === 'abyss' ? 'abyss' : undefined; paid = task.xp > 0 ? skill().payXP(task.xp, m) : skill().jobXP(0, m); } catch (e) { log('task XP failed', e); }
-    let extra = '';
+    try { paid = task.xp > 0 ? skill().payXP(task.xp, m) : skill().jobXP(0, m); } catch (e) { log('task XP failed', e); }
+    let extra = ap > 0 ? ` ${t('MOD_VOY_TASK_AND_AP', { ap: shortNumber(ap) })}` : '';
     if (rumour && Math.random() < CM.TASK_RUMOUR) {
       const item = state.charts?.giveRumour?.();
-      if (item !== undefined) extra = ` ${t('MOD_VOY_TASK_AND_RUMOUR', { name: item.name })}`;
+      if (item !== undefined) extra += ` ${t('MOD_VOY_TASK_AND_RUMOUR', { name: item.name })}`;
     }
     const abyssKey = { MOD_VOY_TASK_HANDED_IN_LATE: 'MOD_VOY_TASK_HANDED_IN_LATE_ABYSS', MOD_VOY_TASK_HANDED_IN: 'MOD_VOY_TASK_HANDED_IN_ABYSS', MOD_VOY_TASK_REACHED: 'MOD_VOY_TASK_REACHED_ABYSS', MOD_VOY_TASK_PASS_DONE: 'MOD_VOY_TASK_PASS_DONE_ABYSS', MOD_VOY_TASK_PASS_LATE_DONE: 'MOD_VOY_TASK_PASS_LATE_DONE_ABYSS' };
-    notify(`${t(paid.abyssal ? abyssKey[why] ?? why : why, { ...vars, gp: shortNumber(task.gp), xp: shortNumber(paid.xp) })}${extra}`);
-    log(`task ${task.id} done: ${task.gp} GP, ${paid.xp} ${paid.abyssal ? 'abyssal ' : ''}XP${extra}`);
+    notify(`${t(paid.abyssal ? abyssKey[why] ?? why : why, { ...vars, gp: shortNumber(gp), xp: shortNumber(paid.xp) })}${extra}`);
+    log(`task ${task.id} done: ${gp} GP, ${paid.xp} ${paid.abyssal ? 'abyssal ' : ''}XP${extra}`);
     try { state.story?.note?.({ k: 'notice' }); } catch (e) { log('story notice failed', e); }
   };
   const waitText = (ms) => state.clock?.duration?.(ms) ?? `${Math.ceil(ms / 60000)}m`;
@@ -291,14 +299,26 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     notify(was.k === 'pass' ? t('MOD_VOY_TASK_PASS_DROPPED', { name: was.name }) : t('MOD_VOY_TASK_DROPPED'), 'info');
     return true;
   };
+  /**
+   * The task whose place a move stood on, and the time it was then: { id, at }. A catch-up sails many hexes before the
+   * check runs, so each move notes it (a compare of three fields) and the check pays it once.
+   */
+  let passed;
+  const notePassed = () => {
+    const cur = data()?.cur;
+    if (cur == null || (cur.k !== 'reach' && cur.k !== 'pass') || passed?.id === cur.id) return;
+    const pos = state.position?.();
+    if (pos == null || pos.q !== cur.q || pos.r !== cur.r || !terrainMod.sameHex(pos, cur)) return;
+    passed = { id: cur.id, at: state.clockNow?.() ?? Date.now() };
+  };
   /** A Reach task is done the moment you stand on its place; a passenger is set down there and pays. */
   const checkReach = () => {
+    notePassed();
+    const was = passed;
+    passed = undefined;
     const d = data();
     const cur = d?.cur;
-    if (cur == null || (cur.k !== 'reach' && cur.k !== 'pass')) return;
-    const pos = state.position?.();
-    // Its map too: an Abyss hex with the place's numbers is not the place.
-    if (pos === undefined || !terrainMod.sameHex(pos, cur)) return;
+    if (cur == null || was?.id !== cur.id) return;
     d.cur = null;
     changed();
     if (cur.k === 'reach') { pay(cur, 'MOD_VOY_TASK_REACHED'); return; }
@@ -306,7 +326,7 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     if (state.story?.isStoryPass?.(cur.id) === true) { notify(t('MOD_VOY_STORY_PASS_DONE', { name: cur.name, place: placeName(cur) })); state.story.passArrived(cur); return; }
     const vars = { name: cur.name, place: placeName(cur) };
     // Late (timed travel): half the fare, no XP, no rumour.
-    if (TM.isLate(cur, Date.now())) pay({ ...cur, ...TM.lateFare(cur), xp: 0 }, 'MOD_VOY_TASK_PASS_LATE_DONE', false, vars);
+    if (TM.isLate(cur, was.at)) pay({ ...cur, ...TM.lateFare(cur), xp: 0 }, 'MOD_VOY_TASK_PASS_LATE_DONE', false, vars);
     else pay(cur, 'MOD_VOY_TASK_PASS_DONE', true, vars);
     // A paying passenger of the storyline (Mara, III.4): her fare as anyone's, then the story's scene.
     try { state.story?.passArrived?.(cur); } catch (e) { log('story passenger failed', e); }
@@ -335,9 +355,10 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
   // Where travel, portals and the dev teleport all land ('travel' fires before the position changes, gate.mjs).
   // One deferred check per burst of moves (build .401): a catch-up replays a voyage hex by hex inside one run of ticks.
   let reachQueued = false;
-  try { ctx.patch(WorldMap, 'setPlayerPosition').after(() => { if (reachQueued) return; reachQueued = true; setTimeout(() => { reachQueued = false; checkReach(); }, 0); }); } catch (e) { log('task travel hook failed', e); }
+  try { ctx.patch(WorldMap, 'setPlayerPosition').after(() => { try { notePassed(); } catch (e) { log('task place not noted', e); } if (reachQueued) return; reachQueued = true; setTimeout(() => { reachQueued = false; checkReach(); }, 0); }); } catch (e) { log('task travel hook failed', e); }
   ctx.onCharacterLoaded(() => {
     cleanedFor = undefined;
+    passed = undefined;
     setTimeout(checkReach, 0);
   });
   try {

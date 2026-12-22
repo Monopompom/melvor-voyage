@@ -108,12 +108,13 @@ test('a record newer than this build is refused; an older one passes (the save m
   assert.deepEqual(B.open(B.seal({ ...sample(), f: 9 }), 27), { why: 'format' });
 });
 
+const bankPlan = (b, have) => { const { add, buys } = B.restorePlan(b, have); return { add, buys }; };
 test('a restore tops items up to the backup and never doubles them; purchases at least the backup\'s', () => {
   const b = sample();
   // a fresh Voyage: everything comes back
-  assert.deepEqual(B.restorePlan(b, {}), { add: [['voyage:Pitch', 11779], ['voyage:Crate', 20]], buys: [['voyage:Dry_Casks', 1]] });
+  assert.deepEqual(bankPlan(b, {}), { add: [['voyage:Pitch', 11779], ['voyage:Crate', 20]], buys: [['voyage:Dry_Casks', 1]] });
   // the same code again, or Pitch made since: only the gap, nothing taken away
-  assert.deepEqual(B.restorePlan(b, { items: { 'voyage:Pitch': 12000, 'voyage:Crate': 5 }, buys: { 'voyage:Dry_Casks': 1 } }), { add: [['voyage:Crate', 15]], buys: [] });
+  assert.deepEqual(bankPlan(b, { items: { 'voyage:Pitch': 12000, 'voyage:Crate': 5 }, buys: { 'voyage:Dry_Casks': 1 } }), { add: [['voyage:Crate', 15]], buys: [] });
 });
 
 test('the download is named after the character and the day', () => {
@@ -316,4 +317,158 @@ test('a restore never takes Abyss survey, places or bonuses away: what came sinc
 test('a backup without the Abyss part leaves the map alone', () => {
   const plan = B.abyssPlan(null, { hexes: [[1, 1, 5]], pois: [], bonuses: [], pos: [1, 1] });
   assert.deepEqual(plan, { hexes: [], pois: [], bonuses: [], pos: null, surveyed: 0, found: 0 });
+});
+
+// ---- the holds and the bank ----
+const COAL = 'melvorD:Coal_Ore';
+/** A record with a dinghy holding `hold`, `hexes` travelled. */
+const withHold = (hold, hexes = 10, extra = {}) => ({ ...defaultSave(), landHexes: hexes, boat: { hull: 'dinghy', q: 1, r: 1, cond: 100, hold, fit: [null, null], aboard: false }, ...extra });
+/** The code goes there and back, then the plan against a bank `bank` { id: n } and the record `now`. */
+const plan = async (then, { items = {}, held = {}, bank = {}, now, found = {}, ...rest }) => {
+  const made = B.make({ record: serializeSave(then), xp: 100, items, held, save: SAVE_VERSION, at: 1, name: 'Ada' });
+  const { backup } = await B.decode(await B.encode(made), SAVE_VERSION);
+  return B.restorePlan(backup, { items: Object.fromEntries(Object.entries(bank).filter(([id]) => id.startsWith('voyage:'))), bankOf: (id) => bank[id] ?? 0, foundOf: (id) => found[id] ?? 0, record: now, after: loadSave(backup.record).save, known: (id) => !id.startsWith('off:'), fitItem: (f) => `voyage:Fit_${f}`, ...rest });
+};
+const holdOf = (r) => B.looseIn(r.record);
+
+test('coal taken out of the hold since the backup goes back into it, never twice', async () => {
+  const then = withHold([{ id: COAL, qty: 100 }]);
+  const r = await plan(then, { held: { [COAL]: [0, 100] }, bank: { [COAL]: 100 }, now: withHold([]), found: { [COAL]: 100 } });
+  assert.deepEqual([r.take, r.add, holdOf(r)], [[[COAL, 100]], [], { [COAL]: 100 }]);
+  // the same code again changes nothing
+  const again = await plan(then, { bank: {}, now: withHold([{ id: COAL, qty: 100 }]) });
+  assert.deepEqual([again.take, again.add, holdOf(again)], [[], [], { [COAL]: 100 }]);
+});
+
+test('what was stowed after the backup goes back to the bank', async () => {
+  const r = await plan(withHold([]), { items: { 'voyage:Pitch': 60 }, bank: { [COAL]: 5 }, now: withHold([{ id: COAL, qty: 500 }, { id: 'voyage:Pitch', qty: 60 }]) });
+  assert.deepEqual(r.add, [['voyage:Pitch', 60], [COAL, 500]]);
+  assert.deepEqual(holdOf(r), {});
+});
+
+test('goods sold out of the hold since stay sold', async () => {
+  const r = await plan(withHold([{ id: COAL, qty: 100 }]), { bank: { [COAL]: 30 }, now: withHold([]) });
+  assert.deepEqual([r.take, r.gone, holdOf(r)], [[[COAL, 30]], [[COAL, 70]], { [COAL]: 30 }]);
+});
+
+test('Voyage\'s own goods count the bank and the hold together', async () => {
+  const r = await plan(withHold([{ id: 'voyage:Pitch', qty: 50 }]), { items: { 'voyage:Pitch': 10 }, bank: { 'voyage:Pitch': 60 }, now: withHold([]) });
+  assert.deepEqual([r.take, r.add, holdOf(r)], [[['voyage:Pitch', 50]], [], { 'voyage:Pitch': 50 }]);
+});
+
+test('a fitting taken out of its slot since is not there twice', async () => {
+  const then = withHold([]);
+  then.boat.fit = ['stove', null];
+  const r = await plan(then, { bank: { 'voyage:Fit_stove': 1 }, now: withHold([]) });
+  assert.deepEqual([r.take, r.add], [[['voyage:Fit_stove', 1]], []]);
+});
+
+test('Voyage lost with its block: the hold comes back in full and what was gathered since stays', async () => {
+  const then = withHold([{ id: COAL, qty: 100 }, { id: 'voyage:Pitch', qty: 50 }]);
+  const lost = { items: { 'voyage:Pitch': 10 }, held: { [COAL]: [20, 120] }, now: defaultSave(), lost: true };
+  const gathered = await plan(then, { ...lost, bank: { [COAL]: 320 }, found: { [COAL]: 420 } });
+  assert.deepEqual([gathered.take, gathered.add, holdOf(gathered)], [[], [['voyage:Pitch', 10]], { [COAL]: 100, 'voyage:Pitch': 50 }]);
+  // taken out after the copy was made, then lost: moved back, not doubled
+  const moved = await plan(then, { ...lost, bank: { [COAL]: 120 }, found: { [COAL]: 120 } });
+  assert.deepEqual([moved.take, holdOf(moved)[COAL]], [[[COAL, 100]], 100]);
+  // a copy from before the bank's side was kept: the bank is left alone
+  const old = await plan(then, { ...lost, held: {}, bank: { [COAL]: 120 }, found: { [COAL]: 120 } });
+  assert.deepEqual(old.take, []);
+});
+
+test('sealed cargo stays with its run, and an item of an expansion that is off stays in a hold', async () => {
+  const sack = { id: COAL, qty: 40, cargo: 'run1', c: 'sack' };
+  const r = await plan(withHold([sack]), { bank: { [COAL]: 40 }, now: withHold([{ id: 'off:Thing', qty: 7 }]) });
+  assert.deepEqual([r.take, r.add], [[], []]);
+  assert.deepEqual(r.record.boat.hold, [sack, { id: 'off:Thing', qty: 7 }]);
+});
+
+test('a tent struck since the backup is not there twice, nor one pitched since lost', async () => {
+  const tent = { '1,2': { food: 0, fuel: 0, at: 1 } };
+  const struck = await plan(withHold([], 10, { outposts: tent }), { bank: { 'voyage:Tent': 1 }, now: withHold([]) });
+  assert.deepEqual([struck.take, struck.add], [[['voyage:Tent', 1]], []]);
+  const pitched = await plan(withHold([]), { items: { 'voyage:Tent': 1 }, bank: {}, now: withHold([], 10, { outposts: tent }) });
+  assert.deepEqual([pitched.take, pitched.add], [[], [['voyage:Tent', 1]]]);
+});
+
+// ---- cairns and what Folks hold ----
+const GP = 'melvorD:GP';
+const cairn = (folk, qty, gp = 0, at = 5) => ({ id: `${folk}@${at}`, folk, name: folk.toUpperCase(), q: 1, r: 1, at, cause: 'other', items: qty > 0 ? [{ id: COAL, qty }] : [], purse: gp > 0 ? [{ id: GP, amount: gp }] : [] });
+const cairnsOf = (r) => r.record.cairns.map((c) => c.id);
+/** Worker Folks' own code for a crew [{ id, stock, purse }], the bank's coal then, and its XP. */
+const folksCode = (crew, { bank = 0, xp = 10 } = {}) => {
+  const folks = crew.map((f) => ({ id: f.id, loadout: f.gear === undefined ? {} : { Weapon: { id: f.gear, qty: 1 } }, room: { haul: {}, stock: f.stock > 0 ? { [COAL]: { qty: f.stock, ms: 1 } } : {}, purse: f.purse > 0 ? { [GP]: f.purse } : {} } }));
+  return `FOLKS-BACKUP:j:${btoa(B.seal({ xp, record: JSON.stringify({ v: 9, folks }), bank: { [COAL]: bank } }))}`;
+};
+const shift = async (then, now, bank, gp = 0) => B.crewShift(await B.readCrew(then), await B.readCrew(now), { bankOf: (id) => bank[id] ?? 0, coinOf: () => gp });
+
+test('a cairn collected since the backup is not there to collect twice; one left since stays', async () => {
+  const then = withHold([], 10, { cairns: [cairn('a', 100, 500)] });
+  const r = await plan(then, { bank: { [COAL]: 100 }, now: withHold([], 12, { cairns: [cairn('b', 30)] }) });
+  assert.deepEqual(cairnsOf(r), ['b@5']);
+  assert.deepEqual([r.add, r.take, r.coins, r.cairns.done.map((c) => c.name)], [[], [], [], ['A']]);
+  // taken in part, for want of bank room: only what is still in it
+  const part = await plan(then, { bank: { [COAL]: 60 }, now: withHold([], 12, { cairns: [cairn('a', 40)] }) });
+  assert.equal(part.record.cairns[0].items[0].qty, 40);
+});
+
+test('Voyage lost with its block: the backup\'s cairns come back', async () => {
+  const r = await plan(withHold([], 10, { cairns: [cairn('a', 100)] }), { now: defaultSave(), lost: true });
+  assert.deepEqual(cairnsOf(r), ['a@5']);
+});
+
+test('a Folk that died since comes back with its goods, so its cairn goes; what it gained since is yours', async () => {
+  const bank = { [COAL]: 7 };
+  const crew = await shift(folksCode([{ id: 'a', stock: 100, purse: 500 }], { bank: 7 }), folksCode([]), bank, 0);
+  const r = await plan(withHold([]), { bank, crew, now: withHold([], 12, { cairns: [cairn('a', 150, 800), cairn('new', 5)] }) });
+  assert.deepEqual(cairnsOf(r), ['new@5'], 'a Folk hired and lost since the backup does not come back');
+  assert.deepEqual([r.add, r.take, r.coins], [[[COAL, 50]], [], [[GP, 300]]]);
+});
+
+test('its cairn\'s purse is yours when Worker Folks takes the same purse from your GP', async () => {
+  const crew = await shift(folksCode([{ id: 'a', purse: 500 }]), folksCode([]), {}, 10000);
+  const r = await plan(withHold([]), { crew, now: withHold([], 12, { cairns: [cairn('a', 0, 500)] }) });
+  assert.deepEqual(r.coins, [[GP, 500]]);
+});
+
+test('goods taken from a Folk into the hold since come back with the Folk, not to the bank as well', async () => {
+  const bank = { [COAL]: 7 };
+  const crew = await shift(folksCode([{ id: 'a', stock: 100 }], { bank: 7 }), folksCode([{ id: 'a', stock: 0 }]), bank);
+  const r = await plan(withHold([]), { bank, crew, now: withHold([{ id: COAL, qty: 120 }]) });
+  assert.deepEqual([r.add, holdOf(r)], [[[COAL, 20]], {}]);
+  // the Folk used its coal up, and the hold was filled from the bank: that coal is yours
+  const used = await shift(folksCode([{ id: 'a', stock: 100 }], { bank: 107 }), folksCode([{ id: 'a', stock: 0 }]), bank);
+  const own = await plan(withHold([]), { bank, crew: used, now: withHold([{ id: COAL, qty: 100 }]) });
+  assert.deepEqual(own.add, [[COAL, 100]]);
+});
+
+test('goods given to a Folk from the hold since go back into the hold once Worker Folks hands them back', async () => {
+  const crew = await shift(folksCode([{ id: 'a', stock: 0 }]), folksCode([{ id: 'a', stock: 100 }]), {});
+  assert.deepEqual(crew.bank, { [COAL]: 100 });
+  const r = await plan(withHold([{ id: COAL, qty: 100 }]), { bank: { [COAL]: 100 }, crew, now: withHold([]) });
+  assert.deepEqual([r.gone, holdOf(r)], [[], { [COAL]: 100 }]);
+});
+
+test('gear in a dead Folk\'s cairn is not doubled, and an unreadable crew code counts nothing', async () => {
+  const crew = await shift(folksCode([{ id: 'a', gear: 'melvorD:Bronze_Sword' }]), folksCode([]), {});
+  assert.deepEqual(crew.made, { 'melvorD:Bronze_Sword': 1 });
+  assert.equal(await B.readCrew('FOLKS-BACKUP:j:e30='), null);
+  assert.equal(await B.readCrew(null), null);
+  assert.deepEqual(B.crewShift(null, null, { bankOf: () => 0, coinOf: () => 0 }).made, {});
+});
+
+// ---- the abyssal level and the skill tree ----
+test('abyssal XP and bought nodes go through the code; an older code has neither and says so with null', async () => {
+  const b = B.make({ ...sample(), abyssalXP: 12345.5, nodes: ['voyage:a', 'voyage:a', 3, 'voyage:b'] });
+  const { backup } = await B.decode(await B.encode(b), SAVE_VERSION);
+  assert.deepEqual([backup.abyssalXP, backup.nodes], [12345.5, ['voyage:a', 'voyage:b']]);
+  assert.deepEqual([sample().abyssalXP, sample().nodes], [null, null]);
+});
+
+test('the restored tree spends no more points than its level gives, and every point is spent or free', () => {
+  const tree = [{ id: 'c', cost: 3, parents: ['b'] }, { id: 'a', cost: 1, parents: [] }, { id: 'b', cost: 2, parents: ['a'] }, { id: 'd', cost: 1, parents: ['x'] }];
+  assert.deepEqual(B.treePlan(['c', 'b', 'a'], tree, 10), { nodes: ['a', 'b', 'c'], points: 3 });
+  assert.deepEqual(B.treePlan(['c', 'b', 'a'], tree, 5), { nodes: ['a', 'b'], points: 1 });
+  assert.deepEqual(B.treePlan(['d', 'gone'], tree, 5), { nodes: [], points: 4 });
+  assert.deepEqual(B.treePlan(null, tree, 1), { nodes: [], points: 0 });
 });

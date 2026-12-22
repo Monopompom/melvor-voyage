@@ -83,6 +83,9 @@ export const hasFitting = (v, id) => fittedOf(v).includes(id);
 /** Hold crates a vessel's fittings take away (the carpenter's locker). */
 export const cratesTaken = (fit) => ((Array.isArray(fit) ? fit : []).includes('locker') ? LOCKER.crates : 0);
 
+/** The most slots any hull has, the perk's included: a saved change names one of these. */
+export const SLOTS_MAX = Math.max(...Object.values(SLOTS)) + 1;
+
 /**
  * A fitting being changed: { vessel ('boat' | 'ship'), slot, id (what goes in, null to take it off), end (game ms) }.
  * null when malformed.
@@ -90,7 +93,7 @@ export const cratesTaken = (fit) => ((Array.isArray(fit) ? fit : []).includes('l
 export function cleanSwap(raw) {
   if (raw === null || typeof raw !== 'object') return null;
   if (raw.vessel !== 'boat' && raw.vessel !== 'ship') return null;
-  if (!Number.isInteger(raw.slot) || raw.slot < 0 || raw.slot > 3 || !Number.isFinite(raw.end)) return null;
+  if (!Number.isInteger(raw.slot) || raw.slot < 0 || raw.slot >= SLOTS_MAX || !Number.isFinite(raw.end)) return null;
   const id = typeof raw.id === 'string' && FITTINGS[raw.id] !== undefined ? raw.id : null;
   const out = { vessel: raw.vessel, slot: raw.slot, id, end: Math.round(raw.end) };
   if (typeof raw.out === 'string' && FITTINGS[raw.out] !== undefined) out.out = raw.out;

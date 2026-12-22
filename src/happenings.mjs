@@ -13,6 +13,8 @@
 
 /** How long the live happenings read for the prices are kept (the bank asks a price per item it draws). */
 const VIEW_MS = 500;
+/** The most game time one reading serves. */
+const VIEW_GAME_MS = 60 * 60 * 1000;
 /** Welcome Back tells at most this many happenings, the shortest time left first. */
 const AWAY_MAX = 3;
 const FEST_KEYS = {
@@ -119,14 +121,25 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
 
   // ---- what is on now ---------------------------------------------------------------------------------------------
   let view;
-  /** { at, now, live: the shortages and blockades on, fest: the festival on } for this moment, kept VIEW_MS. */
+  /** When what is on at `now` may change next: a start, an end, the next slot's roll; an hour at most (a season's turn). */
+  const viewUntil = (d, now) => {
+    let until = Math.min(now + VIEW_GAME_MS, (H.slotOf(now) + 1) * H.SLOT_MS);
+    const fest = forcedFest ?? festMemo?.f;
+    for (const h of [...(d?.live ?? []), ...(fest === undefined ? [] : [fest])]) for (const x of [h.start, h.end]) if (x > now && x < until) until = x;
+    return until;
+  };
+  /**
+   * { at, now, live: the shortages and blockades on, fest: the festival on } for this moment, kept VIEW_MS of real time
+   * and never past the game's own next change: a catch-up runs hours of game time inside those few ms.
+   */
   const current = () => {
     const at = performance.now();
-    if (!on()) return { at, now: gameNow(), live: [], fest: undefined };
-    if (view !== undefined && at - view.at < VIEW_MS && view.happen === record()?.happen) return view;
-    const d = advance();
     const now = gameNow();
-    view = { at, happen: record()?.happen, now, live: d === undefined ? [] : H.liveAt(d, now), fest: d === undefined ? undefined : festivalNow(d, now) };
+    if (!on()) return { at, now, live: [], fest: undefined };
+    if (view !== undefined && at - view.at < VIEW_MS && now >= view.now && now < view.until && view.happen === record()?.happen) return view;
+    const d = advance();
+    view = { at, happen: record()?.happen, now, live: d === undefined ? [] : H.liveAt(d, now), fest: d === undefined ? undefined : festivalNow(d, now), until: 0 };
+    view.until = viewUntil(d, now);
     return view;
   };
   const shortageAt = (marketId, itemId) => current().live.find((h) => h.kind === 'shortage' && h.market === marketId && h.item === itemId);

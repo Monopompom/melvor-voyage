@@ -153,22 +153,53 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
   const windOf = () => (state.weather?.windOn?.() === true ? state.weather.windFactor : undefined);
   /** The storms in the schedule (phase 5c-3, weather.mjs stormStep): with Timed travel on and the weather's storms. */
   const stormOf = () => (state.weather?.stormsOn?.() === true ? state.weather.stormStep : undefined);
+  /** A storm's wear factor on a hex now: the skill tree may cut it. */
+  const stormWear = () => { try { const e = state.tree?.effects?.(); return e === undefined ? C.STORM_WEAR : state.tree.T.stormMult(C.STORM_WEAR, e); } catch { return C.STORM_WEAR; } };
   /**
-   * Ticks of each step of the walk (index i: from walk[i] to walk[i + 1]), the route begun at `t0`: each sea step in
-   * the wind blowing as it begins (phase 5c-2), so a voyage's schedule is fixed when it sets off.
+   * The schedule of a route begun at `t0`: { steps, ticks (of each step), storms: [{ i, ms (when you enter it), push,
+   * to (the side pushed to) }] }. Each sea step takes the wind blowing as it begins (phase 5c-2). Whether a step meets a
+   * storm is decided here, once: its time is in the ticks and its wear on the step (`storm`), wherever the storm drifts.
    */
-  const stepTicksOf = (walk, tow, t0, worn) => {
-    // A tow (5b part two) sails at the towing ship's pace, every hex alike.
-    if (tow !== undefined) return walk.slice(1).map(() => C.ticksOf(state.adrift?.towMs?.(tow.kind) ?? 3 * 60000));
-    const path = pathOf(walk, 0, walk.length - 1);
-    if (path === undefined) return walk.slice(1).map(() => C.ticksOf(C.LAND_MS));
-    return routeTicks(stepsOf(path), timeOpts(worn), t0 ?? state.gameNow(), windOf(), stormOf());
+  const scheduleOf = (path, o, t0) => {
+    const steps = stepsOf(path);
+    const so = stormOf();
+    const storms = [];
+    const watch = so === undefined ? undefined : (s, ms, i) => {
+      const r = so(s, ms, i);
+      if (r !== undefined) storms.push({ i, ms, push: r.push, ...(r.push && Number.isInteger(r.storm?.toward) ? { to: r.storm.toward } : {}) });
+      return r;
+    };
+    const ticks = routeTicks(steps, o, t0, windOf(), watch);
+    // Steps tell no map, so the storms asked for are the shown map's: a route on the other one keeps its own.
+    if (so !== undefined && state.mOf?.(path[0]) === shownM()) {
+      const wear = stormWear();
+      for (const s of steps) delete s.storm;
+      for (const x of storms) steps[x.i].storm = wear;
+    }
+    return { steps, ticks, storms };
   };
+  const stormsSaved = (storms) => storms.map((x) => (x.to === undefined ? [x.i] : [x.i, x.to]));
+  /** The steps of a route set off `wait` ms from now, each with the storm it will meet (the planner's pricing). */
+  const stepsAhead = (path, wait = 0) => scheduleOf(path, timeOpts(), state.gameNow() + wait).steps;
   let ticksMemo;
+  /**
+   * Ticks of each step of the voyage (index i: from walk[i] to walk[i + 1]), as fixed when it set off (`st`). A voyage
+   * saved before the schedule was kept gets it now, once.
+   */
   const stepTicks = (v) => {
-    const key = `${v.walk.length}|${v.walk[0].q},${v.walk[0].r}|${hullOf('boat')}|${hullOf('ship')}|${state.land?.speed?.() ?? 1}|${state.weather?.key?.() ?? ''}|${v.began}|${state.weather?.windKey?.() ?? ''}`;
-    if (ticksMemo?.v !== v || ticksMemo.key !== key) ticksMemo = { v, key, ticks: stepTicksOf(v.walk, v.tow, v.began, v.worn) };
-    return ticksMemo.ticks;
+    if (v.st !== undefined) return v.st;
+    if (ticksMemo?.v === v) return ticksMemo.ticks;
+    // A tow (5b part two) sails at the towing ship's pace, every hex alike.
+    if (v.tow !== undefined) {
+      ticksMemo = { v, ticks: v.walk.slice(1).map(() => C.ticksOf(state.adrift?.towMs?.(v.tow.kind) ?? 3 * 60000)) };
+      return ticksMemo.ticks;
+    }
+    const path = pathOf(v.walk, 0, v.walk.length - 1);
+    if (path === undefined) return v.walk.slice(1).map(() => C.ticksOf(C.LAND_MS));
+    const plan = scheduleOf(path, timeOpts(v.worn), v.began);
+    v.st = plan.ticks;
+    v.sm = stormsSaved(plan.storms);
+    return v.st;
   };
   /** Which steps of a voyage's walk are fast-travel hops (index i: walk[i] to walk[i + 1]), read once per voyage. */
   let hopMemo;
@@ -270,37 +301,54 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
   };
   /** The Folk a start of this skill would go to (Worker Folks), or undefined: then it is yours. */
   const folkOn = (skillId) => { if (!state.folksGuarded || skillId === undefined) return undefined; try { return state.folksApi?.()?.workerOf?.(skillId); } catch { return undefined; } };
-  /** Why a choice can't start where you stand now, in words, or undefined (asked quietly: no popup, no toast). */
+  /**
+   * A kept reason (`wk` its language key, `wl` a level, `wp` a hex) said in the player's language now; `c` the choice it
+   * is about. Undefined without a key, or when the choice's skill or action is gone: the text kept stands.
+   */
+  const reasonText = (x, c) => {
+    if (x?.wk === undefined) return undefined;
+    try {
+      const sk = c?.skill === undefined ? undefined : skillById(c.skill);
+      const a = c?.action === undefined ? undefined : actionOf(sk, c.action);
+      if ((c?.skill !== undefined && sk === undefined) || (c?.action !== undefined && a === undefined)) return undefined;
+      const area = c?.area === undefined ? undefined : c.k === 'dungeon' ? dungeonById(c.area) : areaById(c.area);
+      const g = x.wp === undefined ? undefined : hexOn(x.wp.q, x.wp.r, mOf(x.wp));
+      if (x.wp !== undefined && g === undefined) return undefined;
+      return t(x.wk, { skill: sk?.name ?? '', level: `${x.wl ?? ''}`, name: a?.name ?? area?.name ?? '', realm: a?.realm?.name ?? '', at: g === undefined ? '' : nameOfHex(g) });
+    } catch { return undefined; }
+  };
+  /** Why a choice can't start where you stand now, a reason for reasonText, or undefined (asked quietly: no popup, no toast). */
   const whyNot = (c) => {
+    const why = (wk, wl) => ({ wk, ...(wl === undefined ? {} : { wl }) });
     try {
       const sk = c.skill !== undefined ? skillById(c.skill) : undefined;
       if (c.skill !== undefined) {
-        if (sk === undefined) return t('MOD_VOY_CLOCK_WHY_GONE');
-        if (!sk.isUnlocked) return t('MOD_VOY_PLAN_REFUSE_LEVEL', { skill: sk.name, level: '1' });
-        if (rules.isGated(c.skill) && state.active() && state.rateAt(c.skill) === 0) return t('MOD_VOY_CLOCK_WHY_HERE', { skill: sk.name });
+        if (sk === undefined) return why('MOD_VOY_CLOCK_WHY_GONE');
+        if (!sk.isUnlocked) return why('MOD_VOY_PLAN_REFUSE_LEVEL', 1);
+        if (rules.isGated(c.skill) && state.active() && state.rateAt(c.skill) === 0) return why('MOD_VOY_CLOCK_WHY_HERE');
         const a = c.action !== undefined ? actionOf(sk, c.action) : undefined;
-        if (c.action !== undefined && a === undefined) return t('MOD_VOY_CLOCK_WHY_GONE');
+        if (c.action !== undefined && a === undefined) return why('MOD_VOY_CLOCK_WHY_GONE');
         if (a !== undefined) {
           // A realm not yet open (the game refuses it without a word), or the other map's action (an Eternal
           // constellation kept in a plan to a world-map port).
-          if (a.realm?.isUnlocked === false) return t('MOD_VOY_CLOCK_WHY_REALM', { realm: a.realm.name });
+          if (a.realm?.isUnlocked === false) return why('MOD_VOY_CLOCK_WHY_REALM');
           const mapOf = state.abyss?.mapOfAction?.(a);
-          if (mapOf !== undefined && mapOf !== state.abyss.here()) return t('MOD_VOY_CLOCK_WHY_ZONE', { name: a.name });
-          if ((a.level ?? 0) > sk.level) return t('MOD_VOY_PLAN_REFUSE_LEVEL', { skill: sk.name, level: `${a.level}` });
-          if ((a.abyssalLevel ?? 0) > (sk.abyssalLevel ?? 0)) return t('MOD_VOY_PLAN_REFUSE_ABYSSAL', { skill: sk.name, level: `${a.abyssalLevel}` });
+          if (mapOf !== undefined && mapOf !== state.abyss.here()) return why('MOD_VOY_CLOCK_WHY_ZONE');
+          if ((a.level ?? 0) > sk.level) return why('MOD_VOY_PLAN_REFUSE_LEVEL', a.level);
+          if ((a.abyssalLevel ?? 0) > (sk.abyssalLevel ?? 0)) return why('MOD_VOY_PLAN_REFUSE_ABYSSAL', a.abyssalLevel);
           if (STARTABLE.includes(c.skill) && state.zonesOn?.() && state.zoneTable?.skills?.[c.skill]?.actions?.[a.id] !== undefined
-            && !(state.zoneActionsHere?.(c.skill) ?? []).includes(a)) return t('MOD_VOY_CLOCK_WHY_ZONE', { name: a.name });
+            && !(state.zoneActionsHere?.(c.skill) ?? []).includes(a)) return why('MOD_VOY_CLOCK_WHY_ZONE');
           if (c.skill === ARCHAEOLOGY_ID) {
-            if (state.active() && state.digLocked?.(a)) return t('MOD_VOY_CLOCK_WHY_AREA', { name: a.name });
-            if (!sk.canExcavate(a)) return t('MOD_VOY_PLAN_REFUSE_DIG', { name: a.name });
+            if (state.active() && state.digLocked?.(a)) return why('MOD_VOY_CLOCK_WHY_AREA');
+            if (!sk.canExcavate(a)) return why('MOD_VOY_PLAN_REFUSE_DIG');
           }
         }
         return undefined;
       }
       const area = c.k === 'dungeon' ? dungeonById(c.area) : areaById(c.area);
-      if (area === undefined) return t('MOD_VOY_CLOCK_WHY_GONE');
-      if (state.combatLocked?.(area)) return t('MOD_VOY_CLOCK_WHY_AREA', { name: area.name });
-      if (!game.checkRequirements(area.entryRequirements ?? [])) return t('MOD_VOY_PLAN_REFUSE_AREA');
+      if (area === undefined) return why('MOD_VOY_CLOCK_WHY_GONE');
+      if (state.combatLocked?.(area)) return why('MOD_VOY_CLOCK_WHY_AREA');
+      if (!game.checkRequirements(area.entryRequirements ?? [])) return why('MOD_VOY_PLAN_REFUSE_AREA');
       return undefined;
     } catch (e) { log('arrival check failed', e); return undefined; }
   };
@@ -364,24 +412,30 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     sk.start();
     return game.activeAction === sk && sk.isActive === true;
   };
-  /** Runs the chain after arrival: the first choice that starts; the ones that could not, with their reasons. */
+  /** Runs the chain after arrival: the first choice that starts (`go`); the ones that could not, with their reasons. */
   const runChain = (chain) => {
     const failed = [];
+    // A reason borrowed from the planner may start lower case ("the area's entry requirements aren't met.").
+    const fail = (c, name, why) => failed.push({ name, why: capFirst(reasonText(why, c) ?? t(why.wk)), c, ...why });
     for (const c of chain) {
       // A start would go to the Folk holding the skill and switch its work: skipped, with no line of its own; when
       // nothing starts, "nothing could start" stands for it (build .587, the user).
       if (folkOn(c.skill) !== undefined) continue;
       const name = labelOf(c);
       const why = whyNot(c);
-      // A reason borrowed from the planner may start lower case ("the area's entry requirements aren't met.").
-      if (why !== undefined) { failed.push({ name, why: why.charAt(0).toUpperCase() + why.slice(1) }); continue; }
+      if (why !== undefined) { fail(c, name, why); continue; }
       let ok = false;
       try { ok = start(c); } catch (e) { log('arrival start failed', e); }
-      if (ok) return { started: name, failed };
-      failed.push({ name, why: t('MOD_VOY_CLOCK_WHY_REFUSED') });
+      if (ok) return { started: name, go: c, failed };
+      fail(c, name, { wk: 'MOD_VOY_CLOCK_WHY_REFUSED' });
     }
     return { started: '', failed };
   };
+  /** An ending's words in the player's language now (a language switch says them again); the texts kept without a choice. */
+  const startedNow = (e) => (e.go === undefined ? e.started : labelOf(e.go) || e.started);
+  const couldNotText = (f) => t('MOD_VOY_CLOCK_COULD_NOT', { name: f.c === undefined ? f.name : labelOf(f.c) || f.name, why: capFirst(reasonText(f, f.c) ?? f.why) });
+  const plainEnd = (s) => String(s).replace(/\.$/, '');
+  const whyNow = (e) => (e.how === 'adrift' ? t(`MOD_VOY_ADRIFT_WHY_${e.why.toUpperCase() || 'FOOD'}`) : plainEnd(reasonText(e) ?? e.why));
 
   /**
    * The choices for a voyage to `dest` (a game hex): the action that brought you (`first`), what you are doing now,
@@ -474,16 +528,13 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
    * hungryAp, plan } (plan: stores; `ap` the Abyssal Pieces, `topUp` the Abyss hexes paid in GP for want of them;
    * `hungryGp`/`hungryAp` the surcharge of the hexes it plans walked hungry, on top of `gp`/`ap`).
    */
-  const routeInfo = (path) => {
-    const steps = stepsOf(path);
+  const routeInfo = (path, split) => {
     const o = timeOpts();
     // Set off now, in the winds ahead (phase 5c-2); `calm` what it would take with none, `stepMs` each step's time.
     const t0 = state.gameNow();
     // The storms the route meets (phase 5c-3): each stormy sea hex with when you enter it, for "Storm ahead".
-    const storms = [];
+    const { steps, ticks, storms } = scheduleOf(path, o, t0);
     const so = stormOf();
-    const watch = so === undefined ? undefined : (st, ms, i) => { const r = so(st, ms, i); if (r !== undefined) storms.push({ i, ms, push: r.push }); return r; };
-    const ticks = routeTicks(steps, o, t0, windOf(), watch);
     const stepMs = ticks.map((n) => n * C.TICK_MS);
     const ms = stepMs.reduce((a, b) => a + b, 0);
     // `calm`: no wind; the storms are counted apart (the wind's saving is the wind's alone).
@@ -491,7 +542,14 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const stormMs = so === undefined ? 0 : ms - routeTicks(steps, o, t0, windOf()).reduce((a, b) => a + b, 0) * C.TICK_MS;
     const sea = steps.filter((s) => s.sea || s.hop > 0).length;
     let plan;
-    try { plan = state.stores?.planFor?.(path); } catch (e) { log('route plan failed', e); }
+    // Priced on the schedule's own steps: the storms you will meet wear the hull, not the ones over the way now.
+    try { const st = state.stores; if (st?.enabled?.() === true && path.length > 1) plan = { steps, plan: st.priceSteps(st.stores(), steps, path[0]) }; } catch (e) { log('route plan failed', e); }
+    // A route that loads before leaving or on the way can't be paid from the stores as they are: priced with its
+    // loadings, so the popup never leaves out the food, the fuel and the wear.
+    if (plan?.plan?.ok === false && split?.ok === true) {
+      const walk = [...path].reverse();
+      try { plan.plan = C.splitPlan(state.stores.stores(), split, (h, from, to) => state.stores.priceSteps(h, steps.slice(from, to), walk[to])) ?? plan.plan; } catch (e) { log('loaded route plan failed', e); }
+    }
     // Each hungry step pays its share in the coin the whole path's price paid it in (the Abyss: pieces or GP).
     const price = priceOf(path);
     let hungry = { gp: 0, ap: 0 };
@@ -501,7 +559,64 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const sailed = steps.filter((s) => !s.fastTravel && (s.sea || s.hop > 0)).length;
     // The portage (the Abyss): the road hexes a vessel is hauled over, counted among the land hexes.
     const portage = steps.filter((s) => s.portage === true).length;
-    return { hexes: steps.length, land: steps.length - sea, sea, hops, sailed, walked: steps.length - hops - sailed, portage, ms, calm, stepMs, gp: price.gp, ap: price.ap, topUp: price.topUp, hungryGp: hungry.gp, hungryAp: hungry.ap, plan, storms, stormMs };
+    return { steps, hexes: steps.length, land: steps.length - sea, sea, hops, sailed, walked: steps.length - hops - sailed, portage, ms, calm, stepMs, gp: price.gp, ap: price.ap, topUp: price.topUp, hungryGp: hungry.gp, hungryAp: hungry.ap, plan, storms, stormMs };
+  };
+  /** The stores and the hulls now, as priceSteps takes them. */
+  const haveNow = () => {
+    const sh = state.ship;
+    const hulls = sh?.boat?.() == null || sh.enabled?.() !== true ? {} : sh.big?.() != null ? { conds: { boat: sh.cond('boat'), ship: sh.cond('ship') } } : { cond: sh.cond('boat') };
+    return { ...state.stores.stores(), ...hulls };
+  };
+  /**
+   * The first step a timed voyage would be refused at, or undefined: a voyage moves hex by hex, so every sea hex on the
+   * way (not the last alone, as in one instant move) must leave the food and the hull for the way ashore from there.
+   * `steps` in walking order, `walk` their game hexes (the start first), `have` as haveNow. The refusal is priceSteps's,
+   * `at` the step.
+   */
+  const hexRefusal = (steps, walk, have) => {
+    const st = state.stores;
+    if (st?.enabled?.() !== true) return undefined;
+    // Light burns only what a way leaves over: it never refuses a hex, so none is bought here.
+    const hold = state.lightHold;
+    state.lightHold = Number.MAX_VALUE;
+    try {
+      let h = have;
+      for (let i = 0; i < steps.length; i++) {
+        const p = st.priceSteps(h, [steps[i]], walk[i + 1]);
+        if (!p.ok) return { ...p, at: i };
+        h = { ...h, food: p.food, fuel: p.fuel, ...(p.cond === undefined ? {} : { cond: p.cond }), ...(p.conds === undefined ? {} : { conds: p.conds }) };
+      }
+      return undefined;
+    } finally { state.lightHold = hold; }
+  };
+  /** hexRefusal of a game path set off now, as far as its first stop to load (`loads`, walk indexes). */
+  const pathRefusal = (path, loads = [], steps = stepsAhead(path)) => {
+    const to = Math.min(steps.length, ...loads);
+    return hexRefusal(steps.slice(0, to), [...path].reverse(), haveNow());
+  };
+  /** Says why a voyage would stop at sea at step `p.at` of `path` (hexRefusal); any other refusal is the stores' own. */
+  const refuseShort = (p, path, steps) => {
+    if (p.why !== 'ashore' && p.why !== 'hullAshore') { state.stores.refuse({ steps: steps.slice(0, p.at + 1), plan: p }, path.slice(path.length - 2 - p.at)); return; }
+    const food = p.why === 'ashore';
+    const along = `<b>${hexes(p.at + 1)}</b>`;
+    const hull = `<b>${state.ship?.hullName?.(state.ship.vessel(p.vessel ?? 'boat')) ?? ''}</b>`;
+    SwalLocale.fire({
+      title: t(food ? 'MOD_VOY_STORES_REFUSE_TITLE' : 'MOD_VOY_STORES_REFUSE_HULL_TITLE'),
+      html: helpLayout.msgHtml([food ? t('MOD_VOY_CLOCK_SHORT_FOOD', { hexes: along, need: `<b class="text-danger">${num(p.reserve)}</b>` })
+        : t('MOD_VOY_CLOCK_SHORT_HULL', { hexes: along, hull, need: `<b class="text-danger">${p.reserve}</b>` }),
+      t(food ? 'MOD_VOY_STORES_REFUSE_HINT_SEA' : 'MOD_VOY_STORES_REFUSE_HULL_HINT')]),
+      imageUrl: ctx.getResourceUrl(`assets/${food ? 'ship_stores' : 'hull_condition'}.webp`),
+      ...helpLayout.MSG_IMAGE,
+      confirmButtonText: t('MOD_VOY_BUTTON_OK'),
+      didRender: state.popupDidRender,
+      customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass(SWAL_CLASS) : SWAL_CLASS,
+    });
+  };
+  /** True when `path` (game order) leaves from where you stand, on the map you are on. */
+  const startsHere = (path) => {
+    const here = map()?.playerPosition;
+    const from = path[path.length - 1];
+    return here !== undefined && from !== undefined && here.q === from.q && here.r === from.r && state.mOf?.(from) === state.mOf?.(here);
   };
   /** How long the route takes set off now, wind and storms counted. */
   const routeMs = (path) => routeTicks(stepsOf(path), timeOpts(), state.gameNow(), windOf(), stormOf()).reduce((a, b) => a + b, 0) * C.TICK_MS;
@@ -559,7 +674,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
   };
   const redrawPage = () => { try { const sk = skill(); if (sk !== undefined) sk.renderQueue.page = true; } catch {} };
   /**
-   * The voyage waiting out a storm: { path, name, chain, loads, until (the game clock), from: { q, r } }. The save
+   * The voyage waiting out a storm: { path, name, chain, loads, until (the game clock), from: { q, r }, depart? (what a
+   * planned trip still has to do as it sets off: `load` here first, the rest is planner.mjs departed's) }. The save
    * keeps it as `waiting` (build .386: a reload dropped the wait without a word): the path as a walk of { q, r, m }
    * like a voyage's, read back into map hexes when the page is next ticked.
    */
@@ -578,7 +694,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const s = skill();
     if (s === undefined) return;
     s.record.waiting = waiting === undefined ? null
-      : { walk: waitWalkOf(waiting.path), name: waiting.name, chain: waiting.chain ?? [], loads: waiting.loads ?? [], until: waiting.until, from: waiting.from, ...mapPart(mOf(waiting.from)) };
+      : { walk: waitWalkOf(waiting.path), name: waiting.name, chain: waiting.chain ?? [], loads: waiting.loads ?? [], until: waiting.until, from: waiting.from, ...(waiting.depart === undefined ? {} : { depart: waiting.depart }), ...mapPart(mOf(waiting.from)) };
     try { game.scheduleSave(); } catch {}
   };
   let waitingRead = false;
@@ -591,16 +707,17 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       // A wait saved on the other map is dropped: its path is read on the map shown.
       const path = Array.isArray(w.walk) && w.walk.length >= 2 && mOf(w) === shownM() ? waitPathOf(w.walk) : undefined;
       if (path !== undefined && typeof w.name === 'string' && Number.isFinite(w.until) && w.from !== null && typeof w.from === 'object') {
-        waiting = { path, name: w.name, chain: Array.isArray(w.chain) ? w.chain : [], loads: Array.isArray(w.loads) ? w.loads : [], until: w.until, from: { q: w.from.q, r: w.from.r, ...mapPart(mOf(w)) } };
+        waiting = { path, name: w.name, chain: Array.isArray(w.chain) ? w.chain : [], loads: Array.isArray(w.loads) ? w.loads : [], until: w.until, from: { q: w.from.q, r: w.from.r, ...mapPart(mOf(w)) },
+          ...(w.depart !== null && typeof w.depart === 'object' && !Array.isArray(w.depart) ? { depart: w.depart } : {}) };
         return;
       }
     } catch (e) { log('the saved storm wait could not be read', e); }
     s.record.waiting = null;
   };
-  const waitStorm = (path, name, chain, wait, loads = []) => {
+  const waitStorm = (path, name, chain, wait, loads = [], depart) => {
     const from = map()?.playerPosition;
     if (from === undefined) return;
-    waiting = { path, name, chain, loads, until: wait.at, from: { q: from.q, r: from.r, ...mapPart(state.mOf?.(from)) } };
+    waiting = { path, name, chain, loads, until: wait.at, from: { q: from.q, r: from.r, ...mapPart(state.mOf?.(from)) }, ...(depart === undefined ? {} : { depart }) };
     saveWaiting();
     notify(t('MOD_VOY_STORM_WAITING', { name, time: duration(Math.max(0, wait.at - state.gameNow())) }), 'info');
     redrawPage();
@@ -612,6 +729,12 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     if (!quiet) notify(t('MOD_VOY_STORM_WAIT_CANCELLED'), 'info');
     redrawPage();
     return true;
+  };
+  /** True when a voyage along `path` can leave now: berths, careening, the stores hex by hex to its first stop, the fare. */
+  const canLeave = (path, loads) => {
+    const steps = stepsAhead(path);
+    if (state.crew?.berthRefusal?.(steps) !== undefined || state.ship?.careenRefusal?.(steps) !== undefined) return false;
+    return pathRefusal(path, loads, steps) === undefined && gpOf(path) <= game.gp.amount;
   };
   /** Every passive tick: the clear moment has come, so set off; moved meanwhile, or a voyage begun, the wait is off. */
   const waitTick = () => {
@@ -630,11 +753,27 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     }
     const w = waiting;
     waiting = undefined;
+    // Held back (a fight, a hull worn meanwhile), the way may meet a storm again: the wait goes on to the next clear
+    // moment, and is called off when there is none.
+    let info;
+    try { info = routeInfo(w.path); } catch (e) { log('route after the wait failed', e); info = { storms: [] }; }
+    const again = info.storms.length > 0 ? stormWait(w.path, info) : undefined;
+    if (again !== undefined) { waitStorm(w.path, w.name, w.chain, again, w.loads, w.depart); return; }
     saveWaiting();
     let was;
     try { const a = game.activeAction; was = a !== undefined && a !== skill() ? a.name : undefined; } catch {}
-    if (!setOff({ path: w.path, name: w.name, chain: w.chain, loads: w.loads ?? [] })) notify(t('MOD_VOY_STORM_WAIT_FAILED', { name: w.name }), 'danger');
-    else if (was !== undefined && was !== '') notify(t('MOD_VOY_STORM_WAIT_STOPPED', { name: w.name, action: was }), 'info');
+    let ok = false;
+    if (info.storms.length === 0) {
+      // The plan's loading here first, as its Set off does; then what the trip needs is asked again: the bank, the
+      // purse and the hulls have had hours to change.
+      if (w.depart?.load === true) loadHere();
+      try { ok = canLeave(w.path, w.loads) && setOff({ path: w.path, name: w.name, chain: w.chain, loads: w.loads ?? [] }); } catch (e) { log('set off after the wait failed', e); }
+    }
+    if (!ok) notify(t('MOD_VOY_STORM_WAIT_FAILED', { name: w.name }), 'danger');
+    else {
+      if (w.depart !== undefined) { try { state.planner?.departed?.(w.depart); } catch (e) { log('plan hand-over after the wait failed', e); } }
+      if (was !== undefined && was !== '') notify(t('MOD_VOY_STORM_WAIT_STOPPED', { name: w.name, action: was }), 'info');
+    }
     redrawPage();
   };
   const hexes = (n) => t(n === 1 ? 'MOD_VOY_CLOCK_HEX_ONE' : 'MOD_VOY_CLOCK_HEX_MANY', { count: `${n}` });
@@ -682,12 +821,13 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
    * Starts a voyage along `path` (game order, destination first): { path, name, chain, loads (walk indexes where the
    * route loads the stores), departLoad }. Stops what is running (the game's own idle check). True when under way.
    * `tow` (5b part two, adrift.mjs): { kind, port, find, gp }, a tow out of Adrift; nothing else sets off while Adrift
-   * or under tow.
+   * or under tow, and a route that no longer leaves from where you stand is refused.
    */
   const setOff = ({ path, name, chain = [], loads = [], fog, tow }) => {
     const s = skill();
     if (!on() || s === undefined || !Array.isArray(path) || path.length < 2) return false;
     if (tow === undefined && (cur()?.tow !== undefined || state.adrift?.isAdrift?.())) return false;
+    if (!startsHere(path)) { log('set off refused: the route starts elsewhere'); return false; }
     const walk = [];
     const modes = path.voyageModes;
     for (let k = 0; k < path.length; k++) {
@@ -709,7 +849,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     if (v === null) return false;
     // A stowaway may be hiding aboard for a long crossing (events.mjs): the hex where it climbs out.
     if (v.tow === undefined) { const stw = state.events?.stowRoll?.(v.walk) ?? -1; if (stw > 0) v.stw = stw; }
-    const ticks = stepTicksOf(v.walk, v.tow, v.began, v.worn);
+    const ticks = stepTicks(v);
     v.left = ticks[0] ?? 1;
     if (fogged) {
       // A voyage into the fog surveys first (5b): the first timer is a survey's while there is one to make.
@@ -726,7 +866,10 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     }
     // Changing course ends the voyage under way where it stands (the hexes reached are kept): its receipt as a stop.
     const old = cur();
-    if (old !== null) fileReceipt(old, { name: old.name, nameAt: old.nameAt, how: 'stopped', ms: sailedMs(old), at: state.clockNow(), xp: Math.max(0, s.xp - old.xp) });
+    if (old !== null) {
+      fileReceipt(old, { name: old.name, nameAt: old.nameAt, how: 'stopped', ms: sailedMs(old), at: state.clockNow(), xp: Math.max(0, s.xp - old.xp) });
+      spendMove(old);
+    }
     // Leaving: the last receipt takes no more cargo pay.
     shutPay();
     setVoyage(v);
@@ -797,7 +940,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
   /**
    * `extra` (the Plan block's Set off, build .386; the user, 21 Oct 2026: it skipped every check): { name, loads (walk
    * indexes where the route loads the stores; the planner vouches for the stores through its stops), prefer (the arrival
-   * pick to put first), started() (after the voyage set off) }.
+   * pick to put first), started() (after the voyage set off), depart (the same for a voyage that waits out a storm
+   * first, in a form the save keeps) }.
    */
   /**
    * A tent you are putting up yourself on the hex you leave: leaving stops it (the work lost, the Tent back to the
@@ -814,6 +958,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       + `${esc(t('MOD_VOY_CLOCK_TENT_LEFT', { time: duration(Math.max(60000, b.left)) }))}</span></div>`;
   };
   const confirmSetOff = (path, original, fog, extra = {}) => {
+    // Under tow no other voyage sets off: said now, not after the popup was answered.
+    if (cur()?.tow !== undefined) { state.adrift?.refuseUnderTow?.(); return; }
     if (state.encounters?.fightOpen?.() === true) { state.encounters.refuse(); return; }
     const course = courseOf(path[0]);
     if (course === 'same') { alreadyThere(); return; }
@@ -821,7 +967,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     try { if (state.crew?.berthRefusal?.(stepsOf(path)) !== undefined) { original(); return; } } catch (e) { log('berth check failed', e); }
     // So does a vessel hauled out to careen (the flat mechanics).
     try { if (state.ship?.careenRefusal?.(stepsOf(path)) !== undefined) { original(); return; } } catch (e) { log('careen check failed', e); }
-    const info = routeInfo(path);
+    const info = routeInfo(path, extra.split);
     const pl = info.plan?.plan;
     if (fog !== undefined) {
       // Pay as you reveal: only the known part is checked now; the fog's GP, food and fuel when each hex is reached.
@@ -829,10 +975,18 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       info.gp = known.gp;
       info.ap = known.ap;
       if (info.gp > game.gp.amount) { notify(t('MOD_VOY_FOG_NO_GP', { gp: shortNumber(info.gp) }), 'danger'); return; }
-    } else if ((pl !== undefined && !pl.ok && extra.loads === undefined) || info.gp > game.gp.amount) {
-      // A trip the stores or the purse refuse goes the old way, so the refusal speaks as before.
-      original(); return;
+    } else {
+      // The stores refuse in their own words; the planner vouches for a route with stops.
+      if (extra.loads === undefined && pl !== undefined) {
+        if (!pl.ok) { state.stores.refuse(info.plan, path); return; }
+        const short = pathRefusal(path, [], info.steps);
+        if (short !== undefined) { refuseShort(short, path, info.steps); return; }
+      }
+      // A trip the purse refuses goes the old way, so the refusal speaks as before.
+      if (info.gp > game.gp.amount) { original(); return; }
     }
+    // What the popup is about to price: this voyage under way (or none) and the hex the route leaves from.
+    const priced = cur();
     const dest = path[0];
     const name = extra.name ?? nameOfHex(dest);
     // A place not known yet (4.15: never surveyed nor charted) tells nothing of what can be done there (the user,
@@ -1164,15 +1318,19 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
         side: Number(document.querySelector('input[name="voyage-fog-side"]:checked')?.value ?? 0),
       }),
     }).then((r) => {
-      if (r.isDenied && wait !== undefined) {
+      const waits = r.isDenied && wait !== undefined;
+      if (!waits && !r.isConfirmed) return;
+      if (state.encounters?.fightOpen?.() === true) { state.encounters.refuse(); return; }
+      // The voyage under way sailed on (or ended) while the popup stood open: its route and prices are from another hex.
+      if (cur() !== priced || !startsHere(path)) { notify(t('MOD_VOY_CLOCK_MOVED_ON', { name }), 'danger'); return; }
+      if (waits) {
         const picks = (r.value?.picks ?? []).filter((i) => i >= 0 && i < opts.length).map((i) => opts[i].choice);
         // Worked out again at the press: the popup may have stood open while the storms drifted.
         const fresh = stormWait(path, routeInfo(path));
         if (fresh === undefined) { notify(t('MOD_VOY_STORM_WAIT_GONE'), 'danger'); return; }
-        waitStorm(path, name, picks, fresh, extra.loads ?? []);
+        waitStorm(path, name, picks, fresh, extra.loads ?? [], extra.depart);
         return;
       }
-      if (!r.isConfirmed) return;
       cancelWait(true);
       const chain = (r.value?.picks ?? []).filter((i) => i >= 0 && i < opts.length).map((i) => opts[i].choice);
       if (fog !== undefined) {
@@ -1181,9 +1339,11 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
         try { cart().render(); } catch {}
         return;
       }
-      // The selection may be gone by now (the map redrew): the path is the one priced above. Refused (Golbin Raid
-      // began), it goes as an ordinary move, which speaks its own refusal; the planner's goes leg by leg (original).
+      // The selection may be gone by now (the map redrew): the path is the one priced above. In a Golbin Raid (begun
+      // meanwhile) it goes as an ordinary move, which speaks its own refusal; the planner's goes leg by leg (original).
+      // Refused for any other reason it says so: never a move at once, which would take no time.
       if (setOff({ path, name, chain, loads: extra.loads ?? [] })) extra.started?.();
+      else if (game.isGolbinRaid !== true) notify(t('MOD_VOY_FOG_REFUSED_START'), 'danger');
       else if (extra.loads !== undefined) original();
       else { try { cart().movePlayer(path, false); } catch (e) { log('instant fallback failed', e); } }
       try { cart().render(); } catch {}
@@ -1302,18 +1462,19 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
    * Why a step was refused, in movePlayer's own order (berths, careening, the stores, then the coin), for the ending
    * (build .386; the user, 21 Oct 2026: a berth refusal ended as "the next hex could not be paid" with 5 B GP aboard).
    */
+  /** { why (the words), wk (their language key, when they need nothing more) }. */
   const refusedWhy = (path) => {
-    const plain = (s) => String(s).replace(/\.$/, '');
+    const keyed = (wk) => ({ why: t(wk), wk });
     try {
       const steps = stepsOf(path);
       const b = state.crew?.berthRefusal?.(steps);
-      if (b !== undefined && state.crew.berthWhy !== undefined) return plain(state.crew.berthWhy(b));
+      if (b !== undefined && state.crew.berthWhy !== undefined) return { why: plainEnd(state.crew.berthWhy(b)) };
       const c = state.ship?.careenRefusal?.(steps);
-      if (c !== undefined && state.ship.careenWhy !== undefined) return plain(state.ship.careenWhy(c));
+      if (c !== undefined && state.ship.careenWhy !== undefined) return { why: plainEnd(state.ship.careenWhy(c)) };
       const p = state.stores?.planFor?.(path);
-      if (p !== undefined && !p.plan.ok) return t('MOD_VOY_CLOCK_WHY_STORES');
+      if (p !== undefined && !p.plan.ok) return keyed('MOD_VOY_CLOCK_WHY_STORES');
     } catch (e) { log('refusal reason failed', e); }
-    return t('MOD_VOY_CLOCK_WHY_UNPAID');
+    return keyed('MOD_VOY_CLOCK_WHY_UNPAID');
   };
   /** Fuel the rest of the walk after step `i` needs: never spent on light for this hex (stores-model planLight). */
   const holdAfter = (v, i) => {
@@ -1349,6 +1510,19 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       };
     } catch { return () => {}; }
   };
+  /**
+   * A voyage ended before its last step was one trip all the same: the discovery buffs, put back after each hex, lose
+   * the move they are due. Not for a tow, nor for a voyage that never reached a hex.
+   */
+  const spendMove = (v) => {
+    if (v.tow !== undefined || v.at < 1) return;
+    try {
+      const set = cart().activeDiscoveryModifiers;
+      if (!(set?.size > 0)) return;
+      for (const d of [...set]) { d.movesLeft -= 1; if (!(d.movesLeft > 0)) { d.movesLeft = 0; set.delete(d); } }
+      cart().computeProvidedStats(true);
+    } catch (e) { log('discovery buffs not counted', e); }
+  };
   /** Steps onto the next hex: one ordinary move, paid as an instant move is. */
   const step = (v) => {
     const i = v.at;
@@ -1362,7 +1536,14 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     // A tow's steps are free moves (no GP, stores, wear or XP) and find nothing, the last one neither (adrift.mjs).
     const towed = v.tow !== undefined;
     const putBack = finalStep && !towed ? () => {} : keepMoves();
-    // A storm on the sea hex entered (phase 5c-3): the step pays its ×3 wear (stepsOf `storm`); told after it lands.
+    // A storm on the sea hex entered (phase 5c-3): the schedule's own, whose time the step has just taken, so its ×3
+    // wear is paid (stepsOf `storm`) wherever the storm is by now; told after it lands.
+    let storm;
+    if (!towed && stormOf() !== undefined) {
+      stepTicks(v);
+      storm = v.sm?.find((x) => x[0] === i);
+      path.voyageStorm = storm === undefined ? undefined : stormWear();
+    }
     let met;
     try { met = towed ? undefined : stepsOf(path)[0]; } catch {}
     // Encounters (encounters.mjs): rolled for the hex entered, never the last; the toll's floor is this hex's GP.
@@ -1378,14 +1559,11 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       const why = towed ? undefined : state.adrift?.cause?.();
       if (why !== undefined) { const name = v.name; end('adrift', { why, quiet: true }); state.adrift.begin(why, name); return; }
       // The why in the ending, so it is marked as one (red in Welcome Back, as a fog refusal's; build .233).
-      end('refused', { why: refusedWhy(path) });
+      end('refused', refusedWhy(path));
       return;
     }
-    if (met?.storm !== undefined) {
-      try {
-        const st = state.weather?.stormStep?.(met, state.gameNow());
-        state.weather?.sailedStorm?.({ wear: S.wearOf(met), push: st?.push === true && state.timed?.() === true ? st.storm.toward : undefined });
-      } catch (e) { log('storm note failed', e); }
+    if (storm !== undefined && met !== undefined) {
+      try { state.weather?.sailedStorm?.({ wear: S.wearOf({ ...met, storm: path.voyageStorm }), push: state.timed?.() === true ? storm[1] : undefined }); } catch (e) { log('storm note failed', e); }
     }
     v.at = i + 1;
     // A band met holds the voyage from the next tick until its popup is answered (encHold); a stowaway climbs out
@@ -1413,7 +1591,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
         const at = nameOfHex(blocked.hex);
         const level = `${blocked.level}`;
         if (!offlineNow()) notify(blocked.level > 0 ? t('MOD_VOY_FOG_REFUSED_LEVEL', { at, level }) : t('MOD_VOY_FOG_REFUSED_REQS', { at }), 'danger');
-        end('refused', { quiet: true, why: blocked.level > 0 ? t('MOD_VOY_FOG_WHY_LEVEL', { at, level }) : t('MOD_VOY_FOG_WHY_REQS', { at }) });
+        end('refused', { quiet: true, why: blocked.level > 0 ? t('MOD_VOY_FOG_WHY_LEVEL', { at, level }) : t('MOD_VOY_FOG_WHY_REQS', { at }),
+          wk: blocked.level > 0 ? 'MOD_VOY_FOG_WHY_LEVEL' : 'MOD_VOY_FOG_WHY_REQS', wl: blocked.level, wp: { q: blocked.hex.q, r: blocked.hex.r, ...mapPart(mOf(v)) } });
         return;
       }
       if (v.sv.length > 0) { v.left = state.fog.actionTicks(); v.of = v.left; return; }
@@ -1490,6 +1669,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     delete extra.quiet;
     const e = C.cleanEnding({ name: v.name, nameAt: v.nameAt, hexes: v.at, ms, xp: Math.max(0, s.xp - v.xp), at: state.clockNow(), how, started: '', failed: [], ...extra });
     fileReceipt(v, e);
+    if (how !== 'arrived') spendMove(v);
     setVoyage(null);
     setEnding(e);
     clearAction();
@@ -1522,6 +1702,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     try { const s = skill(); const r0 = s?.record.receipts?.[0]; if (r0 !== undefined && r0.at === e.at) { r0.name = e.name.slice(0, 200); if (e.nameAt !== undefined) r0.nameAt = { ...e.nameAt }; } } catch {}
     const r = chain.length > 0 ? runChain(chain) : { started: '', failed: [] };
     e.started = r.started;
+    e.go = r.go;
     e.failed = r.failed.slice(0, 3);
     e.asked = chain.length > 0;
     setEnding(e);
@@ -1543,7 +1724,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     for (let k = v.at; k < v.walk.length; k++) {
       if (!keys.has(terrainMod.hexKey(v.walk[k].q, v.walk[k].r, mOf(v)))) continue;
       log(`voyage stopped by the ice at step ${v.at}`);
-      end('refused', { why });
+      end('refused', { why, ...(why === t('MOD_VOY_WX_WHY_ICE') ? { wk: 'MOD_VOY_WX_WHY_ICE' } : {}) });
       return true;
     }
     return false;
@@ -1658,7 +1839,12 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       // Under way, Travel Now is a change of course: the question first, never silently.
       if (cur() !== null) { confirmSetOff(path, () => original()); return true; }
       const info = routeInfo(path);
-      if ((info.plan?.plan !== undefined && !info.plan.plan.ok) || info.gp > this.game.gp.amount) return original();
+      if (info.plan !== undefined) {
+        if (!info.plan.plan.ok) { state.stores.refuse(info.plan, path); return true; }
+        const short = pathRefusal(path, [], info.steps);
+        if (short !== undefined) { refuseShort(short, path, info.steps); return true; }
+      }
+      if (info.gp > this.game.gp.amount) return original();
       const now = doingNow();
       if (!setOff({ path, name: nameOfHex(poi.hex), chain: now === undefined ? [] : [now] })) return original();
       try { this.render(); } catch {}
@@ -1685,11 +1871,11 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       if (e !== null && !e.seen && e.at >= from - 1000) {
         // A tow docked or a voyage left Adrift (5b part two) have their own line; Adrift's own lines follow (adrift.mjs).
         const key = e.tow !== '' ? 'MOD_VOY_ADRIFT_OFFLINE_TOWED' : e.how === 'adrift' ? 'MOD_VOY_ADRIFT_OFFLINE_VOYAGE' : e.how === 'arrived' ? 'MOD_VOY_CLOCK_OFFLINE_ARRIVED' : e.how !== 'refused' ? 'MOD_VOY_CLOCK_OFFLINE_STOPPED' : e.why !== '' ? 'MOD_VOY_CLOCK_OFFLINE_REFUSED_WHY' : 'MOD_VOY_CLOCK_OFFLINE_REFUSED';
-        const why = e.how === 'adrift' ? t(`MOD_VOY_ADRIFT_WHY_${e.why.toUpperCase() || 'FOOD'}`) : e.why;
+        const why = whyNow(e);
         // Green only for a gain: hexes above 0; a time is neither (.308, scan C-28). The hourglass as everywhere (A2-32).
         out.push(icon() + t(key, { name: esc(nameNow(e)), time: esc(clockAt(e.at)), hexes: e.hexes > 0 ? pos(hexes(e.hexes)) : esc(hexes(e.hexes)), took: helpLayout.timeHtml(duration(e.ms)), why: neg(why), by: esc(e.tow === '' ? '' : t(`MOD_VOY_ADRIFT_TOW_BY_${e.tow.toUpperCase()}`)) }));
-        for (const f of e.failed) out.push(`<span class="text-warning">${esc(t('MOD_VOY_CLOCK_COULD_NOT', { name: f.name, why: f.why }))}</span>`);
-        if (e.started !== '') out.push(`<span class="text-success">${esc(t('MOD_VOY_CLOCK_OFFLINE_STARTED', { what: e.started, time: clockAt(e.at) }))}</span>`);
+        for (const f of e.failed) out.push(`<span class="text-warning">${esc(couldNotText(f))}</span>`);
+        if (e.started !== '') out.push(`<span class="text-success">${esc(t('MOD_VOY_CLOCK_OFFLINE_STARTED', { what: startedNow(e), time: clockAt(e.at) }))}</span>`);
         else if (e.tow !== '' || e.how === 'adrift') { /* nothing was set for the arrival */ } else if (e.how === 'arrived' && e.asked) out.push(`<span class="text-warning">${esc(t('MOD_VOY_CLOCK_OFFLINE_IDLE'))}</span>`);
         else if (e.how === 'arrived') out.push(`<span class="font-w400">${esc(t('MOD_VOY_CLOCK_OFFLINE_WAITED'))}</span>`);
         setEnding({ ...e, seen: true });
@@ -1801,12 +1987,12 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const e = ending();
     if (e === null || e.closed) return stranded + adrift;
     const key = e.tow !== '' ? 'MOD_VOY_ADRIFT_ENDED_TOWED' : e.how === 'adrift' ? 'MOD_VOY_ADRIFT_ENDED_VOYAGE' : e.how === 'arrived' ? 'MOD_VOY_CLOCK_ENDED_ARRIVED' : e.how !== 'refused' ? 'MOD_VOY_CLOCK_ENDED_STOPPED' : e.why !== '' ? 'MOD_VOY_CLOCK_ENDED_REFUSED_WHY' : 'MOD_VOY_CLOCK_ENDED_REFUSED';
-    const why = e.how === 'adrift' ? t(`MOD_VOY_ADRIFT_WHY_${e.why.toUpperCase() || 'FOOD'}`) : e.why;
+    const why = whyNow(e);
     const lines = [t(key, { name: nameNow(e), time: clockAt(e.at), hexes: hexes(e.hexes), took: duration(e.ms), why, by: e.tow === '' ? '' : t(`MOD_VOY_ADRIFT_TOW_BY_${e.tow.toUpperCase()}`) })];
     let html = `<div>${esc(lines[0])}</div>`;
     if (e.xp > 0) html += `<div class="text-success">${esc(t('MOD_VOY_CLOCK_OFFLINE_XP', { xp: shortNumber(e.xp) }))}</div>`;
-    for (const f of e.failed) html += `<div class="text-warning">${esc(t('MOD_VOY_CLOCK_COULD_NOT', { name: f.name, why: f.why }))}</div>`;
-    if (e.started !== '') html += `<div>${esc(t('MOD_VOY_CLOCK_ENDED_STARTED', { what: e.started }))}</div>`;
+    for (const f of e.failed) html += `<div class="text-warning">${esc(couldNotText(f))}</div>`;
+    if (e.started !== '') html += `<div>${esc(t('MOD_VOY_CLOCK_ENDED_STARTED', { what: startedNow(e) }))}</div>`;
     return `<div class="voyage-clock-ended"><div class="voyage-clock-ended-text">${html}</div>`
       + `<button type="button" class="btn btn-sm btn-outline-info" data-voyage-clock-do="close">${esc(t('MOD_VOY_CLOCK_CLOSE'))}</button></div>` + stranded + adrift;
   };
@@ -1917,7 +2103,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     } catch (e) { log('voyage load check failed', e); }
   });
 
-  const api = { routeMs, routePricer, priceText, on, setOff, placeName: nameNow, changeCourse, tick, stop, tally, paid, shutPay, receipts, iceChanged, offlineMessages, running: () => cur() !== null, render, chip, optionsFor, labelOf, doingNow, routeInfo, duration, clockAt, stopHere, stepping: () => stepping, confirmFog, confirmSetOff, encDone, holdForEncounter,
+  const api = { routeMs, routePricer, priceText, on, setOff, placeName: nameNow, changeCourse, tick, stop, tally, paid, shutPay, receipts, iceChanged, offlineMessages, running: () => cur() !== null, stepsAhead, hexRefusal, /** When the voyage under way set off, which tells it from another; undefined with none. */ began: () => cur()?.began, render, chip, optionsFor, labelOf, doingNow, routeInfo, duration, clockAt, stopHere, stepping: () => stepping, confirmFog, confirmSetOff, encDone, holdForEncounter,
     /** A tow is under way (5b part two). */
     towing: () => cur()?.tow !== undefined,
     msLeft: () => { const v = cur(); return v === null ? 0 : msLeft(v); },

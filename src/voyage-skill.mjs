@@ -30,6 +30,11 @@ export function createVoyageClass({ model, log }) {
       this.futureRaw = undefined;
       /** True once a save's Voyage block was read: a character without one was saved without this mod, or is new. */
       this.saveBlockRead = false;
+      /**
+       * True while this game's Voyage stands in for a lost one: its save had no block, or one written like that before.
+       * The save says so, so the safety copies (src/safety.mjs) tell it from a Voyage of the save's own.
+       */
+      this.blockLost = true;
       /** Set by setup: renders the page body (src/voyage-page.mjs). */
       this.pageRenderer = undefined;
       /** Set by setup: a string that changes when what the open page shows changes (GP, logs, position). */
@@ -83,17 +88,22 @@ export function createVoyageClass({ model, log }) {
     encode(writer) {
       super.encode(writer);
       writer.writeUint32(model.SAVE_MAGIC);
-      writer.writeString(this.futureRaw ?? model.serializeSave(this.record));
+      writer.writeString(this.futureRaw ?? (this.blockLost ? markLost(model.serializeSave(this.record)) : model.serializeSave(this.record)));
       return writer;
     }
 
+    /** This Voyage is the save's own from here on: a new character's, or brought back. */
+    blockKept() { this.blockLost = false; }
+
     decode(reader, version) {
       this.saveBlockRead = true;
+      this.blockLost = false;
       super.decode(reader, version);
       if (peekUint32(reader) !== model.SAVE_MAGIC) return;
       reader.getUint32();
       const json = reader.getString();
       const { save, report } = model.loadSave(json);
+      this.blockLost = isMarkedLost(json);
       if (report.future) {
         this.futureRaw = json;
         console.warn('[Voyage] the Voyage skill save is from a newer build; it is kept unchanged and not counted');
@@ -273,6 +283,10 @@ export function createVoyageClass({ model, log }) {
 
   return { Voyage };
 }
+
+/** The record's text saying it stands in for a lost one (`lost: 1`, dropped by the record's own checks), and whether one does. */
+export const markLost = (json) => JSON.stringify({ ...JSON.parse(json), lost: 1 });
+export const isMarkedLost = (json) => { try { return JSON.parse(json)?.lost === 1; } catch { return false; } };
 
 /** Reads the next Uint32 without consuming it (undefined when fewer than 4 bytes remain). */
 function peekUint32(reader) {

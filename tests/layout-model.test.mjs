@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT, DEFAULT_FOLDED, BLOCKS, clean, isDefault, setFolded, phoneOrder, situated, movesFor, moveBlock } from '../src/layout-model.mjs';
+import { DEFAULT, DEFAULT_FOLDED, BLOCKS, clean, isDefault, setFolded, phoneOrder, situated, settled, movesFor, moveBlock } from '../src/layout-model.mjs';
 
 test('layout: nothing saved or unreadable gives the default', () => {
   for (const saved of [null, undefined, 'x', 3, [], { left: 'plan-block' }]) {
@@ -87,18 +87,40 @@ test('layout: with no vessel yet the Ship block leads the right column, open, un
 
 test('layout: keyboard moves within a column, to the other side and across the page', () => {
   const d = clean(null);
-  assert.deepEqual(movesFor(d, 'plan-block'), ['down', 'side', 'wide']);
-  assert.deepEqual(movesFor(d, 'deck-block'), ['up', 'side', 'wide']);
-  assert.deepEqual(movesFor(d, 'ship-block'), ['up', 'down', 'side', 'wide']);
+  assert.deepEqual(movesFor(d, 'plan-block'), ['down', 'side', 'wide', 'low']);
+  assert.deepEqual(movesFor(d, 'deck-block'), ['up', 'side', 'wide', 'low']);
+  assert.deepEqual(movesFor(d, 'ship-block'), ['up', 'down', 'side', 'wide', 'low']);
   assert.deepEqual(moveBlock(d, 'crew-block', 'up').left, ['crew-block', 'plan-block']);
   const side = moveBlock(d, 'hold-block', 'side');
   assert.deepEqual(side.right, ['stores-block', 'ship-block', 'deck-block']);
   assert.deepEqual(side.left, ['plan-block', 'crew-block', 'hold-block']);
   const wide = moveBlock(d, 'stores-block', 'wide');
   assert.deepEqual(wide.top, ['stores-block']);
-  assert.deepEqual(movesFor(wide, 'stores-block'), ['side']);
+  assert.deepEqual(movesFor(wide, 'stores-block'), ['side', 'low']);
   assert.deepEqual(moveBlock(wide, 'stores-block', 'side').left, ['plan-block', 'crew-block', 'stores-block']);
   // A move not open to it changes nothing; the layout it was given is never changed.
   assert.equal(moveBlock(d, 'plan-block', 'up'), d);
   assert.deepEqual(d.left, ['plan-block', 'crew-block']);
+});
+
+test('the row at the foot of the page is reached from the keyboard, and hidden blocks are stepped over', () => {
+  const d = clean(null);
+  const low = moveBlock(d, 'plan-block', 'low');
+  assert.deepEqual([low.left, low.bottom], [['crew-block'], ['plan-block']]);
+  assert.deepEqual(movesFor(low, 'plan-block'), ['side', 'wide']);
+  // The hold is not on the page: the ship goes over it and the stores take its place, not the unseen block's.
+  assert.deepEqual(moveBlock(d, 'ship-block', 'up', ['hold-block']).right, ['ship-block', 'hold-block', 'stores-block', 'deck-block']);
+  // The only block showing in its column has nowhere to go up or down.
+  assert.deepEqual(movesFor(d, 'plan-block', ['crew-block']), ['side', 'wide', 'low']);
+});
+
+test('a fold saved with no vessel does not keep the order lent to the page', () => {
+  const lent = setFolded(situated(clean(null), { noVessel: true }), 'plan-block', true);
+  assert.deepEqual(lent.right[0], 'ship-block');
+  const kept = settled(lent);
+  assert.deepEqual(kept.right, DEFAULT.right);
+  assert.ok(kept.folded.includes('plan-block'));
+  // A move of the player's own stays.
+  const mine = moveBlock(lent, 'crew-block', 'up');
+  assert.equal(settled(mine), mine);
 });

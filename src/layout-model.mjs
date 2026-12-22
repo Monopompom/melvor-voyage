@@ -83,37 +83,51 @@ export function situated(layout, { noVessel = false } = {}) {
   return { ...layout, right: ['ship-block', ...layout.right.filter((id) => id !== 'ship-block')], folded: layout.folded.filter((id) => id !== 'ship-block') };
 }
 
+/**
+ * The layout to keep once there is a vessel: a fold saved while there was none also saved the Ship block at the top of
+ * the right column, a place the page gave it and the player never chose. That order goes back to the default; the folds
+ * stay. A layout with any move of the player's own is returned as it is.
+ */
+export function settled(layout) {
+  const lead = situated(clean(null), { noVessel: true });
+  return COLUMNS.every((col) => layout[col].join() === lead[col].join()) ? { ...layout, ...Object.fromEntries(COLUMNS.map((col) => [col, [...DEFAULT[col]]])) } : layout;
+}
+
 const columnOf = (layout, id) => COLUMNS.find((col) => layout[col].includes(id));
 /**
  * The moves a block can make from the keyboard (build .367; dragging takes a pointer): 'up' and 'down' within its
  * column or row, 'side' to the other column (from a row across the page: the left column), 'wide' to the row above
- * the columns.
+ * the columns, 'low' to the row below them. `hidden`: the blocks not on the page now, which up and down step over.
  */
-export function movesFor(layout, id) {
+export function movesFor(layout, id, hidden = []) {
   const col = columnOf(layout, id);
   if (col === undefined) return [];
-  const i = layout[col].indexOf(id);
+  const list = layout[col].filter((x) => x === id || !hidden.includes(x));
+  const i = list.indexOf(id);
   const moves = [];
   if (i > 0) moves.push('up');
-  if (i < layout[col].length - 1) moves.push('down');
+  if (i < list.length - 1) moves.push('down');
   moves.push('side');
-  if (SIDES.includes(col)) moves.push('wide');
+  if (col !== 'top') moves.push('wide');
+  if (col !== 'bottom') moves.push('low');
   return moves;
 }
-/** `layout` with `id` moved ('up', 'down', 'side', 'wide'); the same layout when that move isn't open to it. */
-export function moveBlock(layout, id, how) {
-  if (!movesFor(layout, id).includes(how)) return layout;
+/** `layout` with `id` moved ('up', 'down', 'side', 'wide', 'low'); the same layout when that move isn't open to it. */
+export function moveBlock(layout, id, how, hidden = []) {
+  if (!movesFor(layout, id, hidden).includes(how)) return layout;
   const col = columnOf(layout, id);
   const out = { ...layout, ...Object.fromEntries(COLUMNS.map((c) => [c, [...layout[c]]])) };
   const list = out[col];
   const i = list.indexOf(id);
   if (how === 'up' || how === 'down') {
-    const j = how === 'up' ? i - 1 : i + 1;
+    const step = how === 'up' ? -1 : 1;
+    let j = i + step;
+    while (hidden.includes(list[j])) j += step;
     [list[i], list[j]] = [list[j], list[i]];
     return out;
   }
   list.splice(i, 1);
-  const to = how === 'wide' ? 'top' : col === 'left' ? 'right' : 'left';
+  const to = how === 'wide' ? 'top' : how === 'low' ? 'bottom' : col === 'left' ? 'right' : 'left';
   out[to].push(id);
   return out;
 }

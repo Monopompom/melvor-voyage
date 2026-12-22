@@ -87,6 +87,15 @@ test('with a Worker Folks that keeps maps, a Folk with you on the Abyss walks th
   assert.deepEqual(old.out.places(old.folks.get('f1'), 'act'), []);
 });
 
+test('a pack for a walk on the Abyss is worked out on the Abyss\'s own hexes', () => {
+  const { out, folks, state } = setup();
+  folks.set('f1', { id: 'f1', name: 'Rex', tier: 'Newbie', travel: 'with', place: { q: 0, r: 0, m: 'abyss' } });
+  let road;
+  state.stores = { enabled: () => true, stores: () => ({ food: 1e6, fuel: 1e6 }), packWith: (r) => { road = r; return { food: 1, fuel: 0 }; }, amounts: () => '' };
+  assert.ok(out.places(folks.get('f1'), 'act').length > 0);
+  assert.ok(road.length > 0 && road.every((s) => s.m === 'abyss'));
+});
+
 test('a world walk ends while you are on the Abyss: no toast, one box on your way back through the portal', () => {
   const { out, folks, skill, hooks, at, state } = setup();
   folks.set('f2', { id: 'f2', name: 'Mira', tier: 'Newbie', travel: 'walking', place: { q: 0, r: 0 } });

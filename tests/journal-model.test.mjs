@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultSave, loadSave, serializeSave, emptyJournal, cleanJournal, JOURNAL_GUIDES, JOURNAL_LIMITS, FREE_CHART_LEVELS, GOLBIN_GIFT, SAVE_VERSION } from '../src/voyage-model.mjs';
 const upTo = (from) => Array.from({ length: SAVE_VERSION - from }, (_, i) => from + i);
-import { fold, boldLeads, addFound, addMiss, addPlace, placesOf, learn, byDistance, search, searchIndex, searchIn, parseHex, splitLinks, linkTargetExists, folksLines, chart, chartChance, freeChartsLeft, markUnread, markRead, unreadCount, CHART_ITEMS, JOURNAL_GUIDE_SECTIONS, JOURNAL_CHAPTERS, JOURNAL_WRITTEN } from '../src/journal-model.mjs';
+import { portAt, levelsMet, fold, boldLeads, addFound, addMiss, addPlace, placesOf, learn, byDistance, search, searchIndex, searchIn, parseHex, splitLinks, linkTargetExists, folksLines, chart, chartChance, freeChartsLeft, markUnread, markRead, unreadCount, CHART_ITEMS, JOURNAL_GUIDE_SECTIONS, JOURNAL_CHAPTERS, JOURNAL_WRITTEN } from '../src/journal-model.mjs';
 
 test('v6 saves get an empty journal', () => {
   const v6 = { v: 6, landHexes: 3, waterHexes: 0, backfilled: true, ship: null, shipChecked: true, stores: { food: 10, fuel: 1 }, kitGiven: true, hold: [], unlockNotice: [] };
@@ -369,4 +369,22 @@ test('Abyss hexes are kept apart from world hexes with the same numbers', () => 
   assert.ok(j.found.b.includes('a:15,0'));
   const near = byDistance(['a:0,1', '0,2', '5,5'], { q: 0, r: 0 });
   assert.deepEqual(near[near.length - 1], { q: 0, r: 1, m: 'abyss', distance: Infinity });
+});
+
+test('a trade at a port used is found on the port, per map', () => {
+  const j = emptyJournal();
+  assert.equal(portAt(j, 17, 13), undefined);
+  addPlace(j, 'trade', '17,13', 17, 13);
+  assert.equal(portAt(j, 17, 13), undefined);
+  addPlace(j, 'port', 'BeginningPort', 17, 13);
+  assert.equal(portAt(j, 17, 13), 'BeginningPort');
+  assert.equal(portAt(j, 17, 13, 'abyss'), undefined);
+});
+
+test('a chart asks for the abyssal level too', () => {
+  const skill = { level: 99, abyssalLevel: 10 };
+  assert.equal(levelsMet({ level: 80 }, skill), true);
+  assert.equal(levelsMet({ level: 1, abyssalLevel: 20 }, skill), false);
+  assert.equal(levelsMet({ level: 1, abyssalLevel: 10 }, skill), true);
+  assert.equal(levelsMet({ level: 1, abyssalLevel: 1 }, { level: 99 }), false);
 });

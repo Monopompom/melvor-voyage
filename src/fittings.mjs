@@ -35,7 +35,12 @@ export function install(ctx, { state, F, log }) {
     const r = record();
     if (r === undefined) return null;
     const c = F.cleanSwap(r.swap);
-    if (c === null && r.swap != null) r.swap = null;
+    if (c === null && r.swap != null) {
+      // A change that can't be read is dropped, never the fittings in it: the bank gave one and the slot the other.
+      const lost = r.swap;
+      r.swap = null;
+      for (const id of new Set([lost.id, lost.out])) if (typeof id === 'string' && Object.hasOwn(F.FITTINGS, id)) bankBack(id);
+    }
     return c;
   };
   /** Game ms until the change on this vessel is done (0 when none). */
@@ -50,7 +55,19 @@ export function install(ctx, { state, F, log }) {
   };
   /** The hold entries of a vessel, to keep a locker out of a hold with no room for its crates. */
   const holdUsed = (kind) => (vessel(kind)?.hold ?? []).length;
-  const holdSlots = (kind) => { try { return state.hold?.slots?.(kind) ?? Infinity; } catch { return Infinity; } };
+  /** The hold's crates once this slot holds the locker, counted as the hold counts them (the skill tree's share too). */
+  const slotsWithLocker = (kind, slot) => { try { return state.hold?.slotsWith?.(kind, F.fitAfterSwap(vessel(kind), slot, 'locker')) ?? Infinity; } catch { return Infinity; } };
+  /**
+   * The fittings a vessel may have once the change under way on it ends, one way (done) or the other (stopped): none
+   * without a change. The hold counts the fewest crates of these, so a locker on its way in, or one that may come back,
+   * never finds its room filled.
+   */
+  const fitsAhead = (kind) => {
+    const s = swap();
+    const v = vessel(kind);
+    if (s === null || s.vessel !== kind || v == null) return [];
+    return [F.fitAfterSwap(v, s.slot, s.id), F.fitAfterSwap(v, s.slot, s.out ?? null)];
+  };
 
   /** Why this change can't begin, as text ('' when it can). `id` null: take the slot's fitting out. */
   const refusal = (kind, slot, id) => {
@@ -58,7 +75,7 @@ export function install(ctx, { state, F, log }) {
     const underWay = state.clock?.running?.() === true;
     const where = v == null ? 'port' : state.ship?.workPlace?.(kind) ?? 'port';
     const key = F.swapRefusal({ v, slot, id, underWay, here: where === '', swap: swap(), careening: v?.careen != null, owned: id === null ? 0 : owned(id), level: level() });
-    if (key === '' && id === 'locker' && holdUsed(kind) > holdSlots(kind) - F.LOCKER.crates) return t('MOD_VOY_FIT_WHY_HOLD', { n: `${F.LOCKER.crates}` });
+    if (key === '' && id === 'locker' && holdUsed(kind) > slotsWithLocker(kind, slot)) return t('MOD_VOY_FIT_WHY_HOLD', { n: `${F.LOCKER.crates}` });
     if (key === '') return '';
     if (key === 'notHere') return t(`MOD_VOY_FIT_WHY_${where.toUpperCase()}`, { hull: hullName(v), ship: hullName(vessel('ship')) });
     if (key === 'busy') { const s = swap(); return t('MOD_VOY_FIT_WHY_BUSY', { hull: hullName(vessel(s?.vessel)), left: duration(Math.max(0, (s?.end ?? 0) - now())) }); }
@@ -105,7 +122,7 @@ export function install(ctx, { state, F, log }) {
     const v = vessel(s.vessel);
     if (v != null) {
       const fit = fitOf(s.vessel);
-      if (s.id !== null && F.fitsHull(s.id, v.hull) && !fit.includes(s.id)) fit[s.slot] = s.id;
+      if (s.id !== null && F.fitsHull(s.id, v.hull) && !fit.includes(s.id) && fit[s.slot] === null) fit[s.slot] = s.id;
       else if (s.id !== null) bankBack(s.id);
       setFit(s.vessel, fit);
     } else if (s.id !== null) bankBack(s.id);
@@ -186,7 +203,7 @@ export function install(ctx, { state, F, log }) {
   };
 
   const api = {
-    forget, swap, swapLeft, fitOf, refusal, placeWhy, begin, stop, tick, liveTerms, terms, effects, stepFx,
+    forget, swap, swapLeft, fitsAhead, fitOf, refusal, placeWhy, begin, stop, tick, liveTerms, terms, effects, stepFx,
     windWith: F.windWith,
     treeFx,
     swapMs,

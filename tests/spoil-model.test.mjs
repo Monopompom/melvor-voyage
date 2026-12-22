@@ -137,3 +137,8 @@ test('the save record cleans to its shape', () => {
   assert.equal(c.debt.fuel, 0.001);
   assert.deepEqual(Object.keys(c.tents), ['3,4']);
 });
+
+test('a tent on the Abyss keeps its carried fraction in the save', () => {
+  const s = P.cleanSpoil({ at: 5, tents: { '1,-2': { food: 0.5, fuel: 0 }, '1,-2,abyss': { food: 0.25, fuel: 0 }, '1,2,moon': { food: 0.1 }, junk: { food: 0.1 } } });
+  assert.deepEqual(s.tents, { '1,-2': { food: 0.5, fuel: 0 }, '1,-2,abyss': { food: 0.25, fuel: 0 } });
+});

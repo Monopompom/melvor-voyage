@@ -285,3 +285,23 @@ test('the Abyss: a voyage, its name\'s hex and its route line keep the map they 
   assert.equal(C.routeParts(v).m, 'abyss');
   assert.equal(C.routeParts(cleanVoyage({ walk })).m, undefined);
 });
+
+test('the schedule kept with a voyage: one tick count a step and its storms; one that does not fit the walk is dropped', async () => {
+  const walk = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }];
+  const v = cleanVoyage({ walk, st: [6000, 7500], sm: [[1, 4], [1, 2], [0, 9], [5], 'x', [0.5]] });
+  assert.deepEqual(v.st, [6000, 7500]);
+  assert.deepEqual(v.sm, [[1, 4], [0]]);
+  assert.deepEqual(cleanVoyage(JSON.parse(JSON.stringify(v))), v);
+  for (const st of [undefined, null, [6000], [6000, 0], [6000, 1.5], [6000, 1e12], '66']) {
+    const old = cleanVoyage({ walk, st, sm: [[1]] });
+    assert.equal('st' in old || 'sm' in old, false);
+  }
+  assert.equal(C.STORM_WEAR, (await import('../src/weather-model.mjs')).STORM_WEAR);
+});
+
+test('an ending keeps what its words are about, and drops what is not a reason', () => {
+  const c = { k: 'skill', skill: 'a:B', action: 'a:C' };
+  const e = cleanEnding({ name: 'x', go: c, wk: 'MOD_VOY_FOG_WHY_LEVEL', wl: 12, wp: { q: 1, r: 2 }, failed: [{ name: 'n', why: 'w', c, wk: 'MOD_VOY_CLOCK_WHY_GONE' }, { name: 'n', why: 'w', c: 1, wk: '<b>', wl: 3 }] });
+  assert.deepEqual([e.go, e.wk, e.wl, e.wp], [c, 'MOD_VOY_FOG_WHY_LEVEL', 12, { q: 1, r: 2 }]);
+  assert.deepEqual(e.failed, [{ name: 'n', why: 'w', c, wk: 'MOD_VOY_CLOCK_WHY_GONE' }, { name: 'n', why: 'w' }]);
+});

@@ -235,14 +235,50 @@ export function abyssPlan(saved, now) {
   return plan;
 }
 
+// ---- the abyssal level and the skill tree ---------------------------------------------------------------------------
+// The game keeps both in the skill's own save block, not in Voyage's record, so a backup takes them beside it. Null in
+// a game without Into the Abyss, and in a backup made before they were kept: a restore then leaves them as they are.
+
+const NODES_MAX = 128;
+const XP_MAX = Number.MAX_SAFE_INTEGER;
+const cleanAbyssalXP = (n) => (Number.isFinite(n) && n >= 0 ? Math.min(n, XP_MAX) : null);
+/** The bought nodes' ids, junk and repeats dropped; null when the backup has none kept. */
+const cleanNodes = (list) => (Array.isArray(list) ? [...new Set(list.filter(isId))].slice(0, NODES_MAX) : null);
+
+/**
+ * The tree a restore writes: `saved` the bought nodes' ids, `nodes` the tree's own [{ id, cost, parents: [id] }],
+ * `level` the abyssal level it goes back to. A node the tree no longer has is left out, and so is one whose parents
+ * are not bought or that the level's points don't cover. Returns { nodes: [id], points }: every point is either spent
+ * or free (level - 1 in all), so the game's own load has none to add.
+ */
+export function treePlan(saved, nodes, level) {
+  const want = new Set(cleanNodes(saved) ?? []);
+  const all = Math.max(0, Math.floor(level) - 1);
+  const out = new Set();
+  let spent = 0;
+  // A parent may be listed after its child: round again until nothing more opens.
+  for (let more = true; more;) {
+    more = false;
+    for (const n of nodes) {
+      if (!want.has(n.id) || out.has(n.id) || spent + count(n.cost) > all || !(n.parents ?? []).every((p) => out.has(p))) continue;
+      out.add(n.id);
+      spent += count(n.cost);
+      more = true;
+    }
+  }
+  return { nodes: [...out], points: all - spent };
+}
+
 /**
  * The backup: `record` the Voyage save as its JSON text (so the save's own migrations read it back), `xp` the skill's,
  * `items` and `buys` Voyage's bank items and shop purchases ({ id: count }), `settings` the mod's settings by name,
  * `storage` its characterStorage by key, `folks` Worker Folks' side (cleanFolks; null without it), `whole` all of
- * Worker Folks as its own code (cleanWhole; null without it), `abyss` the Abyss map (cleanAbyss; null without it);
+ * Worker Folks as its own code (cleanWhole; null without it), `abyss` the Abyss map (cleanAbyss; null without it),
+ * `abyssalXP` and `nodes` the skill's abyssal XP and bought tree nodes (null without them), `held` the bank's side of
+ * the game's own items in the holds (cleanHeld);
  * `name` and `mode` the character, `mod` and `build` who wrote it, `save` the record's version, `at` when (ms).
  */
-export function make({ record, xp, items, buys, settings, storage, folks, whole, abyss, name, mode, mod, build, save, at }) {
+export function make({ record, xp, abyssalXP, nodes, items, held, buys, settings, storage, folks, whole, abyss, name, mode, mod, build, save, at }) {
   return {
     f: FORMAT,
     mod: String(mod ?? ''),
@@ -252,8 +288,11 @@ export function make({ record, xp, items, buys, settings, storage, folks, whole,
     name: String(name ?? ''),
     mode: String(mode ?? ''),
     xp: Number.isFinite(xp) && xp > 0 ? xp : 0,
+    abyssalXP: cleanAbyssalXP(abyssalXP),
+    nodes: cleanNodes(nodes),
     record: String(record ?? ''),
     items: counts(items),
+    held: cleanHeld(held),
     buys: counts(buys),
     settings: isObj(settings) ? { ...settings } : {},
     storage: isObj(storage) ? { ...storage } : {},
@@ -288,21 +327,219 @@ export function open(sealed, saveVersion) {
   return { backup: make(b) };
 }
 
+// ---- the holds and the bank -------------------------------------------------------------------------------------------
+// A vessel's hold is in Voyage's record, so a restore replaces it, while the bank stays the game's. An item moved from
+// one to the other since the backup would then be there twice, or nowhere.
+
+const VESSELS = ['ship', 'boat'];
+const HELD_MAX = 200;
+/** The loose items in both holds, { id: qty }. Sealed cargo belongs to its run in the record and is never counted. */
+export function looseIn(record) {
+  const out = {};
+  for (const v of VESSELS) {
+    for (const e of Array.isArray(record?.[v]?.hold) ? record[v].hold : []) {
+      if (isObj(e) && typeof e.id === 'string' && e.cargo === undefined && count(e.qty) > 0) out[e.id] = (out[e.id] ?? 0) + count(e.qty);
+    }
+  }
+  return out;
+}
+/** The Tent's item: each pitched tent, and each one going up, is one of them out of the bank. */
+const TENT = 'voyage:Tent';
+/** The fittings in both vessels and in a change under way, and the tents, { item id: n }; `itemOf` a fitting's item id. */
+function fitted(record, itemOf) {
+  const out = {};
+  const tents = isObj(record?.outposts) ? Object.keys(record.outposts).length : 0;
+  if (tents > 0) out[TENT] = tents;
+  const ids = [...VESSELS.flatMap((v) => (Array.isArray(record?.[v]?.fit) ? record[v].fit : [])), record?.swap?.id, record?.swap?.out];
+  for (const f of ids) {
+    const id = typeof f === 'string' ? itemOf?.(f) : undefined;
+    if (id !== undefined) out[id] = (out[id] ?? 0) + 1;
+  }
+  return out;
+}
+/** `held` { id: [in the bank, ever found] } for the game's own items in the holds when the backup was made; junk dropped. */
+function cleanHeld(held) {
+  const out = {};
+  if (!isObj(held)) return out;
+  for (const [id, x] of Object.entries(held).slice(0, HELD_MAX)) if (isId(id) && Array.isArray(x)) out[id] = [count(x[0]), count(x[1])];
+  return out;
+}
+/** Whether the game now goes on from the backup `then` (a vessel, and no fewer hexes travelled), rather than having lost it. */
+export function goesOn(now, then) {
+  const hexes = (r) => count(r?.landHexes) + count(r?.waterHexes);
+  return (now?.boat != null || now?.ship != null) && hexes(now) >= hexes(then);
+}
+/** `record` with its loose hold items set to `want` { id: qty }: less leaves the holds, more joins the first vessel's. */
+function withLoose(record, want) {
+  const left = { ...want };
+  const out = { ...record };
+  for (const v of VESSELS) {
+    if (!isObj(record[v])) continue;
+    const hold = [];
+    for (const e of Array.isArray(record[v].hold) ? record[v].hold : []) {
+      if (e.cargo !== undefined) { hold.push(e); continue; }
+      const qty = Math.min(count(e.qty), left[e.id] ?? 0);
+      if (qty > 0) { hold.push({ id: e.id, qty }); left[e.id] -= qty; }
+    }
+    out[v] = { ...record[v], hold };
+  }
+  const first = VESSELS.find((v) => isObj(out[v]));
+  if (first !== undefined) for (const [id, qty] of Object.entries(left)) if (qty > 0) {
+    const same = out[first].hold.find((e) => e.id === id && e.cargo === undefined);
+    if (same !== undefined) same.qty += qty; else out[first].hold.push({ id, qty });
+  }
+  return out;
+}
+
+
+// ---- what Folks hold, and the cairns ------------------------------------------------------------------------------------
+// A Folk's gear, its room and the tent depots are in Worker Folks' save, a dead Folk's cairn is in Voyage's. Worker Folks
+// settles its own side with the bank when it restores itself, but it knows nothing of the holds and the cairns: goods a
+// Folk held at the backup and that lie in either now would come back with that Folk and be there twice.
+
+/** Stacks or amounts by id, [{ id, qty | amount }] added into `out`. */
+const addUp = (out, list, field) => {
+  for (const x of Array.isArray(list) ? list : []) if (isObj(x) && isId(x.id) && count(x[field]) > 0) out[x.id] = (out[x.id] ?? 0) + count(x[field]);
+  return out;
+};
+const cairnsIn = (record) => (Array.isArray(record?.cairns) ? record.cairns.filter((c) => isObj(c) && typeof c.id === 'string') : []);
+
 /**
- * What a restore does to the bank and the shop: each item topped up to the backup's count (never doubled by a second
- * restore of the same code, never taking away what was gathered since), each purchase at least the backup's count.
- * `have` { items, buys } now. Returns { add: [[id, n]], buys: [[id, count]] }.
+ * What the crew in Worker Folks' own backup holds: { xp, folks: [id], items, coins, bank }, `bank` how many of those
+ * items the bank had then. Null for a record that can't be read.
+ */
+export function crewIn(body) {
+  let root;
+  try { root = JSON.parse(body?.record); } catch { return null; }
+  if (!isObj(root)) return null;
+  const items = {};
+  const coins = {};
+  const bump = (map, id, n) => { if (isId(id) && count(n) > 0) map[id] = (map[id] ?? 0) + count(n); };
+  const stacks = (room, sides) => { for (const side of sides) if (isObj(room?.[side])) for (const [id, e] of Object.entries(room[side])) bump(items, id, e?.qty); };
+  const folks = [];
+  for (const f of Array.isArray(root.folks) ? root.folks : []) {
+    if (!isObj(f) || typeof f.id !== 'string') continue;
+    folks.push(f.id);
+    if (isObj(f.loadout)) for (const e of Object.values(f.loadout)) if (isObj(e)) bump(items, e.id, Number.isInteger(e.qty) ? e.qty : 1);
+    stacks(f.room, ['haul', 'stock', 'town']);
+    if (isObj(f.room?.purse)) for (const [id, n] of Object.entries(f.room.purse)) bump(coins, id, n);
+  }
+  if (isObj(root.reserve)) for (const [id, n] of Object.entries(root.reserve)) bump(coins, id, n);
+  if (isObj(root.depots)) for (const d of Object.values(root.depots)) stacks(d?.room, ['haul', 'stock']);
+  const bank = {};
+  if (isObj(body.bank)) for (const [id, n] of Object.entries(body.bank)) bump(bank, id, n);
+  return { xp: Number.isFinite(body.xp) ? body.xp : 0, folks, items, coins, bank };
+}
+
+/**
+ * What Worker Folks' restore of the crew `then` over the crew `now` (both crewIn) does around it: { folks, made,
+ * madeCoins, bank, was }. `folks` the ids that come back; `made` and `madeCoins` { id: n } what they bring that the bank and
+ * your purse don't pay for, so it lies in a hold or a cairn now; `bank` { id: ±n } what that restore moves in the bank; `was` { id: n } the bank at the backup.
+ * A crew lost with its mod brings its goods back by right: nothing counts as made then. `coinOf(id)` your currency.
+ */
+export function crewShift(then, now, { bankOf, coinOf }) {
+  const out = { folks: then?.folks ?? [], made: {}, madeCoins: {}, bank: {}, was: then?.bank ?? {} };
+  if (then == null || now == null) return out;
+  const live = now.xp >= then.xp;
+  for (const id of new Set([...Object.keys(then.items), ...Object.keys(now.items)])) {
+    const bring = (then.items[id] ?? 0) - (now.items[id] ?? 0);
+    if (bring < 0) { out.bank[id] = -bring; continue; }
+    const have = count(bankOf(id));
+    const take = Math.max(0, Math.min(bring, have - (then.bank[id] ?? 0), have));
+    if (take > 0) out.bank[id] = -take;
+    if (live && bring > take) out.made[id] = bring - take;
+  }
+  if (live) for (const [id, n] of Object.entries(then.coins)) {
+    const bring = n - (now.coins[id] ?? 0);
+    const made = bring - Math.min(bring, count(coinOf(id)));
+    if (made > 0) out.madeCoins[id] = made;
+  }
+  return out;
+}
+
+/**
+ * The cairns a restore leaves standing. With Voyage lost, the backup's; one there now and not in it is `emptied` for you.
+ * While the game goes on, the ones there now: one collected since stays collected (`done`), one left since stays, except
+ * that of a Folk the restore brings back with what it held (`back`, `folks` the ids that come back).
+ */
+export function cairnPlan(then, now, { live, folks }) {
+  const old = cairnsIn(then);
+  const all = cairnsIn(now);
+  const had = new Set(old.map((c) => c.id));
+  const since = all.filter((c) => !had.has(c.id));
+  if (!live) return { cairns: old, done: [], back: [], emptied: since };
+  const there = new Set(all.map((c) => c.id));
+  const back = since.filter((c) => (folks ?? []).includes(c.folk));
+  return { cairns: all.filter((c) => !back.includes(c)), done: old.filter((c) => !there.has(c.id)), back, emptied: [] };
+}
+
+/**
+ * What a restore does to the bank, the holds and the shop. Nothing is doubled and nothing you have is lost:
+ * - Voyage's own items (the bank, the holds and the fittings together) end at the backup's count, or at what there is
+ *   now when that is more.
+ * - The game's own items are only moved. While the game goes on from the backup, a hold fills from what the bank and the
+ *   holds have now, and what was stowed since goes to the bank. When Voyage was lost (`have.lost`, or the game now
+ *   doesn't go on from it) the holds come back in full; only what was taken out of them since goes from the bank, as
+ *   far as `held` tells it from what was found since.
+ * - Each purchase is at least the backup's count.
+ * - The cairns are cairnPlan's. What one of a Folk that comes back holds goes to the bank and your purse, less what the
+ *   Folk brings back with it; so do goods stowed in a hold since that a Folk brings back.
+ *
+ * `have` { items, buys } Voyage's own now; with the holds: `record` the record now, `after` the backup's (loaded),
+ * `lost`, `bankOf(id)`, `foundOf(id)` (ever found), `known(id)` (an item the game has now), `fitItem(fitting)`,
+ * `crew` (crewShift, when all of Worker Folks is restored too; its bank moves counted in `items` and `bankOf`).
+ * Returns { add: [[id, n]] to the bank, take: [[id, n]] out of it, gone: [[id, n]] in the backup's holds and nowhere
+ * now, buys: [[id, count]], coins: [[currency id, n]] to pay out, cairns: { done, back } (cairnPlan), record: `after`
+ * with its holds and cairns settled }.
  */
 export function restorePlan(backup, have = {}) {
   const now = { items: isObj(have.items) ? have.items : {}, buys: isObj(have.buys) ? have.buys : {} };
+  const bankOf = (id) => (id in now.items || have.bankOf === undefined ? count(now.items[id]) : count(have.bankOf(id)));
+  const then = looseIn(have.after);
+  const held = looseIn(have.record);
+  const fitThen = fitted(have.after, have.fitItem);
+  const fitNow = fitted(have.record, have.fitItem);
+  const live = have.lost !== true && goesOn(have.record, have.after);
+  const want = { ...then };
+  const cairns = cairnPlan(have.after, have.record, { live, folks: have.crew?.folks });
+  const shut = {};
+  const purse = {};
+  for (const c of [...cairns.back, ...cairns.emptied]) { addUp(shut, c.items, 'qty'); addUp(purse, c.purse, 'amount'); }
   const add = [];
-  for (const [id, n] of Object.entries(backup.items)) {
-    const more = n - count(now.items[id]);
-    if (more > 0) add.push([id, more]);
+  const take = [];
+  const gone = [];
+  for (const id of new Set([...Object.keys(backup.items), ...Object.keys(then), ...Object.keys(held), ...Object.keys(fitThen), ...Object.keys(fitNow), ...Object.keys(shut)])) {
+    const inThen = then[id] ?? 0;
+    const inNow = held[id] ?? 0;
+    // An item of an expansion that is off can't be in the bank: it stays in a hold until it is on again.
+    if (have.known?.(id) === false) { if (inNow > inThen) want[id] = inNow; continue; }
+    const bank = bankOf(id);
+    // What a Folk brings back is no longer in its cairn, nor in the hold as far as the bank and the holds gained it.
+    const inCairns = shut[id] ?? 0;
+    const made = live ? count(have.crew?.made?.[id]) : 0;
+    const fromCairns = Math.min(inCairns, made);
+    const gained = count(bank + inNow - count(have.crew?.was?.[id]) - inThen);
+    const all = bank + inNow + inCairns - fromCairns - Math.min(inNow, made - fromCairns, gained);
+    let to;
+    if (id.startsWith('voyage:')) {
+      to = Math.max(all + (fitNow[id] ?? 0), count(backup.items[id]) + inThen + (fitThen[id] ?? 0)) - inThen - (fitThen[id] ?? 0);
+    } else if (live) {
+      want[id] = Math.min(inThen, all);
+      if (want[id] < inThen) gone.push([id, inThen - want[id]]);
+      to = all - want[id];
+    } else {
+      const [wasBank, wasFound] = backup.held?.[id] ?? [Infinity, 0];
+      const since = Math.max(0, count(have.foundOf?.(id)) - wasFound);
+      to = all - Math.min(inThen, Math.max(0, all - wasBank - since));
+    }
+    if (to > bank) add.push([id, to - bank]);
+    else if (to < bank) take.push([id, bank - to]);
   }
   const buys = [];
   for (const [id, n] of Object.entries(backup.buys)) if (n > count(now.buys[id])) buys.push([id, n]);
-  return { add, buys };
+  const coins = Object.entries(purse).map(([id, n]) => [id, n - Math.min(n, count(have.crew?.madeCoins?.[id]))]).filter(([, n]) => n > 0);
+  const record = isObj(have.after) ? { ...withLoose(have.after, want), cairns: cairns.cairns } : have.after;
+  return { add, take, gone, buys, coins, cairns: { done: cairns.done, back: cairns.back }, record };
 }
 
 // ---- the text code ----------------------------------------------------------------------------------------------
@@ -361,15 +598,25 @@ export async function decode(text, saveVersion) {
   if (s.startsWith(`${FOLKS_PREFIX}:`)) return { why: 'folks' };
   const m = /^VOYAGE-BACKUP:([zj]):([A-Za-z0-9+/=]+)$/.exec(s);
   if (m === null) return { why: 'notCode' };
+  const r = await unpack(m[1], m[2]);
+  return r.why === undefined ? open(r.sealed, saveVersion) : r;
+}
+/** A code's payload back to its sealed text: { sealed } or { why }. */
+async function unpack(kind, b64) {
   let bytes;
-  try { bytes = fromB64(m[2]); } catch { return { why: 'broken' }; }
-  if (m[1] === 'z') {
+  try { bytes = fromB64(b64); } catch { return { why: 'broken' }; }
+  if (kind === 'z') {
     if (!canZip()) return { why: 'cantUnzip' };
     try { bytes = await pipe(bytes, new DecompressionStream('deflate-raw'), MAX_UNPACKED); } catch { return { why: 'broken' }; }
   }
-  let sealed;
-  try { sealed = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return { why: 'broken' }; }
-  return open(sealed, saveVersion);
+  try { return { sealed: new TextDecoder('utf-8', { fatal: true }).decode(bytes) }; } catch { return { why: 'broken' }; }
+}
+/** The crew in Worker Folks' whole code (crewIn), only read to count its goods; null when it can't be. */
+export async function readCrew(code) {
+  const m = /^FOLKS-BACKUP:([zj]):([A-Za-z0-9+/=]+)$/.exec(cleanWhole(code) ?? '');
+  if (m === null) return null;
+  const r = await unpack(m[1], m[2]);
+  try { return r.why === undefined ? crewIn(JSON.parse(JSON.parse(r.sealed).body)) : null; } catch { return null; }
 }
 
 /** Whether a loaded file starts like a backup code, Voyage's or Worker Folks' (`decode` then says which). */

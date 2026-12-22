@@ -59,8 +59,10 @@ export function install(ctx, { state, EM, shipModel, helpLayout, rankName, short
     return r.events;
   };
   /** The stowaway aboard: { name, tier, portrait }, or undefined (none, or Worker Folks not there to hire it). */
+  let lastName; // the last one seen aboard, to name it when a Hire comes too late
   const stowaway = () => {
     const s = canHire() ? ev()?.stow : null;
+    if (s != null) lastName = s.name;
     return s == null ? undefined : { name: s.name, tier: EM.STOWAWAY_TIER, portrait: portrait() };
   };
   const seaAt = (h) => { const rec = state.recordAt?.(h); return rec !== undefined && shipModel.isSea(rec); };
@@ -98,7 +100,10 @@ export function install(ctx, { state, EM, shipModel, helpLayout, rankName, short
   const hire = () => {
     const s = stowaway();
     const api = folks();
-    if (s === undefined || api === undefined) return false;
+    if (s === undefined || api === undefined) {
+      if (lastName !== undefined) notify(t('MOD_VOY_STOW_NO_HIRE', { name: lastName }), 'danger');
+      return false;
+    }
     if (state.onAbyss?.() === true && state.folksMapOk?.() !== true) { notify(abyssLine(), 'danger'); return false; }
     const p = price();
     const r = api.hire(EM.STOWAWAY_TIER, { name: s.name, travel: 'with', source: 'voyage', share: EM.STOWAWAY_PRICE_SHARE });
@@ -109,10 +114,30 @@ export function install(ctx, { state, EM, shipModel, helpLayout, rankName, short
     redraw();
     return true;
   };
-  /** The popup when it climbs out: Hire, or Not now (it goes ashore where you next land; Hire stays on the page). */
+  /**
+   * The popup when it climbs out: Hire, or Not now (it goes ashore where you next land; Hire stays on the page). The
+   * popup may wait behind others: until it is answered the stowaway stays aboard (`asking`), and its `ask` stays in the
+   * save, so a reload asks again. What it shows is read as it opens.
+   */
+  let asking; // the save's stowaway whose question waits or is open
   const askStow = () => {
+    const who = ev()?.stow;
+    if (who == null || asking === who || stowaway() === undefined) return;
+    asking = who;
+    const here = () => ev()?.stow === who && stowaway() !== undefined;
+    const open = () => {
+      if (!here()) { asking = undefined; return; }
+      new Promise((answered) => { answered(popup()); }).then((r) => {
+        asking = undefined;
+        delete who.ask;
+        if (!r.isConfirmed) return;
+        if (here()) hire(); else notify(t('MOD_VOY_STOW_NO_HIRE', { name: who.name }), 'danger');
+      }).catch((e) => { asking = undefined; delete who.ask; log('stowaway popup failed', e); });
+    };
+    try { if (state.whenNoModal) state.whenNoModal(open, true); else open(); } catch (e) { asking = undefined; delete who.ask; log('stowaway popup failed', e); }
+  };
+  const popup = () => {
     const s = stowaway();
-    if (s === undefined) return;
     const p = price();
     const why = hireRefusal();
     // Hire and Not now as a band (build .386; the user, 21 Oct 2026: both options sat in one sentence): the price
@@ -122,7 +147,7 @@ export function install(ctx, { state, EM, shipModel, helpLayout, rankName, short
       { icon: gpIcon(), lead: t('MOD_VOY_STOW_HIRE_HEAD'), html: marked(t, 'MOD_VOY_STOW_HIRE_LINE', { rank: rank(), share: `${Math.round(EM.STOWAWAY_PRICE_SHARE * 100)}` }, { gp: gpMark(p ?? 0) }) + refusal },
       { icon: 'fa-anchor', lead: t('MOD_VOY_STOW_LATER_HEAD'), html: marked(t, 'MOD_VOY_STOW_LATER_LINE', {}, { name: mark.name(s.name) }) },
     ]);
-    const open = () => fire({
+    return fire({
       title: t('MOD_VOY_STOW_TITLE'),
       imageUrl: portrait() ?? hullPic(),
       html: helpLayout.msgHtml([marked(t, 'MOD_VOY_STOW_TEXT', {}, { name: mark.name(s.name) })]) + ways,
@@ -130,8 +155,7 @@ export function install(ctx, { state, EM, shipModel, helpLayout, rankName, short
       showCancelButton: true,
       confirmButtonText: t('MOD_VOY_STOW_HIRE', { name: s.name, gp: gpText(p ?? 0) }),
       cancelButtonText: t('MOD_VOY_STOW_LATER'),
-    }).then((r) => { if (r.isConfirmed) { try { hire(); } catch (e) { log('stowaway hire failed', e); } } });
-    try { if (state.whenNoModal) state.whenNoModal(open); else open(); } catch (e) { log('stowaway popup failed', e); }
+    });
   };
   /**
    * A voyage reached the stowaway's hex: it climbs out, if the vessel you are in and every vessel the rest of the
@@ -147,9 +171,10 @@ export function install(ctx, { state, EM, shipModel, helpLayout, rankName, short
     const taken = (folks()?.folks?.() ?? []).map((f) => f.name);
     const name = EM.stowawayName(Math.random(), taken);
     // Found offline (build .386: the replay put it ashore on the arrival second, so Hire never showed): it stays hidden
-    // until you are back, asks then, and only goes ashore on an online tick. `v` is the vessel it hides in (M2-13).
+    // until you are back, asks then, and only goes ashore on an online tick. `v` is the vessel it hides in (M2-13), `ask`
+    // stands until the question is answered.
     const off = offlineNow();
-    e.stow = { name, v: inV, ...(off ? { ask: true } : {}) };
+    e.stow = { name, v: inV, ask: true };
     log(`a stowaway climbs out: ${name}`);
     if (off) away(`<span class="text-warning">${esc(t('MOD_VOY_STOW_AWAY_HEAD'))}</span>: ${esc(t('MOD_VOY_STOW_AWAY', { name }))}`);
     else askStow();
@@ -161,10 +186,11 @@ export function install(ctx, { state, EM, shipModel, helpLayout, rankName, short
     ticks += 1;
     if (ticks < 20) return;
     ticks = 0;
-    const e = record()?.events;
+    const e = ev();
     if (e?.stow == null) return;
     if (!canHire() || offlineNow()) return;
-    if (e.stow.ask === true) { delete e.stow.ask; askStow(); return; }
+    // Not before its question is answered.
+    if (e.stow.ask === true) { askStow(); return; }
     if (state.clock?.running?.() === true || state.adrift?.isAdrift?.() === true) return;
     // On the Abyss it stays aboard: it can be hired once you are back on the world map.
     if (state.onAbyss?.() === true) return;

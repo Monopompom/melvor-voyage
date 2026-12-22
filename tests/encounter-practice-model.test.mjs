@@ -43,6 +43,14 @@ test('Press on doubles or halves the win it follows', () => {
   assert.equal(lost.battered, true);
 });
 
+test('Coin cards played in Press on come off what the fight would have paid', () => {
+  const args = { toll: 500, purse: 2000, gp: 10000 };
+  const { atWin } = reckon({ over: 'win', spent: 100, grabbed: 0, band: { nerve: 0, max: 10 }, def: {} }, args, R);
+  assert.equal(reckon({ over: 'presswin', spent: 100 }, args, R, atWin).net, 3900);
+  assert.equal(reckon({ over: 'presswin', spent: 350 }, args, R, atWin).net, 3650);
+  assert.equal(reckon({ over: 'presslose', spent: 350 }, args, R, atWin).net, 650);
+});
+
 test('what a loss would have owed counts in its cost', () => {
   const s = { over: 'lose', spent: 0, grabbed: 0, band: { nerve: 10, max: 10 }, def: {} };
   // nothing carried: the whole stake would be owed

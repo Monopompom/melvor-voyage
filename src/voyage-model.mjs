@@ -249,7 +249,7 @@ export const COMPASS_LEVELS = { steps: 10, name: 25, unknown: 80, time: 110 };
  * and `maps` (save v35) the treasure maps held and the prizes left guarded; both are checked where they are read.
  */
 export function defaultSave() {
-  return { v: SAVE_VERSION, landHexes: 0, waterHexes: 0, backfilled: false, boat: null, ship: null, shipChecked: false, stores: { food: 0, fuel: 0 }, kitGiven: false, unlockNotice: [], journal: emptyJournal(), navigator: false, visited: '', visitedBy: {}, sign: '', cargo: { boards: {}, runs: [] }, charted: '', chartedBy: {}, tasks: { boards: {}, cur: null, wait: 0 }, start: '', voyage: null, ending: null, adrift: null, adriftEnd: null, waiting: null, wind: 0, jobs: {}, walks: {}, couriers: {}, outposts: {}, folkTraits: {}, events: {}, gameMs: 0, enc: {}, supply: {}, spoil: {}, neverLoad: [], home: null, recent: [], receipts: [], slayer: { near: false, taken: {} }, pilotage: {}, routeBy: 'cheap', cairns: [], market: { p: {} }, happen: {}, maps: {}, swap: null, replans: 0, story: {} };
+  return { v: SAVE_VERSION, landHexes: 0, waterHexes: 0, backfilled: false, boat: null, ship: null, shipChecked: false, stores: { food: 0, fuel: 0 }, kitGiven: false, unlockNotice: [], journal: emptyJournal(), navigator: false, visited: '', visitedBy: {}, sign: '', cargo: { boards: {}, runs: [] }, charted: '', chartedBy: {}, tasks: { boards: {}, cur: null, wait: 0 }, start: '', voyage: null, ending: null, crossing: null, adrift: null, adriftEnd: null, waiting: null, wind: 0, jobs: {}, walks: {}, couriers: {}, outposts: {}, folkTraits: {}, events: {}, gameMs: 0, enc: {}, supply: {}, spoil: {}, neverLoad: [], home: null, recent: [], receipts: [], slayer: { near: false, taken: {} }, pilotage: {}, routeBy: 'cheap', cairns: [], market: { p: {} }, happen: {}, maps: {}, swap: null, replans: 0, story: {} };
 }
 
 /** The guide pages, in the order the journal lists them. Each is written the first time its rule matters. */
@@ -539,6 +539,8 @@ function clean(rec) {
     start: START_CHOICES.includes(rec.start) ? rec.start : 'game',
     voyage: plainObject(rec.voyage),
     ending: plainObject(rec.ending),
+    // A plan through the portal whose first voyage is under way (planner.mjs); a save without it has none.
+    crossing: cleanCrossing(rec.crossing),
     adrift: plainObject(rec.adrift),
     adriftEnd: plainObject(rec.adriftEnd),
     // A voyage waiting out a storm (build .386): { walk, name, chain, loads, until, from }, checked by voyage-clock.mjs
@@ -649,6 +651,16 @@ export function cleanRecentEntry(raw) {
   return out;
 }
 
+/**
+ * A plan through the portal under way: { to (the target, a recent entry), dir 'in' | 'out', began (the voyage to the
+ * portal, by its start), home? (the way home), m? 'abyss' (the map it goes to) }, or null.
+ */
+export function cleanCrossing(raw) {
+  const c = plainObject(raw);
+  const to = cleanRecentEntry(c?.to);
+  if (to === undefined || (c.dir !== 'in' && c.dir !== 'out') || !Number.isFinite(c.began)) return null;
+  return { to, dir: c.dir, began: c.began, ...(c.home === true ? { home: true } : {}), ...mapPart(c) };
+}
 /** Two destinations are one with the same action or area; without either, with the same name or hexes (a saved name changes with the language). */
 export const sameRecent = (a, b) => {
   const id = (e) => e.arrival?.actionId ?? e.arrival?.areaId;

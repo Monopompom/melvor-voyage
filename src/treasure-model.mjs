@@ -277,8 +277,23 @@ const coord = (x) => int(x, -512, 511);
 /** `{ m: 'abyss' }` for a thing on the Abyss, nothing for the world map's (a save from before the Abyss has no `m`). */
 const onMap = (x) => (x?.m === 'abyss' ? { m: 'abyss' } : {});
 /**
- * `record.maps` from the save: { n (maps read), held: [{ id, grade, q, r, m?, facts, dug, at }], left: [{ q, r, m?, grade,
- * band }], found, lost (counts for the Journal), dig?: { id, q, r, m?, start, end } (the one dig running) }. `m` is
+ * The guards left on prizes, each kept only while a map held leads to it: one with a map's `id` while that map is held;
+ * one from an older save (its place only) goes to the one map held that leads there, waits while several do, and is
+ * dropped when none does.
+ */
+export function ownGuards(left, held) {
+  const taken = new Set(left.map((x) => x.id).filter((id) => id !== undefined));
+  const out = [];
+  for (const x of left) {
+    if (x.id !== undefined) { if (held.some((m) => m.id === x.id)) out.push(x); continue; }
+    const mine = held.filter((m) => !taken.has(m.id) && m.grade === x.grade && m.q === x.q && m.r === x.r && m.m === x.m);
+    if (mine.length === 1) { taken.add(mine[0].id); out.push({ id: mine[0].id, ...x }); } else if (mine.length > 1) out.push(x);
+  }
+  return out;
+}
+/**
+ * `record.maps` from the save: { n (maps read), held: [{ id, grade, q, r, m?, facts, dug, at }], left: [{ id? (the map
+ * it guards), q, r, m?, grade, band }], found, lost (counts for the Journal), dig?: { id, q, r, m?, start, end } (the one dig running) }. `m` is
  * 'abyss' for a map read on the Abyss (its treasure, its dug hexes and its dig are there) and absent for the world map.
  */
 export function cleanMaps(raw) {
@@ -299,14 +314,15 @@ export function cleanMaps(raw) {
   const left = [];
   for (const x of Array.isArray(src.left) ? src.left : []) {
     if (x === null || typeof x !== 'object' || !coord(x.q) || !coord(x.r) || !GRADES.includes(x.grade) || typeof x.band !== 'string' || !WORD.test(x.band)) continue;
-    if (left.some((y) => y.q === x.q && y.r === x.r && y.m === onMap(x).m)) continue;
-    left.push({ q: x.q, r: x.r, ...onMap(x), grade: x.grade, band: x.band });
+    const id = typeof x.id === 'string' && WORD.test(x.id) ? x.id : undefined;
+    if (left.some((y) => y.id === id && y.q === x.q && y.r === x.r && y.m === onMap(x).m)) continue;
+    left.push({ ...(id === undefined ? {} : { id }), q: x.q, r: x.r, ...onMap(x), grade: x.grade, band: x.band });
     if (left.length >= LEFT_MAX) break;
   }
   const d = src.dig;
   const dig = d !== null && typeof d === 'object' && typeof d.id === 'string' && held.some((m) => m.id === d.id) && coord(d.q) && coord(d.r) && Number.isFinite(d.start) && Number.isFinite(d.end) && d.end >= d.start
     ? { id: d.id, q: d.q, r: d.r, ...onMap(d), start: d.start, end: d.end } : undefined;
-  const out = { n: int(src.n, 0, 1e9) ? src.n : 0, held, left, found: int(src.found, 0, 1e9) ? src.found : 0, lost: int(src.lost, 0, 1e9) ? src.lost : 0 };
+  const out = { n: int(src.n, 0, 1e9) ? src.n : 0, held, left: ownGuards(left, held), found: int(src.found, 0, 1e9) ? src.found : 0, lost: int(src.lost, 0, 1e9) ? src.lost : 0 };
   if (dig !== undefined) out.dig = dig;
   return out;
 }

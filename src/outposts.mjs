@@ -228,7 +228,11 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
         else if (step === 'stop') stopBuild(key, 'left');
         continue;
       }
-      if (api === undefined) continue;
+      if (api === undefined) {
+        // Worker Folks still coming up: wait. Turned off or gone, nobody is left to put it up: the Tent comes back.
+        if (state.folksApi?.() === undefined) stopBuild(key, 'left');
+        continue;
+      }
       const step = O.buildStep(o, key, api.folkById(o.build.folk), now());
       if (step === 'up') finishBuild(key);
       else if (step === 'stop') stopBuild(key, 'left');
@@ -393,7 +397,8 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
     const o = nearOne(key);
     const item = tentItem();
     if (o === undefined || item === undefined) return false;
-    if (provisions()) {
+    // With Provisions off too: a store filled while they were on is still yours.
+    if (o.food > 0 || o.fuel > 0) {
       const out = O.strike(state.stores.stores(), o, state.stores.capacity());
       state.stores.set(out.have.food, out.have.fuel);
     }
@@ -416,7 +421,7 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
     // behind (build .555).
     const lines = [esc(t(folksApi() === undefined ? 'MOD_VOY_OUTPOST_STRIKE_TEXT_NF' : 'MOD_VOY_OUTPOST_STRIKE_TEXT'))];
     const gone = [esc(t('MOD_VOY_OUTPOST_STRIKE_CAMP'))];
-    if (provisions() && (o.food > 0 || o.fuel > 0)) {
+    if (o.food > 0 || o.fuel > 0) {
       const out = O.strike(state.stores.stores(), o, state.stores.capacity());
       const lost = out.lost.food > 0 || out.lost.fuel > 0 ? out.lost : undefined;
       const back = { food: o.food - out.lost.food, fuel: o.fuel - out.lost.fuel };

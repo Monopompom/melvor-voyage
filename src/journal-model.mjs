@@ -281,6 +281,13 @@ export function notePort(journal, poi, deed, q, r, m) {
   return addPlace(journal, 'port', poi, q, r, m);
 }
 
+/** The port used at a hex, by its POI key, or undefined: a trade there belongs to the port's own page. */
+export function portAt(journal, q, r, m) {
+  const at = hexStr(q, r, m);
+  const key = Object.keys(journal.places).find((k) => k.startsWith('port|') && journal.places[k] === at);
+  return key === undefined ? undefined : key.slice('port|'.length);
+}
+
 /** The places of one kind: [{ id, q, r }] (with `m` on the Abyss), in the order they were met. */
 export function placesOf(journal, kind) {
   const out = [];
@@ -366,6 +373,8 @@ export const REVEAL_HOURS = 504;
 export const chartChance = (intervalMs) => (Number.isFinite(intervalMs) && intervalMs > 0 ? Math.min(1, intervalMs / (REVEAL_HOURS * 3600000)) : 0);
 /** Free charts reached at `level` and not used yet. */
 export const freeChartsLeft = (level, used, levels) => Math.max(0, levels.filter((l) => level >= l).length - used);
+/** True when the skill's levels reach an action, the abyssal one with it: what a chart may be spent on. */
+export const levelsMet = (action, skill) => (action.level ?? 1) <= (skill?.level ?? 1) && (action.abyssalLevel ?? 0) <= (skill?.abyssalLevel ?? 0);
 /** Charts an action. True when it was not charted yet. */
 export function chart(journal, actionId) {
   if (journal.charted.includes(actionId)) return false;

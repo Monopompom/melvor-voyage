@@ -550,9 +550,12 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
   const fishLevelWords = () => {
     try {
       if (!state.zonesOn?.() || state.zoneActionsHere(FISHING_ID).length > 0) return '';
-      const first = state.zoneActionsHere(FISHING_ID, { later: true })[0]?.level;
-      const have = game.fishing?.level ?? 0;
-      return Number.isFinite(first) && first > have ? ` <b class="text-warning">${esc(t('MOD_VOY_ADRIFT_WAY_FISH_LEVEL', { level: `${first}`, have: `${have}` }))}</b>` : '';
+      const first = state.zoneActionsHere(FISHING_ID, { later: true })[0];
+      if (first === undefined) return '';
+      // An Abyss fish asks for the abyssal level, where that is the one you are short of.
+      const need = state.actionReach(first, game.fishing);
+      const have = (need.abyssal ? game.fishing?.abyssalLevel : game.fishing?.level) ?? 0;
+      return !need.ok && need.level > have ? ` <b class="text-warning">${esc(t(need.abyssal ? 'MOD_VOY_ADRIFT_WAY_FISH_ABYSSAL' : 'MOD_VOY_ADRIFT_WAY_FISH_LEVEL', { level: `${need.level}`, have: `${have}` }))}</b>` : '';
     } catch { return ''; }
   };
   const goFishing = () => { try { state.openPage(game.pages.getObjectByID(FISHING_ID)); } catch (e) { log('fishing page failed', e); } };

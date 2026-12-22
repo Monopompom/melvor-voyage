@@ -243,3 +243,14 @@ test('fittings: a locked slot names the first hull that opens it', () => {
   assert.equal(slotOpener('brig', 4, 79, false), 'galleon');
   assert.deepEqual(hullLadder('longboat'), ['dinghy', 'longboat']);
 });
+
+test('a change in progress reads back for every slot of every hull, the slot from level 80 too', async () => {
+  const { SLOTS, SLOTS_MAX } = await import('../src/fittings-model.mjs');
+  for (const hull of Object.keys(SLOTS)) {
+    const n = slotsOf(hull, 120);
+    assert.ok(n <= SLOTS_MAX, hull);
+    const s = { vessel: 'ship', slot: n - 1, id: 'stove', end: 1000 };
+    assert.deepEqual(cleanSwap(s), s, `${hull}, slot ${n - 1}`);
+  }
+  assert.equal(cleanSwap({ vessel: 'ship', slot: SLOTS_MAX, id: 'stove', end: 1000 }), null);
+});

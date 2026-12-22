@@ -364,7 +364,7 @@ export function install(ctx, { state, decimal, log }) {
     if (ui.hint && !ui.toss) best = E.aiPick(s);
     const mixedN = E.SUITS.filter((k) => (s.suits[k] || 0) > 0).length;
     const suits = E.SUITS.map((k) => `<span class="voyage-enc-suitc voyage-enc-s-${k}" data-n="${Math.min(s.suits[k] || 0, 3)}" title="${esc(t(E.comboKey(k, (s.suits[k] || 0) < 2 ? 2 : 3)))}">${fa(SUIT_ICON[k])}${s.suits[k] || 0}</span>`).join('')
-      + `<span class="voyage-enc-suitc" data-n="${Math.min(3, mixedN)}" title="${esc(`${t(E.comboKey('mixed', 3))} · ${t(E.comboKey('mixed', 4))}`)}">${fa('fa-th-large')}${esc(t('MOD_VOY_ENC_SUITS_N', { n: `${mixedN}` }))}</span>`;
+      + `<span class="voyage-enc-suitc" data-n="${Math.min(3, mixedN)}" title="${esc(`${t(E.comboKey('mixed', 3))} · ${t(E.comboKey('mixed', 4))}`)}">${fa('fa-th-large')}${esc(t(mixedN === 1 ? 'MOD_VOY_ENC_SUITS_ONE' : 'MOD_VOY_ENC_SUITS_N', { n: `${mixedN}` }))}</span>`;
     const run = s.chain.slice(-2).map((x) => (x.round < s.round ? t('MOD_VOY_ENC_LAST_ROUND', { name: t(E.cardKey(x.id)) }) : t(E.cardKey(x.id)))).join(' → ');
     const lt = s.lastTrick && s.lastTrick.round === s.round ? s.lastTrick : null;
     const ltT = lt ? E.TRICKS[lt.id] : null;

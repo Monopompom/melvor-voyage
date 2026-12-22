@@ -175,6 +175,8 @@ export function grantsFor(s, id) {
 const isStep = (id) => WEEK.includes(id) || ACT1.includes(id) || ACT2.includes(id) || ACT3.includes(id);
 /** Grants waiting for bank room, at most (an act's pays and the next one's can overlap). */
 export const PEND_MAX = 32;
+/** A grant that failed (not one a full bank held back) is tried again this many times, then let go. */
+export const TRIES_MAX = 10;
 const int = (n, max) => (Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), max) : 0);
 
 /** A save's story record, cleaned: unknown keys and bad values dropped, a missing record made new. */
@@ -203,7 +205,8 @@ export function cleanStory(raw) {
 }
 
 function okGrant(g) {
-  if (g === null || typeof g !== 'object') return false;
+  if (g === null || typeof g !== 'object' || int(g.tries, TRIES_MAX) >= TRIES_MAX) return false;
+  if (typeof g.card === 'string' || typeof g.chart === 'string') return true;
   if (typeof g.item === 'string') return int(g.n, 1e6) > 0;
   return int(g.gp, 1e9) > 0;
 }
@@ -452,7 +455,7 @@ export function setPass(story, taskId) {
   return s;
 }
 
-/** Grants that could not be paid now (a full bank), kept to pay later. */
+/** Grants that could not be paid now (a full bank, or one that failed: its `tries` counted), kept to pay later. */
 export function queue(story, grants) {
   const s = copy(story);
   s.pend = [...s.pend, ...grants.filter(okGrant)].slice(0, PEND_MAX);

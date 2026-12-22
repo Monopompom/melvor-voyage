@@ -112,18 +112,32 @@ test('maps held from the save: bad entries dropped, at most five, a dig only for
     n: 9, found: 2, lost: 1,
     held: [good, { ...good }, { ...good, id: 'm2', grade: 4 }, { ...good, id: 'm3', facts: [{ k: 'what' }] }, { ...good, id: 'bad id' },
       ...[4, 5, 6, 7, 8].map((i) => ({ ...good, id: `m${i}` }))],
-    left: [{ q: 1, r: 2, grade: 3, band: 'corsairs' }, { q: 1, r: 2, grade: 3, band: 'corsairs' }, { q: 0, r: 0, grade: 3, band: '<b>' }],
+    left: [{ q: 3, r: -4, grade: 2, band: 'corsairs', id: 'm1' }, { q: 3, r: -4, grade: 2, band: 'corsairs', id: 'm1' }, { q: 1, r: 2, grade: 3, band: 'corsairs' }, { q: 0, r: 0, grade: 3, band: '<b>' }],
     dig: { id: 'm1', q: 3, r: -4, start: 10, end: 20 },
   };
   const m = T.cleanMaps(raw);
   assert.deepEqual(m.held.map((x) => x.id), ['m1', 'm4', 'm5', 'm6', 'm7']);
   assert.deepEqual(m.held[0].dug, [[1, 1], [2, 2]]);
-  assert.deepEqual(m.left, [{ q: 1, r: 2, grade: 3, band: 'corsairs' }]);
+  assert.deepEqual(m.left, [{ id: 'm1', q: 3, r: -4, grade: 2, band: 'corsairs' }], 'one a map, and none that no map held leads to');
   assert.deepEqual(m.dig, { id: 'm1', q: 3, r: -4, start: 10, end: 20 });
   assert.deepEqual([m.n, m.found, m.lost], [9, 2, 1]);
   assert.equal(T.cleanMaps({ ...raw, dig: { ...raw.dig, id: 'm9' } }).dig, undefined, 'a dig for a map not held goes');
   assert.deepEqual(T.cleanMaps(null), { n: 0, held: [], left: [], found: 0, lost: 0 });
   assert.deepEqual(T.cleanMaps('junk'), { n: 0, held: [], left: [], found: 0, lost: 0 });
+});
+
+test('a guard belongs to its map: an older save\'s goes to the one map that leads there', () => {
+  const facts = [{ k: 'class', t: 'grasslands' }];
+  const map = (id, over = {}) => ({ id, grade: 3, q: 3, r: 4, facts, dug: [], at: 0, ...over });
+  const old = { q: 3, r: 4, grade: 3, band: 'smugglers' };
+  const ids = (held, left) => T.cleanMaps({ held, left }).left.map((x) => x.id);
+  assert.deepEqual(ids([map('m1'), map('m2', { q: 9 })], [old]), ['m1']);
+  assert.deepEqual(ids([map('m1'), map('m2')], [old]), [undefined], 'two maps lead there: it waits');
+  assert.deepEqual(ids([map('m1', { m: 'abyss' })], [old]), [], 'the other map\'s hex is another place');
+  assert.deepEqual(ids([map('m1'), map('m2')], [{ ...old, id: 'm1' }, { ...old, id: 'm2' }]), ['m1', 'm2'], 'two maps to one hex, a guard each');
+  assert.deepEqual(ids([map('m2')], [{ ...old, id: 'm1' }]), [], 'its map gone, it goes');
+  const both = T.cleanMaps({ held: [map('m1'), map('m2')], left: [old] });
+  assert.deepEqual(T.ownGuards(both.left, both.held.slice(1)).map((x) => x.id), ['m2'], 'one of the two over: the other\'s');
 });
 
 test('a dig: the right hex finds it, a wrong one is nothing, the third wrong one ends the map', () => {
@@ -195,7 +209,7 @@ test('the save keeps a map\'s map: an Abyss map, its dig and its guarded prize k
   const facts = [{ k: 'class', t: 'grasslands' }];
   const clean = T.cleanMaps({
     n: 2,
-    held: [{ id: 'm1', grade: 1, q: 3, r: 4, facts, dug: [], at: 0 }, { id: 'm2', grade: 3, q: 3, r: 4, m: 'abyss', facts, dug: [[1, 1]], at: 0 }],
+    held: [{ id: 'm1', grade: 3, q: 3, r: 4, facts, dug: [], at: 0 }, { id: 'm2', grade: 3, q: 3, r: 4, m: 'abyss', facts, dug: [[1, 1]], at: 0 }],
     left: [{ q: 3, r: 4, grade: 3, band: 'pirates' }, { q: 3, r: 4, m: 'abyss', grade: 3, band: 'pirates' }, { q: 3, r: 4, m: 'abyss', grade: 3, band: 'pirates' }],
     dig: { id: 'm2', q: 5, r: 5, m: 'abyss', start: 1, end: 2 },
   });

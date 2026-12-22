@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COURIERS_MAX, STOPS_MAX, LOOK_MS, STANDING_MS, ROADS_KEPT, ROAD_MAX, keptReport, advance, afterStop, atLegEnd, cleanCourier, cleanCouriers, cleanStop, hexOf, nearestBank, newCourier, nextLive, retire,
-  roadToStop, routeProblem, sameStop, startLeg, walkOn, addStop, moveStop, previewRoute, removeStop, stopsAt,
+  roadToStop, routeProblem, sameStop, startLeg, resume, walkOn, addStop, moveStop, previewRoute, removeStop, stopsAt,
   PACKET_HEX_MS, packetFare, land, sail, crossingAt, crossingAhead, stretchSteps,
   routeOf, routeServes, couriersServing, carrierOf, carriersOf, LICENCE_ID, CONTRACTS_ID, ABYSS_LICENCE_ID, ABYSS_CONTRACTS_ID, licencesFor, contractsFor, inputStops, loadFull, INPUT_BANK_SHARE, capInputs,
   folkKey, depotKey, noteStop, roundTime, roundFare, routeParts, folkPart, faresPerHour, SHEET_SWIPE_MIN, sheetSwipe,
@@ -17,6 +17,20 @@ const depot = (key) => ({ kind: 'depot', key });
 const dist = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
 const step = (q, r, ms = 100) => ({ q, r, cls: 'grasslands', ms });
 const route = () => [bank(0, 0), folk('a'), depot('t'), folk('b')];
+
+test('back on the job away from the bank stop it was packing at, a courier tops up on its way instead of waiting for good', () => {
+  const c = { ...newCourier(route(), { q: 0, r: 0 }), packing: true, topping: undefined };
+  const there = resume(c, { q: 0, r: 0 });
+  assert.equal(there.packing, true, 'still at the stop: it goes on packing');
+  const away = resume(c, { q: 5, r: 5 });
+  assert.equal(away.packing, undefined);
+  assert.equal(away.topping, true);
+  assert.deepEqual([hexOf(away), away.road], [{ q: 5, r: 5 }, []]);
+  // Nothing to load where it stands: it walks on.
+  const at = walkOn(away, 100, { stopHex: (s) => (s.kind === 'bank' ? s : undefined), road: () => [step(4, 5), step(3, 5)], visit: () => ({}), distance: dist, pack: () => undefined, topUp: (p) => p });
+  assert.equal(at.wait, '');
+  assert.deepEqual(hexOf(at.courier), { q: 4, r: 5 });
+});
 
 test('the route sheet folds on a swipe down and opens on a swipe up; a tap or a sideways move changes nothing', () => {
   assert.deepEqual(sheetSwipe(0, SHEET_SWIPE_MIN, false), { moved: true, folded: true });
@@ -875,4 +889,81 @@ test('carriersOf lists every courier serving both Folks (one per map, say); carr
   assert.deepEqual(carriersOf(list, 'a', 'b', none), ['w', 'x']);
   assert.equal(carrierOf(list, 'a', 'b', none), 'w');
   assert.deepEqual(carriersOf(undefined, 'a', 'b', none), []);
+});
+
+// ---- the first pack, an eaten-up pack, a deleted route, the nearest bank ---------------------------------------------
+
+const line = (from, to) => {
+  const d = Math.sign(to.q - from.q);
+  return Array.from({ length: Math.max(0, Math.abs(to.q - from.q)) }, (_, i) => ({ q: from.q + d * (i + 1), r: 0, cls: 'grass', ms: 10 }));
+};
+const roads = { stopHex: (s) => (s.kind === 'bank' ? { q: s.q, r: s.r } : undefined), road: line, distance: hexDist, visit: () => ({}) };
+
+test('an eaten-up pack is still a pack after a save, so it is topped up on the way', () => {
+  const c = { ...newCourier([portA, { kind: 'bank', q: 9, r: 0 }], { q: 3, r: 0 }), next: 1, topping: undefined, pack: { food: 0, fuel: 0 } };
+  assert.deepEqual(cleanCourier(c).pack, { food: 0, fuel: 0 });
+  assert.equal(cleanCourier({ ...c, pack: {} }).pack, undefined, 'junk is none');
+  let asked = 0;
+  walkOn(cleanCourier(c), 20, { ...roads, eat: (p) => p, topUp: (p) => { asked += 1; return p; } });
+  assert.ok(asked > 0, 'where it can load it is asked again');
+});
+
+test('a new courier packs before its first leg where it can load, and waits there for its food', () => {
+  const c = newCourier([{ kind: 'bank', q: 5, r: 0 }, portA], { q: 0, r: 0 });
+  assert.deepEqual(cleanCourier(c), c);
+  const eat = (p) => ({ food: Math.max(0, p.food - 1), fuel: 0 });
+  const waits = walkOn(c, 20, { ...roads, eat, topUp: () => undefined });
+  assert.equal(waits.wait, 'food');
+  assert.equal(waits.entered.length, 0, 'not a hex on nothing');
+  const goes = walkOn(waits.courier, 20, { ...roads, eat, topUp: (p, at) => (hexOf(at).q === 0 ? { food: 5, fuel: 0 } : p) });
+  assert.equal(goes.entered.length, 2);
+  assert.equal(goes.courier.pack.food, 3);
+  // Away from any place to load it sets off as it is; with Provisions off there is nothing to pack.
+  assert.equal(walkOn(c, 20, { ...roads, eat, topUp: (p) => p }).entered.length, 2);
+  assert.equal(walkOn(c, 20, roads).entered.length, 2);
+});
+
+test('an older save with no pack walks on with an empty one', () => {
+  const { pack, topping, ...old } = newCourier([{ kind: 'bank', q: 5, r: 0 }, portA], { q: 0, r: 0 });
+  assert.equal(walkOn(old, 20, { ...roads, eat: (p) => p, topUp: () => undefined }).wait, 'food');
+});
+
+test('a deleted route waits for no food and ends only at a bank', () => {
+  const c = { ...newCourier([portA, { kind: 'bank', q: 5, r: 0 }], { q: 2, r: 0 }), next: 1, topping: true, packing: true };
+  const gone = retire(c, hexDist);
+  assert.equal(gone.topping, undefined);
+  assert.equal(gone.packing, undefined);
+  // One saved while it was still waiting is let go as well, and it never asks for food again.
+  const old = { ...gone, topping: true };
+  const out = walkOn(old, 100, { ...roads, eat: (p) => p, topUp: () => undefined });
+  assert.equal(out.wait, '');
+  assert.equal(out.done, true);
+  // Heading for a Folk (a save from before): it is no stop of its own any more.
+  const seen = [];
+  const folk = { ...retire(newCourier([{ kind: 'folk', id: 'a' }, { kind: 'bank', q: 6, r: 0 }], { q: 0, r: 0 }), hexDist), next: 0 };
+  const end = walkOn(folk, 1000, { ...roads, stopHex: (s) => (s.kind === 'folk' ? { q: 1, r: 0 } : s), visit: (s) => { seen.push(s.kind); return {}; } });
+  assert.deepEqual(seen, ['bank']);
+  assert.equal(end.done, true);
+});
+
+test('the nearest bank stop is the one with the quickest way, not the nearest on the map', async () => {
+  const { nearestBank, wayMsBy } = await import('../src/courier-model.mjs');
+  const near = { kind: 'bank', q: 3, r: 0 };
+  const far = { kind: 'bank', q: -5, r: 0 };
+  const stops = [near, { kind: 'folk', id: 'a' }, far];
+  let searches = 0;
+  const way = wayMsBy({ ...roads, road: (from, to) => { searches += 1; return to.q > 0 ? undefined : line(from, to); } });
+  assert.equal(nearestBank(stops, { q: 0, r: 0 }, hexDist), 0);
+  assert.equal(nearestBank(stops, { q: 0, r: 0 }, hexDist, way), 2, 'no road to the near one');
+  assert.equal(nearestBank(stops, { q: 0, r: 0 }, hexDist, () => undefined), 0, 'no way to either: the map decides');
+  searches = 0;
+  assert.equal(nearestBank([near, { kind: 'folk', id: 'a' }], { q: 0, r: 0 }, hexDist, way), 0);
+  assert.equal(searches, 0, 'the only bank stop needs no search');
+  assert.equal(retire({ ...newCourier(stops, { q: 0, r: 0 }) }, hexDist, way).next, 2);
+});
+
+test('healing on the road leaves the food the rest of the way needs', () => {
+  assert.equal(roadHeal({ food: 100 }, { food: 20, fuel: 0 }, 50, 100, 61).heal, 0);
+  assert.equal(roadHeal({ food: 100 }, { food: 20, fuel: 0 }, 50, 100, 60).heal, 3);
+  assert.equal(roadHeal({ food: 40 }, { food: 20, fuel: 0 }, 50, 100).heal, 3, 'with nothing to keep, as before');
 });

@@ -8,7 +8,8 @@
 // The pure part is src/places-model.mjs.
 //
 // Two maps (the Abyss): every row keeps its map (`m`). A place on the other map is listed with that map's name for a
-// distance; its name can't show it (the map can't be switched from here), but Plan plans the voyage through the portal.
+// distance; its name can't show it (the map can't be switched from here) and says so, but Plan plans the voyage through
+// the portal.
 
 const OPEN_KEY = 'voyage-places-open';
 const PHONE = '(max-width: 575.98px)';
@@ -144,9 +145,13 @@ export function install(ctx, { state, PM, terrainMod, log }) {
   };
 
   /** Centres the map on a hex and selects it, as a tap on it does, so the game's overview offers Travel. */
-  const show = (q, r, m) => {
+  const show = (q, r, m, name) => {
     const hex = liveHex(q, r, m);
-    if (hex === undefined) return;
+    if (hex === undefined) {
+      const map = otherName(terrainMod.at({ q, r }, m)) ?? '';
+      if (map !== '') { try { game.notifications.createInfoNotification('voyage:places', t('MOD_VOY_PLACES_OTHER_MAP', { name, map }), ctx.getResourceUrl('assets/icon.webp')); } catch (e) { log('places notice failed', e); } }
+      return;
+    }
     try { state.ship?.centreOn?.(hex); } catch (e) { log('places: centre failed', e); }
     try { if (!hex.isSelected && !hex.isPlayerHere) game.cartography.onHexTap(hex); } catch (e) { log('places: select failed', e); }
     // On a phone the card covers the screen: it folds away to show the place.
@@ -173,7 +178,7 @@ export function install(ctx, { state, PM, terrainMod, log }) {
     const p = el.closest('[data-places-plan]');
     if (p !== null) { e.preventDefault(); plan(p); return; }
     const s = el.closest('.voyage-places-show');
-    if (s !== null) { e.preventDefault(); show(Number(s.dataset.placesQ), Number(s.dataset.placesR), s.dataset.placesM === 'abyss' ? 'abyss' : undefined); }
+    if (s !== null) { e.preventDefault(); show(Number(s.dataset.placesQ), Number(s.dataset.placesR), s.dataset.placesM === 'abyss' ? 'abyss' : undefined, s.querySelector('.voyage-places-name')?.textContent.trim() ?? ''); }
   }
 
   // A move, a survey, a camp pitched or a port found redraws the open card (only when its text changed).

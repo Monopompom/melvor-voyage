@@ -11,7 +11,7 @@ export const GP_PER_HEX = 120;
 export const XP_PER_HEX = 25;
 /** The goods are paid at twice their sell price (the user: "so there is a profit in crafting those leather gloves"). */
 export const GOODS_PAY = 2;
-/** Packed cargo sold off at a harbour board fetches this share of what delivering it would pay. */
+/** Packed cargo sold off at a harbour board fetches this share of what delivering it would pay, never more than late (salePer). */
 export const SALE_SHARE = 0.2;
 /** Boards refresh once a Township season: 72 hours. */
 export const SEASON_MS = 72 * 3600 * 1000;
@@ -429,10 +429,17 @@ export function deliver(hold, run, now) {
   return { hold: hold.filter((e) => e.cargo !== run.id), k, gp: k * (late ? latePer(run) : run.gp), xp: late ? 0 : k * run.xp, late };
 }
 
-/** Sells a run's packed cargo off at a harbour board: { hold, k, gp } at SALE_SHARE of the pay. */
+/**
+ * What a sack or crate fetches sold off at a harbour board: SALE_SHARE of its pay, and never more than it would pay
+ * late. The pay counts the hexes, so on a long lane a fifth of it was many times the goods' worth: cheap goods packed
+ * and given up at the port they were posted at paid without a voyage, and giving a late run up beat delivering it.
+ */
+export const salePer = (run) => Math.min(Math.round(run.gp * SALE_SHARE), latePer(run));
+
+/** Sells a run's packed cargo off at a harbour board: { hold, k, gp }, each at salePer. */
 export function sellOff(hold, run) {
   const k = inHold(hold, run.id);
-  return { hold: hold.filter((e) => e.cargo !== run.id), k, gp: Math.round(k * run.gp * SALE_SHARE) };
+  return { hold: hold.filter((e) => e.cargo !== run.id), k, gp: k * salePer(run) };
 }
 
 export const finished = (run) => run.done >= run.n;
@@ -470,6 +477,16 @@ export function cleanCargo(c) {
   }
   if (Array.isArray(c.runs)) out.runs = c.runs.map(cleanRun).filter((r) => r !== undefined && !finished(r)).slice(0, MAX_RUNS);
   return out;
+}
+/**
+ * The runs with what is truly packed of each: the containers delivered and those in the holds now (`aboard`, all holds'
+ * entries). One thrown overboard or taken is not packed any more, so it can be loaded again and the run finished.
+ */
+export function recount(runs, aboard) {
+  return runs.map((r) => {
+    const packed = Math.min(r.n, r.done + inHold(aboard, r.id));
+    return packed === r.packed ? r : { ...r, packed };
+  });
 }
 /** A hold entry that is packed cargo: one container of a run. */
 export const isCargo = (e) => e !== null && typeof e === 'object' && str(e.cargo) && CONTAINERS.includes(e.c);

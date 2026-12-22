@@ -26,20 +26,31 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
   const WHOLE_WHY = { newer: 'MOD_VOY_RESTORE_WHOLE_WHY_NEWER', old: 'MOD_VOY_RESTORE_WHOLE_WHY_OLD', unavailable: 'MOD_VOY_RESTORE_WHOLE_WHY_UNAVAILABLE' };
   const when = (at) => { try { return new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); } catch { return new Date(at).toISOString(); } };
   const level = (xp) => { try { return exp.xpToLevel(xp); } catch { return 1; } };
+  /** The abyssal level of an abyssal XP, or undefined where the game can't say. */
+  const abyssalLevel = (xp) => { try { const n = abyssalExp.xpToLevel(xp); return Number.isFinite(n) ? n : undefined; } catch { return undefined; } };
   const nameOf = (id, list) => { try { return list.getObjectByID(id)?.name ?? id; } catch { return id; } };
-  /** A refusal or a failure: one sentence under the Swal sign, OK green, as the mod's other refusals (gate, fog). */
+  /** A refusal or a failure: a sentence (or a few) under the Swal sign, OK green, as the mod's other refusals (gate, fog). */
   const tell = (title, line, icon = 'info', button = 'MOD_VOY_BUTTON_OK') => SwalLocale.fire({
-    customClass: swalClass(SWAL_CLASS), icon, title, html: helpLayout.msgHtml([esc(line)]), confirmButtonText: t(button), didRender: state.popupDidRender,
+    customClass: swalClass(SWAL_CLASS), icon, title, html: helpLayout.msgHtml([line].flat().map(esc)), confirmButtonText: t(button), didRender: state.popupDidRender,
   });
 
   // ---- the popups' look: the help bands, a heading each, amber-edged where something is lost (help-layout.mjs) -----
   const H = helpLayout;
   const num = (n) => { try { return numberWithCommas(Math.floor(n)); } catch { return `${Math.floor(n)}`; } };
   const count = (n, one, many) => t(n === 1 ? one : many, { n: num(n) });
+  /** The abyssal level and the skill tree in a backup that has them. */
+  const treeRows = (b) => {
+    const rows = [];
+    const lv = b.abyssalXP > 0 ? abyssalLevel(b.abyssalXP) : undefined;
+    if (lv !== undefined) rows.push({ cells: [t('MOD_VOY_BACKUP_ROW_ABYSSAL_LEVEL'), num(lv)] });
+    if ((b.nodes?.length ?? 0) > 0) rows.push({ cells: [t('MOD_VOY_BACKUP_ROW_TREE'), count(b.nodes.length, 'MOD_VOY_BACKUP_NODES_ONE', 'MOD_VOY_BACKUP_NODES')] });
+    return rows;
+  };
   /** What a backup holds, as label and value rows: level, items, purchases, and Folks when it has Worker Folks' half. */
   const holdsRows = (b) => {
     const rows = [
       { cells: [t('MOD_VOY_BACKUP_ROW_LEVEL'), num(level(b.xp))] },
+      ...treeRows(b),
       { cells: [t('MOD_VOY_BACKUP_ROW_ITEMS'), count(Object.keys(b.items).length, 'MOD_VOY_BACKUP_KIND', 'MOD_VOY_BACKUP_KINDS')] },
       { cells: [t('MOD_VOY_BACKUP_ROW_BUYS'), num(Object.keys(b.buys).length)] },
     ];
@@ -68,12 +79,59 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
     try { for (const [p, n] of game.shop.upgradesPurchased) if (p.namespace === 'voyage') out[p.id] = n; } catch (e) { log('backup: shop read failed', e); }
     return out;
   };
+  /** An item's count in the bank, how many were ever found, and whether the game has it now (an expansion can be off). */
+  const itemOf = (id) => { try { return game.items.getObjectByID(id); } catch { return undefined; } };
+  const bankOf = (id) => { const it = itemOf(id); try { return it === undefined ? 0 : game.bank.getQty(it); } catch { return 0; } };
+  const foundOf = (id) => { const it = itemOf(id); try { return it === undefined ? 0 : game.stats.itemFindCount(it); } catch { return 0; } };
+  /** What the bank and the finds say of the game's own items in the holds (backup-model restorePlan's `held`). */
+  const heldNow = (record) => Object.fromEntries(Object.keys(B.looseIn(record)).filter((id) => !id.startsWith('voyage:')).map((id) => [id, [bankOf(id), foundOf(id)]]));
+  /** The skill's tree (Into the Abyss), or undefined. */
+  const treeOf = (s) => { try { return s.hasAbyssalLevels === true ? s.skillTrees?.getObjectByID('voyage:Abyssal') : undefined; } catch { return undefined; } };
+  /** The abyssal XP and the bought nodes now; nothing without Into the Abyss. */
+  const abyssalNow = (s) => { const tree = treeOf(s); return tree === undefined ? {} : { abyssalXP: s.abyssalXP, nodes: tree.unlockedNodes.map((n) => n.id) }; };
+  /** Both back as the backup has them; a backup without them (made before they were kept) leaves them alone. */
+  const writeAbyssal = (s, b) => {
+    const tree = treeOf(s);
+    if (tree === undefined || b.abyssalXP === null) return;
+    s.setAbyssalXP(b.abyssalXP);
+    const nodes = [];
+    tree.nodes.forEach((n) => nodes.push({ id: n.id, cost: n.costs?.points ?? 0, parents: (n.parents ?? []).map((p) => p.id) }));
+    const plan = B.treePlan(b.nodes, nodes, s.abyssalLevel);
+    tree.nodes.forEach((n) => { n.isUnlocked = false; });
+    tree.unlockedNodes.length = 0;
+    for (const id of plan.nodes) { const n = tree.nodes.getObjectByID(id); n.isUnlocked = true; tree.unlockedNodes.push(n); }
+    // The level just set may have given points of its own: the plan's count is the whole of them.
+    tree._points = plan.points;
+    s.computeProvidedStats(true);
+    log(`backup restored the skill tree: abyssal level ${s.abyssalLevel}, ${plan.nodes.length} nodes, ${plan.points} points free`);
+  };
+  /**
+   * What a restore of `b` does to the bank, the holds and the shop. `lost`: Voyage's block was missing, not older.
+   * `crew` what restoring all of Worker Folks does around it (backup-model crewShift), and `ahead` true while that is
+   * still to come: the bank is then read as it will be.
+   */
+  const planOf = (b, after, { lost = false, crew, ahead = false } = {}) => B.restorePlan(b, {
+    items: ahead ? B.counts(Object.fromEntries([...new Set([...Object.keys(bankItems()), ...Object.keys(crew?.bank ?? {})])].map((id) => [id, bankOf(id) + (crew?.bank[id] ?? 0)]))) : bankItems(),
+    buys: shopBuys(), record: skill()?.record, after, crew, foundOf,
+    bankOf: (id) => bankOf(id) + (ahead ? crew?.bank[id] ?? 0 : 0),
+    lost: lost || (b.name !== '' && b.name !== game.characterName),
+    known: (id) => itemOf(id) !== undefined,
+    fitItem: (f) => state.fittingsModel?.itemIdOf?.(f),
+  });
   /** Worker Folks when it is loaded and new enough, else undefined. */
   const folksApi = () => { try { return state.folksApi?.(); } catch { return undefined; } };
   /** Worker Folks when it makes and restores its own backups (API 8: backup, restorePlan, restore), else undefined. */
   const wholeApi = () => {
     const api = folksApi();
     return api !== undefined && api.version >= 8 && ['backup', 'restorePlan', 'restore'].every((k) => typeof api[k] === 'function') ? api : undefined;
+  };
+  /** What restoring all of Worker Folks (`code`) will do around it (backup-model crewShift), or undefined when it can't be read. */
+  const crewShift = async (wa, code) => {
+    try {
+      const [then, r] = [await B.readCrew(code), await wa.backup()];
+      const now = r?.ok === true ? await B.readCrew(r.code) : null;
+      return B.crewShift(then, now, { bankOf, coinOf: (id) => { try { return game.currencies.getObjectByID(id)?.amount ?? 0; } catch { return 0; } } });
+    } catch (e) { log('backup: what the crew holds could not be read', e); return undefined; }
   };
   /** One of Worker Folks' confirm bands in the mod's band shape, its heading named for Folks. */
   const folksSection = (sec) => ({
@@ -149,11 +207,49 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
 
   /** The game now as a backup; `whole` all of Worker Folks as its own code, or null. */
   const current = (s, whole) => B.make({
-    record: model.serializeSave(s.record), xp: s.xp, items: bankItems(), buys: shopBuys(),
+    record: model.serializeSave(s.record), xp: s.xp, ...abyssalNow(s), items: bankItems(), held: heldNow(s.record), buys: shopBuys(),
     settings: settingsIO?.read?.() ?? {}, storage: storage(), whole, abyss: abyssNow(),
     folks: (() => { const api = folksApi(); return api === undefined ? null : folksNow(api) ?? null; })(),
     name: game.characterName, mode: game.currentGamemode?.id, mod: ctx.version, build: BUILD, save: model.SAVE_VERSION, at: Date.now(),
   });
+
+  // ---- a code to copy or download ---------------------------------------------------------------------------------
+  /** The band with a backup's code and its two buttons. */
+  const codeBand = (code) => ({ head: t('MOD_VOY_BACKUP_CODE_HEAD'), body: [{ raw: `${codeBox('readonly')}>${esc(code)}</textarea>`
+    + `<div class="voyage-backup-acts"><button type="button" class="btn btn-outline-info" data-voyage-backup="copy">${esc(t('MOD_VOY_BACKUP_COPY'))}</button>`
+    + `<button type="button" class="btn btn-outline-info" data-voyage-backup="download">${esc(t('MOD_VOY_BACKUP_DOWNLOAD'))}</button></div>`
+    + `<p class="voyage-help-p voyage-backup-note text-muted" data-voyage-backup="note" aria-live="polite">${esc(t('MOD_VOY_BACKUP_SIZE', { kb: num(Math.max(1, Math.round(code.length / 1024))) }))}</p>` }] });
+  /** Its buttons, bound once in the popup `el`; `file` the download's name. */
+  const bindCode = (el, code, file) => {
+    const box = el?.querySelector?.('.voyage-backup-acts');
+    if (box == null || box.dataset.voyageBound === '1') return;
+    box.dataset.voyageBound = '1';
+    const note = el.querySelector('[data-voyage-backup="note"]');
+    const area = el.querySelector('.voyage-backup-code');
+    // What the last button did, under them: green when done, amber when it needs the player's hand.
+    const say = (key, ok, vars) => { if (note === null) return; note.textContent = t(key, vars); note.className = `voyage-help-p voyage-backup-note ${ok ? 'text-success' : 'text-warning'}`; };
+    box.addEventListener('click', async (e) => {
+      const b = e.target instanceof Element ? e.target.closest('[data-voyage-backup]') : null;
+      if (b === null) return;
+      if (b.dataset.voyageBackup === 'copy') {
+        // The old copy first: it runs inside the click and never waits. The clipboard API can hang without focus.
+        let ok = false;
+        try { area.focus(); area.select(); ok = document.execCommand('copy') === true; } catch {}
+        if (!ok && navigator.clipboard?.writeText !== undefined) {
+          try { ok = await Promise.race([navigator.clipboard.writeText(code).then(() => true), new Promise((res) => setTimeout(() => res(false), 2000))]); } catch {}
+        }
+        say(ok ? 'MOD_VOY_BACKUP_COPIED' : 'MOD_VOY_BACKUP_COPY_FAILED', ok);
+      } else {
+        try {
+          const url = URL.createObjectURL(new Blob([code], { type: 'text/plain' }));
+          const a = document.createElement('a');
+          a.href = url; a.download = file; document.body.append(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 10_000);
+          say('MOD_VOY_BACKUP_SAVED', true, { file });
+        } catch (err) { log('backup: download failed', err); say('MOD_VOY_BACKUP_DOWNLOAD_FAILED', false); }
+      }
+    });
+  };
 
   // ---- Back up ----------------------------------------------------------------------------------------------------
   const backUp = async () => {
@@ -175,10 +271,7 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
     const html = body([
       { head: t('MOD_VOY_BACKUP_IN_HEAD'), body: [holdsRows(backup), t('MOD_VOY_BACKUP_ALSO')] },
       { head: t('MOD_VOY_BACKUP_KEEP_HEAD'), warn: true, body: [t('MOD_VOY_BACKUP_KEEP'), ...(backup.whole === null ? [] : [t('MOD_VOY_BACKUP_KEEP_WHOLE')])] },
-      { head: t('MOD_VOY_BACKUP_CODE_HEAD'), body: [{ raw: `${codeBox('readonly')}>${esc(code)}</textarea>`
-        + `<div class="voyage-backup-acts"><button type="button" class="btn btn-outline-info" data-voyage-backup="copy">${esc(t('MOD_VOY_BACKUP_COPY'))}</button>`
-        + `<button type="button" class="btn btn-outline-info" data-voyage-backup="download">${esc(t('MOD_VOY_BACKUP_DOWNLOAD'))}</button></div>`
-        + `<p class="voyage-help-p voyage-backup-note text-muted" data-voyage-backup="note" aria-live="polite">${esc(t('MOD_VOY_BACKUP_SIZE', { kb: num(Math.max(1, Math.round(code.length / 1024))) }))}</p>` }] },
+      codeBand(code),
     ]);
     SwalLocale.fire({
       customClass: swalClass(SWAL_CLASS),
@@ -186,37 +279,7 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
       title: backupTitle(),
       html,
       confirmButtonText: t('MOD_VOY_BACKUP_DONE'),
-      didRender: (el) => {
-        try { state.popupDidRender?.(el); } catch {}
-        const box = el?.querySelector?.('.voyage-backup-acts');
-        if (box == null || box.dataset.voyageBound === '1') return;
-        box.dataset.voyageBound = '1';
-        const note = el.querySelector('[data-voyage-backup="note"]');
-        const area = el.querySelector('.voyage-backup-code');
-        // What the last button did, under them: green when done, amber when it needs the player's hand.
-        const say = (key, ok, vars) => { if (note === null) return; note.textContent = t(key, vars); note.className = `voyage-help-p voyage-backup-note ${ok ? 'text-success' : 'text-warning'}`; };
-        box.addEventListener('click', async (e) => {
-          const b = e.target instanceof Element ? e.target.closest('[data-voyage-backup]') : null;
-          if (b === null) return;
-          if (b.dataset.voyageBackup === 'copy') {
-            // The old copy first: it runs inside the click and never waits. The clipboard API can hang without focus.
-            let ok = false;
-            try { area.focus(); area.select(); ok = document.execCommand('copy') === true; } catch {}
-            if (!ok && navigator.clipboard?.writeText !== undefined) {
-              try { ok = await Promise.race([navigator.clipboard.writeText(code).then(() => true), new Promise((res) => setTimeout(() => res(false), 2000))]); } catch {}
-            }
-            say(ok ? 'MOD_VOY_BACKUP_COPIED' : 'MOD_VOY_BACKUP_COPY_FAILED', ok);
-          } else {
-            try {
-              const url = URL.createObjectURL(new Blob([code], { type: 'text/plain' }));
-              const a = document.createElement('a');
-              a.href = url; a.download = file; document.body.append(a); a.click(); a.remove();
-              setTimeout(() => URL.revokeObjectURL(url), 10_000);
-              say('MOD_VOY_BACKUP_SAVED', true, { file });
-            } catch (err) { log('backup: download failed', err); say('MOD_VOY_BACKUP_DOWNLOAD_FAILED', false); }
-          }
-        });
-      },
+      didRender: (el) => { try { state.popupDidRender?.(el); } catch {} bindCode(el, code, file); },
     });
   };
 
@@ -252,7 +315,10 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
    * when Folks was restored and Voyage's part broke: nothing is saved, the game must reload without saving.
    */
   const apply = async (b, whole) => {
+    let crew;
     if (whole?.plan !== undefined) {
+      // Read before Worker Folks touches the bank.
+      crew = await crewShift(whole.api, b.whole);
       const r = await whole.api.restore(b.whole);
       if (r?.ok !== true) {
         log(`backup: Worker Folks' restore refused (${r?.why})`);
@@ -260,30 +326,44 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
         throw Object.assign(new Error('Worker Folks restore'), { folksDone: r?.why === 'failed' });
       }
     }
-    try { applyVoyage(b); } catch (e) { throw Object.assign(e, { folksDone: whole?.plan !== undefined }); }
+    try { applyVoyage(b, crew); } catch (e) { throw Object.assign(e, { folksDone: whole?.plan !== undefined }); }
   };
-  /** Voyage's part written back in memory: no save, no reload. `place` adjusts the record to the map as it is now. */
-  const writeVoyage = (b, place = (save) => save) => {
+  /**
+   * Voyage's part written back in memory: no save, no reload. `place` adjusts the record to the map as it is now;
+   * `lost` when the save had no Voyage of its own, `crew` as planOf's.
+   */
+  const writeVoyage = (b, { place = (save) => save, lost = false, crew } = {}) => {
     const s = skill();
     applyFolks(b);
-    const { save } = model.loadSave(b.record);
+    const plan = planOf(b, model.loadSave(b.record).save, { lost, crew });
     s.futureRaw = undefined;
-    s.record = place(save);
+    s.record = place(plan.record);
+    s.blockKept?.();
     s.setXP(b.xp);
-    const plan = B.restorePlan(b, { items: bankItems(), buys: shopBuys() });
+    try { writeAbyssal(s, b); } catch (e) { log('backup: the skill tree was not restored', e); }
+    // Out of the bank first, so an item only moving to the hold is never in both.
+    for (const [id, n] of plan.take) { try { game.bank.removeItemQuantity(itemOf(id), n, false); } catch (e) { log(`backup: ${id} not taken`, e); } }
     for (const [id, n] of plan.add) { try { game.bank.addItemByID(id, n, false, false, true); } catch (e) { log(`backup: ${id} not added`, e); } }
+    for (const [id, n] of plan.coins) { try { (id === 'melvorD:GP' ? game.gp : game.currencies.getObjectByID(id))?.add(n); } catch (e) { log(`backup: ${id} not paid`, e); } }
     for (const [id, n] of plan.buys) {
       try { const p = game.shop.purchases.getObjectByID(id); if (p !== undefined) game.shop.upgradesPurchased.set(p, n); } catch (e) { log(`backup: ${id} not bought`, e); }
     }
     try { settingsIO?.write?.(b.settings); } catch (e) { log('backup: settings not restored', e); }
     for (const [k, v] of Object.entries(b.storage)) { if (STORAGE_KEYS.includes(k)) { try { ctx.characterStorage.setItem(k, v); } catch (e) { log('backup: storage not restored', e); } } }
     try { writeAbyss(b); } catch (e) { log('backup: Abyss map not restored', e); }
-    log(`backup restored: Voyage ${level(b.xp)}, ${plan.add.length} items topped up, ${plan.buys.length} purchases`);
+    log(`backup restored: Voyage ${level(b.xp)}, ${plan.add.length} items to the bank, ${plan.take.length} moved to the holds, ${plan.buys.length} purchases, ${plan.cairns.done.length} cairns already collected, ${plan.cairns.back.length} back with their Folks`);
   };
-  const applyVoyage = (b) => {
-    writeVoyage(b);
+  const applyVoyage = (b, crew) => {
+    writeVoyage(b, { crew });
     saveData();
     setTimeout(() => location.reload(), 300);
+  };
+
+  /** "100 Coal Ore, 5 Pitch and 3 more kinds": at most four items, then how many more. */
+  const itemList = (list) => {
+    const shown = list.slice(0, 4).map(([id, n]) => t('MOD_VOY_RESTORE_ITEM_N', { n: num(n), item: itemOf(id)?.name ?? id }));
+    if (list.length > 4) shown.push(t('MOD_VOY_RESTORE_ITEMS_REST', { more: num(list.length - 4) }));
+    return shown.join(getLangString('MOD_VOY_GATE_LIST_SEP'));
   };
 
   const confirmRestore = async (b) => {
@@ -306,15 +386,24 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
     const lost = [];
     if (s.xp > 0) lost.push({ html: H.marked(t, 'MOD_VOY_RESTORE_REPLACES', {}, { now: H.mark.name(num(level(s.xp))), then: H.mark.name(num(level(b.xp))) }) });
     if (b.name !== '' && b.name !== game.characterName) lost.push({ html: H.marked(t, 'MOD_VOY_RESTORE_OTHER', {}, { name: H.mark.name(b.name), here: H.mark.name(game.characterName) }) });
+    const crew = whole?.plan === undefined ? undefined : await crewShift(whole.api, b.whole);
+    const plan = planOf(b, model.loadSave(b.record).save, { crew, ahead: true });
+    // Sold or used up since: the backup's hold can't bring it back.
+    if (plan.gone.length > 0) lost.push(t('MOD_VOY_RESTORE_HOLD_GONE', { items: itemList(plan.gone) }));
+    // Cairns collected since are not there to collect twice; one whose Folk comes back goes with it.
+    if (plan.cairns.done.length > 0) lost.push(t('MOD_VOY_RESTORE_CAIRNS_DONE', { names: names(plan.cairns.done) }));
+    if (plan.cairns.back.length > 0) lost.push(t('MOD_VOY_RESTORE_CAIRNS_BACK', { names: names(plan.cairns.back) }));
+    // An older code knows nothing of the abyssal level and the tree: they stay as they are now.
+    if (b.abyssalXP === null && treeOf(s) !== undefined) lost.push(t('MOD_VOY_RESTORE_NO_TREE'));
     if (lost.length > 0) sections.push({ head: t('MOD_VOY_RESTORE_LOST_HEAD'), warn: true, body: lost });
-    // What comes back to the bank and the shop.
-    const plan = B.restorePlan(b, { items: bankItems(), buys: shopBuys() });
+    // What comes back to the bank (from the holds too) and the shop, and what goes from the bank to a hold.
     const bank = [];
     if (plan.add.length > 0) {
-      const rows = plan.add.slice(0, 6).map(([id, n]) => { let it; try { it = game.items.getObjectByID(id); } catch {} return { cells: [it?.name ?? id, num(n)], icon: it?.media }; });
+      const rows = plan.add.slice(0, 6).map(([id, n]) => ({ cells: [itemOf(id)?.name ?? id, num(n)], icon: itemOf(id)?.media }));
       bank.push({ table: { rows } });
       if (plan.add.length > 6) bank.push(t('MOD_VOY_RESTORE_ITEMS_MORE', { more: num(plan.add.length - 6) }));
     }
+    if (plan.take.length > 0) bank.push(t('MOD_VOY_RESTORE_TO_HOLD', { items: itemList(plan.take) }));
     if (plan.buys.length > 0) bank.push(t('MOD_VOY_RESTORE_BUYS', { buys: plan.buys.map(([id]) => nameOf(id, game.shop.purchases)).join(getLangString('MOD_VOY_GATE_LIST_SEP')) }));
     if (bank.length === 0) bank.push(t('MOD_VOY_RESTORE_BANK_NONE'));
     sections.push({ head: t('MOD_VOY_RESTORE_BANK_HEAD'), body: bank });
@@ -467,8 +556,45 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
     take: () => { const s = skill(); return s === undefined || s.futureRaw !== undefined || B.blockedBy(s.record) === 'empty' ? undefined : current(s, null); },
     encode: (b) => B.encode(b),
     decode: (code) => B.decode(code, model.SAVE_VERSION),
-    writeBack: (b) => writeVoyage(b, settle),
-    notify: ({ xp, at }) => tell(t('MOD_VOY_SAFETY_TITLE'), t('MOD_VOY_SAFETY_BACK', { level: num(level(xp)), when: when(at) }), 'success', 'MOD_VOY_BUTTON_GOT_IT'),
+    // Asked again at the moment of writing: a save with a Voyage of its own, a newer one's above all, is never replaced.
+    writeBack: (b) => { const s = skill(); if (s.futureRaw === undefined && s.blockLost !== false) writeVoyage(b, { place: settle, lost: true }); },
+    /**
+     * The save's block stands in for a lost one: written while no copy had come back yet. It says so itself; one from
+     * before it did (`marked`, the device remembers the loss) is known by a Voyage that never set out.
+     */
+    placeholder: (marked) => {
+      const s = skill();
+      if (s === undefined) return false;
+      const r = s.record;
+      if (marked && s.futureRaw === undefined && r.landHexes + r.waterHexes === 0 && r.boat === null && r.ship === null) s.blockLost = true;
+      return s.blockLost === true;
+    },
+    settled: () => skill()?.blockKept?.(),
+    /** The XP a copy has to match before it replaces such a block: earned in it, not the start XP for hexes travelled before. */
+    xpNow: () => {
+      const s = skill();
+      if (s === undefined) return 0;
+      let start = 0;
+      try { start = model.backfillXP(game.stats.Cartography.get(19 /* CartographyStats.HexesTravelled */)); } catch {}
+      return Math.max(0, s.xp - start);
+    },
+    notify: ({ xp, at, ax }) => tell(t('MOD_VOY_SAFETY_TITLE'), [
+      t('MOD_VOY_SAFETY_BACK', { level: num(level(xp)), when: when(at) }),
+      ...(ax === undefined && treeOf(skill()) !== undefined ? [t('MOD_VOY_SAFETY_NO_TREE')] : []),
+    ], 'success', 'MOD_VOY_BUTTON_GOT_IT'),
+    /** Every try of this session failed: what happened, that the copy is still there, and the copy itself to keep or restore by hand. */
+    gaveUp: ({ xp, at, code }) => SwalLocale.fire({
+      customClass: swalClass(SWAL_CLASS),
+      width: H.HELP_WIDTH,
+      title: `<span data-no-skill-names>${esc(t('MOD_VOY_SAFETY_FAILED_TITLE'))}</span>`,
+      html: body([
+        { head: t('MOD_VOY_SAFETY_FAILED_HEAD'), warn: true, body: [t('MOD_VOY_SAFETY_FAILED', { level: num(level(xp)), when: when(at) })] },
+        { head: t('MOD_VOY_SAFETY_NEXT_HEAD'), body: [t('MOD_VOY_SAFETY_NEXT_RETRY'), t('MOD_VOY_SAFETY_NEXT_HAND')] },
+        codeBand(code),
+      ]),
+      confirmButtonText: t('MOD_VOY_BUTTON_GOT_IT'),
+      didRender: (el) => { try { state.popupDidRender?.(el); } catch {} bindCode(el, code, B.fileName(game.characterName, at)); },
+    }),
   };
 
   return { mount, backUp, restore, safety };

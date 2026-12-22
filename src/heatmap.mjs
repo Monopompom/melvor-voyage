@@ -245,6 +245,8 @@ export function install(ctx, { state, terrainMod, log }) {
       const table = tableOf(mapM);
       if (table === undefined) return;
       const hexes = [...table.all()];
+      // Where you stand, when that is on this map: its key and its button are left out on the other one.
+      const me = (() => { const p = state.position?.(); return p == null || (state.mOf?.(p) === 'abyss' ? 'abyss' : undefined) !== mapM ? undefined : p; })();
       const el = document.createElement('div');
       el.className = 'vj-heat';
       el.setAttribute('role', 'dialog');
@@ -257,14 +259,14 @@ export function install(ctx, { state, terrainMod, log }) {
         + `<span><i class="vj-heat-key vj-heat-hot"></i>${esc(t('MOD_VOY_JOURNAL_HEAT_FOUND'))}</span>`
         + `<span><i class="vj-heat-key vj-heat-cold"></i>${esc(t('MOD_VOY_JOURNAL_HEAT_MISSED'))}</span>`
         + (charted.length > 0 ? `<span><i class="vj-heat-key vj-heat-charted"></i>${esc(t('MOD_VOY_JOURNAL_HEAT_CHARTED'))}</span>` : '')
-        + `<span><i class="vj-heat-key vj-heat-me"></i>${esc(t('MOD_VOY_JOURNAL_HEAT_YOU'))}</span>`
+        + (me === undefined ? '' : `<span><i class="vj-heat-key vj-heat-me"></i>${esc(t('MOD_VOY_JOURNAL_HEAT_YOU'))}</span>`)
         // Nothing found yet: say so, so a map of misses alone doesn't read as empty (build .424).
         + (found.length === 0 && charted.length === 0 ? `<span class="vj-heat-none">${esc(t('MOD_VOY_JOURNAL_HEAT_NONE'))}</span>` : '') + '</div>'
         + '<div class="vj-heat-tools">'
         + tool('in', t('MOD_VOY_JOURNAL_HEAT_ZOOM_IN'), '<path d="M12 5v14M5 12h14"></path>')
         + tool('out', t('MOD_VOY_JOURNAL_HEAT_ZOOM_OUT'), '<path d="M5 12h14"></path>')
         + tool('whole', t('MOD_VOY_JOURNAL_HEAT_WHOLE'), '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path>')
-        + tool('me', t('MOD_VOY_JOURNAL_HEAT_ME'), '<circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="1.5"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>')
+        + (me === undefined ? '' : tool('me', t('MOD_VOY_JOURNAL_HEAT_ME'), '<circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="1.5"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>'))
         + tool('close', t('MOD_VOY_JOURNAL_HEAT_CLOSE'), '<path d="M6 6l12 12M18 6L6 18"></path>')
         + '</div></div>'
         + `<canvas class="vj-heat-canvas" tabindex="0" aria-label="${esc(t('MOD_VOY_JOURNAL_HEAT_CANVAS'))}"></canvas>`
@@ -278,7 +280,7 @@ export function install(ctx, { state, terrainMod, log }) {
         el, canvas, hexes, m: mapM, found, missed, charted, chartedKeys: new Set(charted.map((h) => `${h.q},${h.r}`)), describe: describe ?? ((q, r) => `(${q}, ${r})`), onClose,
         surveyed: (q, r) => surveyedSet.has(`${q},${r}`),
         foundKeys: new Set(found.map((h) => `${h.q},${h.r}`)), missedKeys: new Set(missed.map((h) => `${h.q},${h.r}`)),
-        me: (() => { const p = state.position?.(); return p == null || (state.mOf?.(p) === 'abyss' ? 'abyss' : undefined) !== mapM ? undefined : p; })(), all, b: all, glow: makeGlow(found, all), view: { s: 1, x: 0, y: 0 }, minS: 0.01, frame: 0,
+        me, all, b: all, glow: makeGlow(found, all), view: { s: 1, x: 0, y: 0 }, minS: 0.01, frame: 0,
         infoEl: el.querySelector('.vj-heat-info'), hover: undefined,
       };
       const m = current;

@@ -231,6 +231,9 @@ export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, s
     return pos !== undefined && keyOf(pos) === met.key && state.tradeLocked?.() === true;
   };
 
+  /** He came or left: the kept sale terms (market.mjs) are the old price's, and the sale that waits for him comes at once. */
+  const dropSaleTerms = () => { try { state.market?.dropSaleTerms?.(); } catch {} };
+
   let leaveQueued = false;
   /** Deferred and coalesced (a bulk sale calls this per item): the trader leaves once the road is affordable. */
   const checkLeave = () => {
@@ -243,6 +246,7 @@ export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, s
       const moved = pos === undefined || keyOf(pos) !== met.key;
       if (!moved && verdict().stranded) return;
       met = undefined;
+      dropSaleTerms();
       log(`wandering trader left (${moved ? 'moved' : 'no longer stranded'})`);
       try { game.notifications.createSuccessNotification('voyage:trader', getLangString(moved ? 'MOD_VOY_TRADER_LEFT_BEHIND' : 'MOD_VOY_TRADER_MOVES_ON'), art()); } catch {}
       state.onSettingsChange();
@@ -296,6 +300,7 @@ export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, s
       }).then((result) => {
         if (!result.isConfirmed || !hasOffer) return;
         met = { key: keyOf(v.pos), coinsGiven: false };
+        dropSaleTerms();
         if (coins !== undefined) {
           game.gp.add(coins.gp);
           met.coinsGiven = true;
@@ -313,6 +318,7 @@ export function install(ctx, { state, rules, terrainMod, stranded, helpLayout, s
     } catch (e) {
       console.error('[Voyage] trader modal failed; letting the sale through', e);
       met = { key: keyOf(v.pos), coinsGiven: false };
+      dropSaleTerms();
       then?.();
     }
     return true;

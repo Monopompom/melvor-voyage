@@ -160,14 +160,14 @@ export const curesRoom = (cure) => Math.max(0, Math.floor((CURE_MAX - num(cure))
 /**
  * The save's record (v27): `at` the game-clock time the stores were last settled (0: not yet, the first settle only
  * stamps), `cure` the curing time left (ms), `debt` your stores' carried fractions, `tents` each tent's own debt by
- * hex key.
+ * hex key ("q,r", or "q,r,abyss" for a tent on the Abyss).
  */
 export function cleanSpoil(raw) {
   const r = raw !== null && typeof raw === 'object' ? raw : {};
   const pair = (p) => ({ food: Math.min(1, num(p?.food)), fuel: Math.min(0.001, num(p?.fuel)) });
   const tents = {};
   if (r.tents !== null && typeof r.tents === 'object') {
-    for (const [k, v] of Object.entries(r.tents)) if (/^-?\d+,-?\d+$/.test(k)) tents[k] = pair(v);
+    for (const [k, v] of Object.entries(r.tents)) if (/^-?\d+,-?\d+(,abyss)?$/.test(k)) tents[k] = pair(v);
   }
   return {
     at: num(r.at),

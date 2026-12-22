@@ -59,7 +59,24 @@ const HIRE_PURCHASE_PREFIX = 'worker_folks:Hire_';
 /** The trade refusal sentence per trade kind (languages/en.json). */
 const TRADE_ONLY_KEYS = { sell: 'MOD_VOY_GATE_TRADE_ONLY_SELL', buy: 'MOD_VOY_GATE_TRADE_ONLY_BUY' };
 
+/**
+ * Whether your levels reach an action: { ok, level, abyssal }. An Abyss action asks an abyssal level of its skill
+ * beside the ordinary one; `level` is the one still short (the ordinary first), or, once reached, the one it is known
+ * by, `abyssal` true when that is an abyssal level. `abyss` false (no Abyss map to stand on): never an abyssal one.
+ */
+export function actionReach(action, skill, abyss = true) {
+  const level = action?.level ?? 1;
+  const deep = action?.abyssalLevel ?? 0;
+  const short = level > (skill?.level ?? 1);
+  const shortDeep = deep > (abyss ? skill?.abyssalLevel ?? 0 : 0);
+  const abyssal = !short && deep > 0;
+  return { ok: !short && !shortDeep, level: abyssal ? deep : level, abyssal };
+}
+
 export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slayerModel: SM, log }) {
+  /** actionReach for the game now, for the other modules too. */
+  const reach = (action, skill) => actionReach(action, skill, state.abyss !== undefined);
+  state.actionReach = reach;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   /** Map colours are picked for tinting hexes; for text on the dark modal, lift dark ones towards white. On the
@@ -520,8 +537,9 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       if (state.zonedUngated?.()?.includes(id)) return templateLangString('MOD_VOY_PANEL_SKY_NONE', { skill: name });
       const later = state.zoneActionsHere(id, { later: true });
       if (later.length === 0) return templateLangString('MOD_VOY_PANEL_ZONE_NEVER', { skill: name });
-      const first = later[0].level ?? 1;
-      return templateLangString('MOD_VOY_PANEL_ZONE_LATER', { skill: name, level: `${first}`, names: later.filter((a) => (a.level ?? 1) === first).map((a) => a.name).join(getLangString('MOD_VOY_GATE_LIST_SEP')) });
+      const first = reach(later[0], skill);
+      const same = later.filter((a) => { const r = reach(a, skill); return r.level === first.level && r.abyssal === first.abyssal; });
+      return templateLangString(first.abyssal ? 'MOD_VOY_PANEL_ZONE_LATER_ABYSS' : 'MOD_VOY_PANEL_ZONE_LATER', { skill: name, level: `${first.level}`, names: same.map((a) => a.name).join(getLangString('MOD_VOY_GATE_LIST_SEP')) });
     } catch { return ''; }
   };
   // Sidebar: a gated skill that is locked here is dimmed in the Non-Combat list (hover shows why).
@@ -667,12 +685,12 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     const opts = state.ruleOpts();
     const key = `${opts.strictness}|${state.terrain.version}|${state.knowledge?.version}`;
     if (key !== skillTargetsMemo.key) { skillTargetsMemo.key = key; skillTargetsMemo.map.clear(); }
-    const memoKey = `${skillId}@${skill.level}`;
+    const memoKey = `${skillId}@${skill.level}.${skill.abyssalLevel ?? 0}@${state.abyss?.here() ?? ''}`;
     if (skillTargetsMemo.map.has(memoKey)) return skillTargetsMemo.map.get(memoKey);
     const seen = new Set();
     let out = [];
     for (const action of skill.actions?.allObjects ?? []) {
-      if ((action.level ?? 1) > skill.level || (action.abyssalLevel ?? 0) > (state.abyss === undefined ? 0 : skill.abyssalLevel ?? 0)) continue;
+      if (!reach(action, skill).ok) continue;
       // Only the actions of the map you are on: with the Abyss map its own actions are its targets; without it, another
       // realm's actions (Into the Abyss's Eternal realm at level 0) are not done on this map.
       if (state.abyss !== undefined) {
@@ -896,8 +914,8 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     return awayFor(skill.id, w);
   };
   /**
-   * The zoned actions of a skill that work on the player's hex, at or below the skill's level, for the panel tooltip.
-   * Empty when zones are off or the skill is not zoned.
+   * The zoned actions of a skill that work on the player's hex, at or below the skill's levels (its abyssal one for an
+   * Abyss action), for the panel tooltip and the arrival list. Empty when zones are off or the skill is not zoned.
    */
   // `later` (build .277): the ones whose water or ground this is but whose level you have not reached, lowest first
   // (the Here panel: "From level 20: Raw Trout", the user found Fishing "works" on a river at Fishing 11).
@@ -914,13 +932,14 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       const m = pos === undefined || state.mOf === undefined ? undefined : (state.mOf(pos) === 'abyss' ? 'abyss' : 'world');
       for (const id of Object.keys(table)) {
         const action = skill.actions?.getObjectByID(id);
-        if (action === undefined || ((action.level ?? 1) > skill.level) !== later || (action.abyssalLevel ?? 0) > 0) continue;
+        if (action === undefined || reach(action, skill).ok === later) continue;
+        if (state.abyss === undefined && (action.abyssalLevel ?? 0) > 0) continue;
         if (action.realm?.isUnlocked === false) continue;
         const mapOf = state.abyss?.mapOfAction(action);
         if (mapOf !== undefined && m !== undefined && mapOf !== m) continue;
         if (zoneLocked(action) === undefined) out.push(action);
       }
-      if (later) out.sort((a, b) => (a.level ?? 1) - (b.level ?? 1));
+      if (later) out.sort((a, b) => { const x = reach(a, skill); const y = reach(b, skill); return x.abyssal - y.abyssal || x.level - y.level; });
       return out;
     } catch (e) { log('zone actions failed', e); return []; }
   };
@@ -1741,7 +1760,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
           if (!(anchor instanceof HTMLElement)) return;
           let lock;
           // Only what you could start: a tree, rock or fish above your level shows the game's "Unlocked at" instead.
-          const reached = m.reached !== undefined ? m.reached(action, skill) : (action.level ?? 1) <= (skill?.level ?? 1) && !((action.abyssalLevel ?? 0) > 0);
+          const reached = m.reached !== undefined ? m.reached(action, skill) : reach(action, skill).ok;
           try { lock = reached ? skillLock ?? (m.lock ?? zoneLockedFor)(action) : undefined; } catch { lock = undefined; }
           let b = badges.get(anchor);
           if (lock === undefined) { b?.classList.add('d-none'); return; }
@@ -1795,8 +1814,10 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   });
   // Deferred: settings handlers run inside the loader's onChange, before it stores the value.
   state.listeners.push(() => setTimeout(() => stopWhatDoesNotFit('rules'), 0), refreshRates, dimSoon, () => setTimeout(refreshFolks, 0));
-  // A level gained can open a zoned skill here (build .280): the sidebar follows at once.
-  ctx.patch(Skill, 'onLevelUp').after(function () { try { if (state.zoneTable?.skills?.[this.id] !== undefined || this.id === ARCHAEOLOGY) dimSoon(); } catch {} });
+  // A level gained can open a zoned skill here (build .280): the sidebar follows at once. An abyssal level does the same.
+  const onLevel = function () { try { if (state.zoneTable?.skills?.[this.id] !== undefined || this.id === ARCHAEOLOGY) dimSoon(); } catch {} };
+  ctx.patch(Skill, 'onLevelUp').after(onLevel);
+  try { ctx.patch(Skill, 'onAbyssalLevelUp').after(onLevel); } catch (e) { log('abyssal level hook skipped', e); }
   // The game awaits the end of its offline catch-up before the interface is ready.
   ctx.onInterfaceReady(() => setTimeout(() => { ready = true; stopWhatDoesNotFit('load'); dimSidebar(); }, 0));
   // The gates switch on when the tutorial ends (state.active). The entry gates read that live, but the sidebar and

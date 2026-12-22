@@ -91,8 +91,9 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       }
       // The blocks move and fold (build .203).
       try {
-        if (container !== null && pageLayout !== undefined) state.pageLayout = pageLayout.mod.install(ctx, { container, L: pageLayout.L, t, tips: state.tips, log });
+        if (container !== null && pageLayout !== undefined) state.pageLayout = pageLayout.mod.install(ctx, { container, L: pageLayout.L, t, tips: state.tips, onLanguage: state.onLanguage, log });
       } catch (e) { log('page layout failed', e); }
+      try { watchHeads(container); } catch (e) { log('title rows failed', e); }
       try { state.backup?.mount(container); } catch (e) { log('backup buttons failed', e); }
       // Delegated listeners: the blocks are re-rendered as innerHTML.
       part('ship')?.addEventListener('click', (e) => {
@@ -155,12 +156,12 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         if (target.dataset.voyageAction === 'hold-pick') { holdPicked[kind] = target.dataset.item; render(); }
         else if (target.dataset.voyageAction === 'hold-fold') { holdOpen[target.dataset.kind] = target.getAttribute('aria-expanded') !== 'true'; render(); }
         else if (target.dataset.voyageAction === 'take') {
-          const item = game.items.getObjectByID(holdPicked[kind] ?? '');
+          const item = boxItem(`take-${kind}`);
           const n = wholeTyped(`take-${kind}`);
           if (item !== undefined && n === 0) { state.hold?.refuseAmount(); return; }
           if (item !== undefined && state.hold?.take(item, n, kind) > 0) { delete amounts[`take-${kind}`]; render(); }
         } else if (target.dataset.voyageAction === 'sell') {
-          const item = game.items.getObjectByID(holdPicked[kind] ?? '');
+          const item = boxItem(`take-${kind}`);
           const n = wholeTyped(`take-${kind}`);
           if (item !== undefined && n === 0) { state.hold?.refuseAmount(); return; }
           if (item !== undefined) state.hold?.sell(item, n, kind, () => { delete amounts[`take-${kind}`]; render(); });
@@ -201,9 +202,11 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         if (action === 'repair') { if (state.ship?.repair(target.dataset.kind ?? 'boat')) render(); return; }
         if (action === 'careen-stop') { if (state.ship?.stopCareen?.(target.dataset.kind ?? 'boat')) render(); return; }
         if (action === 'load') {
-          const item = game.items.getObjectByID(picked ?? '');
+          const item = boxItem('load');
           const n = typed('load');
           if (item === undefined || n <= 0) return;
+          // Eaten or sold since the page was drawn: nothing is loaded in its place.
+          if (game.bank.getQty(item) <= 0) { render(); return; }
           if (state.stores?.load(item, n) !== undefined) { delete amounts.load; render(); }
         }
       });
@@ -226,6 +229,11 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     } catch (e) { console.error('[Voyage] page insert failed', e); }
   });
 
+  /**
+   * The item an action block's amount box was drawn for. The buttons act on this one, never on the latest pick: a
+   * redraw that waits (a press held down) can already have moved the pick to another item.
+   */
+  const boxItem = (action) => game.items.getObjectByID(document.querySelector(`#${CONTAINER_ID} [data-voyage-amount="${action}"]`)?.dataset.item ?? '');
   /** The amount box of an action block, clamped to 1..max; 0 when there is none or it is empty. */
   const typed = (action) => {
     const input = document.querySelector(`#${CONTAINER_ID} [data-voyage-amount="${action}"]`);
@@ -246,6 +254,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     input.value = button.dataset.voyagePreset;
     amounts[action] = { item: input.dataset.item, n: Number(input.value) };
     refreshMain(action);
+    helpLayout.capLine?.(input, input.closest('.voyage-action'), t); // an amount that fits takes "At most N" away
   };
   /** The load preview: what the typed amount adds to the stores. */
   let loadPreview;
@@ -296,7 +305,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     return `<div class="voyage-hull-chips" title="${esc(t(shipModel.hullBlurbKey(id)))}">${raw.split('|').map((x) => `<span class="voyage-hull-chip">${esc(x.trim())}</span>`).join('')}</div>`;
   };
   /** A block head's pill (the UI/UX scan, Folks' Overview look): text, then a bar when `pct` is given. */
-  const headPill = (text, pct, cls = '') => `<span class="voyage-head-pill-text${cls ? ` ${cls}` : ''}">${esc(text)}</span>`
+  const headPill = (text, pct, cls = '') => headPillHtml(esc(text), pct, cls);
+  const headPillHtml = (html, pct, cls = '') => `<span class="voyage-head-pill-text${cls ? ` ${cls}` : ''}">${html}</span>`
     + (pct === undefined ? '' : `<span class="voyage-head-bar" aria-hidden="true"><i style="width: ${Math.max(0, Math.min(100, Math.round(pct)))}%"></i></span>`);
   /** The Compass & Travels fold's finished compass: its rows open or shut (shut at first). */
   let compassOpen = false;
@@ -314,21 +324,30 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     let pct = 0;
     try { const a = exp.levelToXP(prev); const b = exp.levelToXP(next.level); pct = b > a ? ((sk.xp - a) / (b - a)) * 100 : 0; } catch {}
     const text = t('MOD_VOY_PAGE_NEXT_PILL', { level: `${next.level}`, text: String(next.name) });
-    return headPill(text, pct, 'voyage-head-pill-long') + `<span class="font-w600 voyage-head-pill-pct">${Math.max(0, Math.min(99, Math.floor(pct)))}%</span>`;
+    // Its two parts apart, so the dot between them goes when the second drops to a line of its own.
+    const [when, ...what] = text.split(' · ');
+    const html = what.length === 0 ? esc(text) : `<span>${esc(when)}</span><span>${esc(what.join(' · '))}</span>`;
+    return headPillHtml(html, pct, `voyage-head-pill-long${what.length === 0 ? '' : ' voyage-pill-parts'}`) + `<span class="font-w600 voyage-head-pill-pct">${Math.max(0, Math.min(99, Math.floor(pct)))}%</span>`;
   };
   /**
    * The Ship head's pill (the UI/UX scan): the next hull the Shipwright builds and how many of its costs you have, with
-   * a bar. Empty when there is none.
+   * a bar; the level it needs while you are below it. The small boat's next hull comes before the first big ship: it
+   * is the nearer step. What keeps it from being built is the tooltip. Empty when there is none.
    */
+  const shipNext = () => { const api = state.ship; return api.big() != null ? api.upgradeInfo?.('ship') : api.upgradeInfo?.('boat') ?? api.buyInfo?.(); };
   const shipPill = () => {
     const api = state.ship;
     if (api?.boat?.() == null) return '';
-    const info = api.big() != null ? api.upgradeInfo?.('ship') : api.buyInfo?.() ?? api.upgradeInfo?.('boat');
+    const info = shipNext();
     if (info === undefined) return '';
     const spec = info.upgrade ?? info.spec;
     if (spec === undefined) return '';
     const parts = [[spec.gp, game.gp.amount]];
     for (const { id, quantity } of spec.items ?? []) { const it = game.items.getObjectByID(id); if (it !== undefined) parts.push([quantity, game.bank.getQty(it)]); }
+    if (info.why === 'level') {
+      const level = state.voyageSkill?.()?.level ?? 1;
+      return headPill(`${t(shipModel.hullNameKey(info.hull.id))} · ${t('MOD_VOY_HELP_HOLD_AT_LEVEL', { level: `${spec.level}` })}`, (level / spec.level) * 100);
+    }
     const k = parts.filter(([need, have]) => have >= need).length;
     return headPill(t('MOD_VOY_PAGE_SHIP_PILL', { hull: t(shipModel.hullNameKey(info.hull.id)), k: `${k}`, n: `${parts.length}` }), (k / parts.length) * 100);
   };
@@ -793,6 +812,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
    * Under the year: the Abyss's sky (only with "Abyss weather" on; sky() is undefined off) with when it changes, then
    * the wind (phase 5c-2): where it blows from and when it turns, with Timed travel on; centred under the year (.296).
    */
+  /** The muted second half of a centred line: after a dot, or on a line of its own without one where there is no room. */
+  const sideNote = (html) => `<span class="voyage-side-note text-muted"><span class="voyage-side-dot"> · </span><span class="voyage-keep">${html}</span></span>`;
   const abyssSkyHtml = () => {
     let skyLine = '';
     try {
@@ -800,12 +821,12 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       if (sk !== undefined) {
         const next = state.weather.skyNextHtml?.(sk) ?? '';
         skyLine = `<div class="voyage-season-text voyage-season-mid" title="${esc(sk.hint)}"><i class="fa ${esc(sk.icon)} fa-fw mr-2" aria-hidden="true"></i>`
-          + `<span class="font-w600">${esc(sk.name)}</span>${next === '' ? '' : ` · <span class="text-muted voyage-keep">${next}</span>`}</div>`;
+          + `<span class="font-w600">${esc(sk.name)}</span>${next === '' ? '' : sideNote(next)}</div>`;
       }
     } catch (e) { log('Abyss sky line failed', e); }
     const w = state.weather?.wind?.();
     const wind = w === undefined ? '' : `<div class="voyage-season-text voyage-season-mid" title="${esc(t('MOD_VOY_WX_WIND_HINT_SHORT', state.weather?.hintVars?.() ?? {}))}"><i class="fa fa-long-arrow-alt-up voyage-wind-arrow mr-2" style="transform:rotate(${w.toward * 60}deg)" aria-hidden="true"></i>`
-      + `${esc(t('MOD_VOY_WX_WIND_FROM', { side: w.word }))} · <span class="text-muted voyage-keep">${helpLayout.withTime('MOD_VOY_WX_WIND_TURNS', { time: state.clock?.duration?.(w.msLeft) ?? '' })}</span></div>`;
+      + `${esc(t('MOD_VOY_WX_WIND_FROM', { side: w.word }))}${sideNote(helpLayout.withTime('MOD_VOY_WX_WIND_TURNS', { time: state.clock?.duration?.(w.msLeft) ?? '' }))}</div>`;
     return skyLine + wind;
   };
   /**
@@ -1510,6 +1531,26 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     el.innerHTML = html;
     drawn.set(el, html);
   };
+  /**
+   * A block's title row keeps its title whole on one line; its pill shares that line only while all of it fits, else
+   * it takes a line of its own under the title. Measured on the row itself: the words change with the language, the
+   * state and the fold.
+   */
+  const fitHead = (head) => {
+    head.classList.remove('voyage-head-low');
+    if (head.clientWidth === 0 || ![...head.querySelectorAll(':scope > .voyage-head-pill')].some((p) => p.offsetWidth > 0)) return;
+    head.classList.add('voyage-head-measure');
+    const low = head.scrollWidth > head.clientWidth;
+    head.classList.remove('voyage-head-measure');
+    head.classList.toggle('voyage-head-low', low);
+  };
+  let headWatch;
+  const watchHeads = (root) => {
+    if (headWatch !== undefined || typeof ResizeObserver !== 'function') return;
+    // The row, its title and its pill: a new width, language, text or fold changes one of them.
+    headWatch = new ResizeObserver((entries) => { for (const h of new Set(entries.map((e) => e.target.closest('.voyage-block-head')))) if (h !== null) fitHead(h); });
+    root.querySelectorAll('.voyage-block-head').forEach((h) => { headWatch.observe(h); h.querySelectorAll(':scope > h5, :scope > .voyage-head-pill').forEach((x) => headWatch.observe(x)); });
+  };
 
   /**
    * The runs you carry (phase 4 canvas; their own Errands block until build .205, the user: "into Hold"): under the
@@ -1722,14 +1763,14 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       let fresh = '';
       try {
         const said = state.compass?.describe(state.compass?.unvisited?.(state.position()));
-        if (said !== undefined) fresh = `<div class="voyage-compass-note"><span class="font-w600">${esc(t('MOD_VOY_PAGE_COMPASS_UNVISITED'))}</span> ${said.html}</div>`;
+        if (said !== undefined) fresh = `<div class="voyage-compass-note"><span class="font-w600">${esc(t('MOD_VOY_PAGE_COMPASS_UNVISITED'))}</span>${gap(t('MOD_VOY_PAGE_COMPASS_UNVISITED'))}${said.bare ?? said.html}</div>`;
       } catch {}
       put(compass, done
         ? section(`<details class="voyage-compass-done"${compassOpen ? ' open' : ''}><summary class="voyage-compass-done-sum">${head}</summary><div class="voyage-stats">${rows.join('')}</div></details>${fresh}`)
         : section(`${head}${fresh}<div class="voyage-stats">${rows.join('')}</div>${note}`));
       const det = compass.querySelector('.voyage-compass-done');
       const spill = part('ship-pill');
-      if (spill !== null) { const h = shipPill(); put(spill, h); spill.classList.toggle('d-none', h === ''); }
+      if (spill !== null) { const h = shipPill(); put(spill, h); spill.classList.toggle('d-none', h === ''); spill.title = h === '' ? '' : shipNext()?.blocker ?? ''; }
       if (det !== null && det.dataset.voyageBound !== '1') { det.dataset.voyageBound = '1'; det.addEventListener('toggle', () => { compassOpen = det.open; }); }
     }
 
@@ -1787,6 +1828,21 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     let allLogs = 0;
     try { game.firemaking.actions.forEach((a) => { if (a.log !== undefined) allLogs += game.bank.getQty(a.log); }); } catch {}
     return `${held.length}:${held.reduce((n, e) => n + e.qty, 0)}|${sh?.q},${sh?.r},${sh?.m},${sh?.cond},${sh?.aboard}|${bg?.q},${bg?.r},${bg?.m},${bg?.cond}|${pitch === undefined ? 0 : game.bank.getQty(pitch)}|${allLogs}|${game.gp.amount}|${logs}|${p?.q},${p?.r},${p?.map?.id}|${state.compass?.owned?.()}|${state.active()}|${st?.food},${st?.fuel}|${game.bank.items.size}|${pickedQty}|${skill()?.level}|${state.stores?.night?.()}|${state.planner?.signature?.()}|${state.land?.tier?.()}|${state.land?.signOwned?.()}|${state.land?.signPoi?.()?.id}|${state.land?.signAction?.()}|${state.cargo?.count?.()}|${typeof setLang === 'string' ? setLang : ''}`; // the language: a live switch draws the page again
+  };
+
+  /**
+   * The Voyage page at the Ship block, unfolded, from a link on the map: `what` 'fit' for the fitting slots of the
+   * vessel `kind`, 'hull' for its next hull (the Shipwright's row opened with it).
+   */
+  state.showShip = (what, kind = 'boat') => {
+    try {
+      state.openPage(pageOf('voyage:Voyage'));
+      state.pageLayout?.unfold?.('ship-block');
+      if (what === 'hull') shipwrightOpen(true);
+      render();
+      const sel = what === 'hull' ? `[data-voyage-action="upgrade"][data-kind="${kind}"]` : `[data-voyage-action="fit-slot"][data-kind="${kind}"]`;
+      setTimeout(() => { try { (document.querySelector(`#${CONTAINER_ID} ${sel}`) ?? part('ship-block'))?.scrollIntoView({ block: 'center' }); } catch {} }, 100);
+    } catch (e) { log('Ship block link failed', e); }
   };
 
   return { render, signature, helpSections };

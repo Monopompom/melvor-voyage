@@ -103,14 +103,24 @@ export function install(ctx, { state, S, CM, D, storesModel, shipModel, rules, h
     put(r.story);
     for (const p of r.paid) pay(p);
     // An act's door opening changes the card and the Journal too.
-    if (r.paid.length > 0 || r.closed.length > 0 || `${r.story.open1}${r.story.open2}${r.story.open3}` !== doors) changed();
+    if (r.paid.length === 0 && r.closed.length === 0 && `${r.story.open1}${r.story.open2}${r.story.open3}` === doors) return;
+    changed();
+    // The next step's place may be the one you stand on: it counts without leaving and coming back.
+    queueHere();
   };
   const toast = (text, media = iconUrl) => { try { game.notifications.createSuccessNotification('voyage:story', text, media); } catch (e) { log('story toast failed', e); } };
-  /** One grant into the game: true when it went in (an item into a full bank does not, and waits). */
+  /**
+   * One grant into the game: true when it went in. An item into a full bank does not, and waits; one that failed waits
+   * too, its `tries` counted (the next load tries it again), unless it went in before the failure.
+   */
   const grant = (g) => {
+    let item;
+    const amount = () => { try { return g.gp !== undefined ? game.gp.amount : item === undefined ? 0 : game.bank.getQty(item); } catch { return 0; } };
+    let before = 0;
     try {
+      if (g.item !== undefined) item = game.items.getObjectByID(g.item);
+      before = amount();
       if (g.item !== undefined) {
-        const item = game.items.getObjectByID(g.item);
         if (item === undefined) return true;
         return game.bank.addItem(item, g.n, false, true, false, true, 'Voyage') !== false;
       }
@@ -118,7 +128,9 @@ export function install(ctx, { state, S, CM, D, storesModel, shipModel, rules, h
       if (g.card !== undefined) {
         const e = rec()?.enc;
         const cap = D.COPIES.shop;
-        if (e !== undefined && e !== null) { e.owned ??= {}; e.owned[g.card] = Math.min(cap, (e.owned[g.card] ?? 0) + 1); }
+        if (e === undefined || e === null) throw new Error('no deck to add the card to');
+        e.owned ??= {};
+        e.owned[g.card] = Math.min(cap, (e.owned[g.card] ?? 0) + 1);
         return true;
       }
       if (g.chart !== undefined) {
@@ -127,24 +139,29 @@ export function install(ctx, { state, S, CM, D, storesModel, shipModel, rules, h
         return true;
       }
       return true; // the yard note lives in the story record
-    } catch (e) { log('story grant failed', e); return true; }
+    } catch (e) {
+      log('story grant failed', e);
+      if (amount() > before) return true;
+      g.tries = (g.tries ?? 0) + 1;
+      return false;
+    }
   };
   const pay = ({ id, grants }) => {
     const waiting = grants.filter((g) => !grant(g));
-    if (waiting.length > 0) { put(S.queue(story(), waiting)); toast(t('MOD_VOY_STORY_BANK_FULL')); }
+    if (waiting.length > 0) { put(S.queue(story(), waiting)); if (waiting.some((g) => g.tries === undefined)) toast(t('MOD_VOY_STORY_BANK_FULL')); }
     if (id.startsWith('p')) toast(t('MOD_VOY_STORY_DAY_DONE', { n: `${S.WEEK.indexOf(id) + 1}`, title: t(`MOD_VOY_STORY_${up(id)}_TITLE`) }));
     else scene(id);
     // II.2 done: Bess hands over her map (among the maps held, or at her light again while the case is full).
     if (id === 'ii2') giveTin();
     log(`story ${id} paid`);
   };
-  /** Grants a full bank held back, tried again on load. */
-  const payWaiting = () => {
+  /** Grants a full bank held back, tried again until there is room; one that failed only on a load (`failed`). */
+  const payWaiting = (failed = false) => {
     const s = story();
-    if (s === undefined || s.pend.length === 0) return;
+    if (s === undefined || !s.pend.some((g) => failed || g.tries === undefined)) return;
     const r = S.unqueue(s);
     put(r.story);
-    const still = r.pend.filter((g) => !grant(g));
+    const still = r.pend.filter((g) => (g.tries !== undefined && !failed) || !grant(g));
     if (still.length > 0) put(S.queue(story(), still));
   };
 
@@ -293,7 +310,7 @@ export function install(ctx, { state, S, CM, D, storesModel, shipModel, rules, h
       const got = rewardText(p.id);
       body = `<p class="voyage-story-card-hook">${esc(t(`MOD_VOY_STORY_${up(p.id)}_HOOK`))}</p>`
         + `<div class="voyage-story-card-goal"><span class="voyage-story-card-what">${esc(goal(p.id))}</span>${prog}</div>`
-        + (p.id === 'i4' && s.pass !== null ? `<p class="voyage-story-card-line">${esc(t('MOD_VOY_STORY_KIT_ABOARD'))}</p>` : '')
+        + (p.id === 'i4' && kitAboard() ? `<p class="voyage-story-card-line">${esc(t('MOD_VOY_STORY_KIT_ABOARD'))}</p>` : '')
         + (p.id === 'iii4' && maraAboard() ? `<p class="voyage-story-card-line">${esc(t('MOD_VOY_STORY_III4_ABOARD'))}</p>` : '')
         + (got === '' ? '' : `<div class="voyage-story-card-pays"><span class="voyage-story-pays">${esc(t('MOD_VOY_STORY_PAYS'))}</span>${got}</div>`);
     }
@@ -345,7 +362,7 @@ export function install(ctx, { state, S, CM, D, storesModel, shipModel, rules, h
     return `<div class="voyage-story-step voyage-story-now">${title}`
       + `<p class="vj-p voyage-story-hook">${esc(t(`MOD_VOY_STORY_${up(id)}_HOOK`))}</p>`
       + `<p class="vj-p voyage-story-goal">${esc(goal(id))}${need > 1 ? ` <span class="voyage-story-count">${prog} / ${need}</span>` : ''}</p>`
-      + (id === 'i4' && s?.pass !== null ? `<p class="vj-p">${esc(t('MOD_VOY_STORY_KIT_ABOARD'))}</p>` : '')
+      + (id === 'i4' && kitAboard() ? `<p class="vj-p">${esc(t('MOD_VOY_STORY_KIT_ABOARD'))}</p>` : '')
       + (id === 'iii4' && maraAboard() ? `<p class="vj-p">${esc(t('MOD_VOY_STORY_III4_ABOARD'))}</p>` : '')
       + (got === '' ? '' : `<p class="vj-p vj-costs"><span class="voyage-story-pays">${esc(t('MOD_VOY_STORY_PAYS'))}</span>${got}</p>`)
       + '</div>';
@@ -788,8 +805,29 @@ export function install(ctx, { state, S, CM, D, storesModel, shipModel, rules, h
   const isStoryPass = (id) => id === S.KIT.id;
 
   // ---- arrival -----------------------------------------------------------------------------------------------------------
+  // The places that count by standing there, by one number for a hex: a catch-up sails past them before the check below
+  // runs, so each move notes the one it stands on (a lookup) and the check credits them in order.
+  const hexKey = (q, r) => (q + 512) * 1024 + r + 512;
+  const WATCH_KEY = hexKey(S.WATCH.q, S.WATCH.r);
+  const MARKS = new Set([WATCH_KEY]);
+  for (const poi of [S.PLACES.i1, S.PLACES.i3, S.PLACES3.iii1]) {
+    const h = POI.get(poi);
+    // With the hexes next door: a port counts from there too (placeHere tells which place it is).
+    if (h !== undefined) for (const [dq, dr] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]]) MARKS.add(hexKey(h.q + dq, h.r + dr));
+  }
+  let passed = []; // [{ poi, aboard }]
+  const notePassed = (pos) => {
+    if (pos == null || !MARKS.has(hexKey(pos.q, pos.r)) || state.mOf?.(pos) === 'abyss' || passed.length >= 32) return;
+    const poi = hexKey(pos.q, pos.r) === WATCH_KEY ? 'watch' : placeHere();
+    if (poi === undefined || passed[passed.length - 1]?.poi === poi) return;
+    passed.push({ poi, aboard: poi === 'watch' && aboardAt(S.WATCH) });
+  };
   const checkHere = () => {
     try {
+      for (const x of passed.splice(0)) {
+        if (x.poi !== 'watch') note({ k: 'at', poi: x.poi, known: known(x.poi) });
+        else if (x.aboard) note({ k: 'watch' });
+      }
       const pos = state.position?.();
       if (pos == null) return;
       const r = state.recordAt?.(pos);
@@ -805,11 +843,16 @@ export function install(ctx, { state, S, CM, D, storesModel, shipModel, rules, h
     } catch (e) { log('story arrival check failed', e); }
   };
   let hereQueued = false;
+  const queueHere = () => {
+    if (hereQueued) return;
+    hereQueued = true;
+    setTimeout(() => { hereQueued = false; checkHere(); }, 0);
+  };
   try {
     ctx.patch(WorldMap, 'setPlayerPosition').after(function () {
-      if (game.cartography?.activeMap !== this || hereQueued) return;
-      hereQueued = true;
-      setTimeout(() => { hereQueued = false; checkHere(); }, 0);
+      if (game.cartography?.activeMap !== this) return;
+      try { notePassed(state.position?.()); } catch (e) { log('story place not noted', e); }
+      queueHere();
     });
   } catch (e) { log('story travel hook failed', e); }
 
@@ -830,12 +873,21 @@ export function install(ctx, { state, S, CM, D, storesModel, shipModel, rules, h
     };
   };
 
+  /** Now and then: rewards waiting for bank room, and an act's door your level or a new hull opened. */
+  const tick = () => {
+    if (rec() === undefined || game._isInOnlineLoop === false) return;
+    payWaiting();
+    settle();
+  };
+  let ticking = false;
   ctx.onCharacterLoaded(() => {
     cleanedFor = undefined;
+    passed = [];
+    if (!ticking) { ticking = true; setInterval(() => { try { tick(); } catch (e) { log('story tick failed', e); } }, 5000); }
     try {
       const s = story();
       if (s !== undefined && !s.seeded) { put(S.seed(s, history())); log('story: the week seeded from the save'); }
-      payWaiting();
+      payWaiting(true);
       settle();
       setTimeout(checkHere, 0);
     } catch (e) { log('story load failed', e); }

@@ -71,13 +71,14 @@ const cleanRound = (r) => {
   const plus = (n) => (Number.isFinite(n) && n > 0 ? n : 0);
   return { carried, ms: plus(r.ms), fares: plus(r.fares), trips: int(r.trips) && r.trips > 0 ? r.trips : 0 };
 };
-/** The food and fuel it carries for the road, or undefined for none. */
+/** The food and fuel it carries for the road; an eaten-up pack is still one (it is topped up on the way), junk is none. */
 const cleanPack = (p) => {
   if (p === null || typeof p !== 'object') return undefined;
-  const food = Number.isFinite(p.food) && p.food > 0 ? p.food : 0;
-  const fuel = Number.isFinite(p.fuel) && p.fuel > 0 ? p.fuel : 0;
-  return food > 0 || fuel > 0 ? { food, fuel } : undefined;
+  const food = Number.isFinite(p.food) && p.food >= 0 ? p.food : undefined;
+  const fuel = Number.isFinite(p.fuel) && p.fuel >= 0 ? p.fuel : undefined;
+  return food === undefined && fuel === undefined ? undefined : { food: food ?? 0, fuel: fuel ?? 0 };
 };
+const EMPTY_PACK = { food: 0, fuel: 0 };
 
 /**
  * A stop as a save keeps it: a bank place { kind: 'bank', q, r, m? } (`m` 'abyss' on the Abyss, none on the world
@@ -118,10 +119,12 @@ export function routeProblem(stops) {
 
 /**
  * A new courier on `stops`, standing on `from`, heading for the first stop. `m` the map it walks ('abyss', or none for
- * the world map): its own hexes (from, road, a packet's) are bare numbers on that map.
+ * the world map): its own hexes (from, road, a packet's) are bare numbers on that map. Its pack is empty and `topping`:
+ * where it can load it packs the way to its first bank stop before it sets off, elsewhere at the first such place it
+ * comes to.
  */
 export function newCourier(stops, from, m) {
-  return { stops: stops.map(cleanStop), next: 0, from: cleanHex(from), road: [], reached: 0, into: 0, ...(m === 'abyss' ? { m: 'abyss' } : {}) };
+  return { stops: stops.map(cleanStop), next: 0, from: cleanHex(from), road: [], reached: 0, into: 0, pack: { ...EMPTY_PACK }, topping: true, ...(m === 'abyss' ? { m: 'abyss' } : {}) };
 }
 
 /**
@@ -293,13 +296,14 @@ export function roadHealHexes(hp, maxHp) {
 /**
  * One hex walked: `{ cost, heal }`. Below max HP and with the food for it in the pack (`pack.food` at least
  * ROAD_HEAL_FOOD times `cost.food`), it eats that much and heals ROAD_HEAL of max HP; otherwise it eats `cost` and
- * heals nothing (a hungry hex heals nothing). A hex that costs no food heals as one that does (Provisions off).
+ * heals nothing (a hungry hex heals nothing). A hex that costs no food heals as one that does (Provisions off). `keep`
+ * the food the rest of its way needs after this hex: healing never eats into it.
  */
-export function roadHeal(pack, cost, hp, maxHp) {
+export function roadHeal(pack, cost, hp, maxHp, keep = 0) {
   const missing = maxHp > 0 ? maxHp - hpOf(hp, maxHp) : 0;
   if (missing <= 0) return { cost, heal: 0 };
   const food = Math.max(0, cost?.food ?? 0);
-  if (food > 0 && !((pack?.food ?? 0) >= food * ROAD_HEAL_FOOD)) return { cost, heal: 0 };
+  if (food > 0 && !((pack?.food ?? 0) - food * ROAD_HEAL_FOOD >= keep - 1e-6)) return { cost, heal: 0 };
   return { cost: { ...cost, food: food * ROAD_HEAL_FOOD }, heal: Math.min(missing, Math.max(1, Math.round(maxHp * ROAD_HEAL))) };
 }
 
@@ -311,6 +315,18 @@ export function land(c) {
   if (c.crossing === undefined) return c;
   const { crossing, ...rest } = c;
   return { ...rest, from: crossing.to, road: [], reached: 0, into: 0 };
+}
+
+/**
+ * Back on the job, standing on `from` with no leg begun. One that was waiting at a bank stop for its road food and has
+ * moved since waits there no more: it tops up where it can load, and walks on where it can't.
+ */
+export function resume(c, from) {
+  const was = hexOf(c);
+  const on = startLeg(land(c), from, []);
+  if (on.packing !== true || (was.q === from.q && was.r === from.r)) return on;
+  const { packing, ...rest } = on;
+  return { ...rest, pack: rest.pack ?? { ...EMPTY_PACK }, topping: true };
 }
 
 /**
@@ -358,16 +374,35 @@ export function nextLive(stops, after, isLive = () => true) {
   return undefined;
 }
 
-/** The bank stop nearest `from`, by `distance(a, b)`; the first in the route on a tie. Undefined with none. */
-export function nearestBank(stops, from, distance) {
-  let best;
-  let bestD = Infinity;
-  stops.forEach((s, i) => {
-    if (s.kind !== 'bank') return;
-    const d = distance(from, s);
-    if (d < bestD) { best = i; bestD = d; }
-  });
-  return best;
+/**
+ * How long a courier takes from a hex to a stop, by road or packet, 0 within reach: `(from, stop)` → ms, undefined where
+ * neither goes. The searches are the caller's (`road`, `packet`), which keeps what it found.
+ */
+export const wayMsBy = ({ stopHex, road, packet, distance }) => (from, stop) => {
+  const hex = stopHex(stop);
+  if (hex === undefined) return undefined;
+  if (distance(from, hex) <= STOP_REACH) return 0;
+  const leg = road(from, hex);
+  return leg !== undefined ? leg.reduce((sum, s) => sum + s.ms, 0) : packet?.(from, hex)?.ms;
+};
+/**
+ * The bank stop nearest `from`; the first in the route on a tie, undefined with none. By the way there (`wayMs(from,
+ * stop)`, as wayMsBy): the nearest on the map may lie across water or over the mountains. By `distance(a, b)` without
+ * it, or with no way known to any. A route's only bank stop needs no search.
+ */
+export function nearestBank(stops, from, distance, wayMs) {
+  const banks = stops.map((s, i) => ({ s, i })).filter(({ s }) => s.kind === 'bank');
+  if (banks.length < 2) return banks[0]?.i;
+  const least = (of) => {
+    let best;
+    let bestD = Infinity;
+    for (const { s, i } of banks) {
+      const d = of(from, s);
+      if (d < bestD) { best = i; bestD = d; }
+    }
+    return best;
+  };
+  return (wayMs === undefined ? undefined : least(wayMs)) ?? least(distance);
 }
 
 /**
@@ -375,7 +410,7 @@ export function nearestBank(stops, from, distance) {
  * that came home full goes back to the stop where it filled up. Elsewhere, `full` sends it to the nearest bank stop.
  * A stop `isLive` refuses (a Folk on its way, a tent struck) is skipped; a bank stop never is.
  */
-export function afterStop(c, { full = false, isLive = () => true, distance }) {
+export function afterStop(c, { full = false, isLive = () => true, distance, wayMs }) {
   const live = (s, i) => s.kind === 'bank' || isLive(s, i);
   const here = c.stops[c.next];
   const { back, pending, ...rest } = c;
@@ -393,7 +428,7 @@ export function afterStop(c, { full = false, isLive = () => true, distance }) {
   if (pending !== undefined) out.pending = pending;
   if (full) {
     out.back = c.next;
-    out.next = nearestBank(c.stops, out.from, distance);
+    out.next = nearestBank(c.stops, out.from, distance, wayMs);
     return out;
   }
   if (back !== undefined) out.back = back;
@@ -456,12 +491,12 @@ export function capInputs(take, bankQty, share = INPUT_BANK_SHARE) {
 /** It turns back for the bank only with a full load and no inputs left to hand out on the way. */
 export const loadFull = (room) => room != null && room.sizeMs > 0 && room.usedMs >= room.sizeMs && !((room.stock?.length ?? 0) > 0);
 
-/** The route deleted: it stops where it stands (a packet sails on) and makes for the nearest bank stop to unload. */
-export function retire(c, distance) {
-  const { back, pending, packing, ...rest } = c;
-  if (c.crossing !== undefined) return { ...rest, retired: true, next: nearestBank(c.stops, c.crossing.to, distance) };
+/** The route deleted: it stops where it stands (a packet sails on), waits for no food and makes for the nearest bank stop to unload. */
+export function retire(c, distance, wayMs) {
+  const { back, pending, packing, topping, ...rest } = c;
+  if (c.crossing !== undefined) return { ...rest, retired: true, next: nearestBank(c.stops, c.crossing.to, distance, wayMs) };
   const from = hexOf(c);
-  return { ...rest, retired: true, from, road: [], reached: 0, into: 0, next: nearestBank(c.stops, from, distance) };
+  return { ...rest, retired: true, from, road: [], reached: 0, into: 0, next: nearestBank(c.stops, from, distance, wayMs) };
 }
 
 // ---- what a round carried, for the net GP/h Worker Folks shows -----------------------------------------------------
@@ -563,7 +598,11 @@ export function walkOn(start, ms, options) {
 
 /** The walk itself. `clock.noted` is how much of `total` is already in a round, so one long tick splits across rounds. */
 function walkRoute(start, total, { stopHex, road, visit, distance, packet, board, pack, eat, meet, topUp }, clock) {
-  const isLive = (s) => stopHex(s) !== undefined;
+  // Its route deleted, it only unloads: no stop but a bank's is its own any more, and it stands nowhere waiting for food.
+  const retired = start.retired === true;
+  if (retired) topUp = undefined;
+  const isLive = (s) => (!retired || s.kind === 'bank') && stopHex(s) !== undefined;
+  const wayMs = wayMsBy({ stopHex, road, packet, distance });
   const entered = [];
   let c = start;
   let left = total;
@@ -580,6 +619,17 @@ function walkRoute(start, total, { stopHex, road, visit, distance, packet, board
     const { lag, ...rest } = c;
     c = c.lag - spent > 0 ? { ...rest, lag: c.lag - spent } : rest;
     if (left <= 0) return { courier: c, entered, wait: '', done: false };
+  }
+  if (retired) {
+    const { packing, topping, ...rest } = c;
+    c = rest;
+    if (c.stops[c.next].kind !== 'bank') {
+      const next = nextLive(c.stops, c.next, isLive);
+      if (next !== undefined) c = c.crossing !== undefined ? { ...c, next } : skipTo(next);
+    }
+  } else if (c.pack === undefined && topUp !== undefined) {
+    // No pack in the save (an older one kept an eaten-up pack as none): an empty one, filled where it can load.
+    c = { ...c, pack: { ...EMPTY_PACK }, ...(c.packing === true ? {} : { topping: true }) };
   }
   for (;;) {
     if (c.crossing !== undefined) {
@@ -633,7 +683,7 @@ function walkRoute(start, total, { stopHex, road, visit, distance, packet, board
       // Each hex eats from its pack; where it can load, it tops the pack up (`topUp` undefined: it waits there).
       let p = c.pack;
       const onHex = (eat === undefined && topUp === undefined) || p === undefined ? undefined : (at) => {
-        if (eat !== undefined) p = eat(p, at.road[at.reached - 1]);
+        if (eat !== undefined) p = eat(p, at.road[at.reached - 1], at);
         if (topUp === undefined) return true;
         const got = topUp(p, at);
         if (got === undefined) return false;
@@ -658,8 +708,8 @@ function walkRoute(start, total, { stopHex, road, visit, distance, packet, board
     c = roundTime(c, total - left - clock.noted);
     clock.noted = total - left;
     const { full = false, carried } = visit(stop, hexOf(c)) ?? {};
-    if (c.retired === true) return { courier: c, entered, wait: '', done: true };
-    c = noteStop(c, afterStop(c, { full, isLive, distance }), carried);
+    if (retired) return { courier: c, entered, wait: '', done: true };
+    c = noteStop(c, afterStop(c, { full, isLive, distance, wayMs }), carried);
     if (stop.kind === 'bank' && pack !== undefined) c = { ...c, packing: true };
   }
 }

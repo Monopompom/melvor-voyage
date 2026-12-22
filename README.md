@@ -439,22 +439,25 @@ in five areas, from the Gate waters to the Void's edge, fogged until you survey 
 
 **Safety copies.** Voyage keeps a few automatic copies of its progress in this browser, outside the game's save, about
 every 10 minutes and when you leave the tab, at sea too. If the game ever saves without the mod, the next load with the
-mod brings the highest copy back for the same character, saves and reloads. They stay on this device, so a backup code
-is still the way to move or keep your progress for good.
+mod brings the highest copy back for the same character, saves and reloads. If that fails (a browser out of storage
+space, most often), Voyage says so, keeps the copy for the next time you open the game, and gives it to you as a backup
+code. They stay on this device, so a backup code is still the way to move or keep your progress for good.
 
 The game drops a mod's skill, items and shop purchases the first time it saves without the mod: turned off, removed,
 or failing to load after a game update. **Back up Voyage**, at the foot of the Voyage page, gives you a code to copy or
 download as a text file. It holds your level, the map you have charted, the journal, your vessels with their holds
 and cargo, your Voyage items and shop purchases, and your settings. With Into the Abyss it also holds the Abyss map
 as the game keeps it: the hexes you have surveyed there, the places you found and your hex on it (the game forgets
-that map too when it saves without the mod). A restore never takes survey or places away. With Worker Folks loaded, the same code holds all
+that map too when it saves without the mod), your abyssal level and the skill tree. A restore never takes survey or places away. With Worker Folks loaded, the same code holds all
 of Worker Folks too: its Folks, gear, wages and purchases, where they stand, how they travel and the travel traits
 they learned. One code brings both mods back. (A Worker Folks too old to back itself up gives only where its Folks
 stand, how they travel and their travel traits.)
 
 **Restore Voyage** takes the code or the file, shows what it holds, what it replaces and what comes back, then saves
 and reloads the game. Worker Folks comes back first, with its own summary in the same window, then Voyage. Items are
-topped up to the backup's count, never doubled, and nothing gathered since is taken away. Neither works while a voyage
+topped up to the backup's count, never doubled, and nothing gathered since is lost: goods moved between the bank and a
+hold since then move back, and the window lists what you no longer have and can't come back. A cairn you collected since
+stays collected, and one whose Folk comes back with Worker Folks goes, its goods with the Folk. Neither works while a voyage
 is under way or Adrift. A backup made with Worker Folks and restored without it leaves the Folks out: turn Worker
 Folks on first to bring them back too. A Worker Folks backup code goes to Worker Folks' own Restore, at the foot of
 its Hiring page. Nothing is backed up by itself: make a fresh code before you turn the mod off, remove it or update the

@@ -58,3 +58,11 @@ test('newest finds the latest copy', () => {
   assert.equal(M.newest([copy(1, 5), copy(3, 1), copy(2, 9)]).at, 3);
   assert.equal(M.newest([]), undefined);
 });
+
+test('at the same XP the copy with more abyssal XP is the better one', () => {
+  const list = [copy(1, 900, { ax: 5000 }), copy(2, 900), copy(3, 900, { ax: 100 })];
+  assert.deepEqual(M.candidates(list, me).map((c) => c.at), [1, 3, 2]);
+  let kept = [];
+  for (const c of [copy(1, 900, { ax: 5000 }), copy(2, 900), copy(3, 900, { ax: 100 }), copy(4, 900, { ax: 200 })]) kept = M.keep(kept, c);
+  assert.deepEqual(kept.map((c) => c.at), [4, 3, 1]);
+});

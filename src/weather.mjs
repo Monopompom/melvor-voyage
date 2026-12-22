@@ -210,7 +210,8 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
     // The wind a storm drifts with: the map's own (a squall born just before still air keeps drifting as it was).
     const drift = (t) => (forced !== undefined ? forced : w.at(t));
     const epoch = Math.floor(ms / W.STORM_STEP_MS);
-    const memoKey = `${m ?? ''}|${epoch}|${m === 'abyss' ? forcedSky ?? '' : rawOrder()}|${g.ice}|${forced ?? ''}|${forcedStorm?.born ?? ''}`;
+    // The seed too: it is the character's, and two played in one sitting have different storms.
+    const memoKey = `${m ?? ''}|${w.seed}|${epoch}|${m === 'abyss' ? forcedSky ?? '' : rawOrder()}|${g.ice}|${forced ?? ''}|${forcedStorm?.born ?? ''}`;
     const hit = stormMemo.get(memoKey);
     if (hit !== undefined) return hit;
     const chanceOf = m === 'abyss' ? (k) => W.skyStormChance(forcedSky ?? W.skyOfTurn(base, k)) : undefined;
@@ -717,8 +718,8 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
     forceWind: (side) => { forced = Number.isInteger(side) && side >= 0 && side < 6 ? side : undefined; },
     /** Night all season (Nightfall, Solar Eclipse, Eternal Darkness) with the setting on. */
     allNight: () => worldOn() && !abyss() && W.allNight(rawOrder()),
-    /** Loading rates with the Fall harvest (stores.mjs loadingAt). */
-    harvest: (rates) => (worldOn() && !abyss() ? W.harvestRates(rates, rawOrder()) : rates),
+    /** Loading rates with the Fall harvest (stores.mjs loadingAt); `rec` the place's own record: its map counts, not yours. */
+    harvest: (rates, rec) => (worldOn() && !(rec === undefined ? abyss() : ofAbyss(rec)) ? W.harvestRates(rates, rawOrder()) : rates),
     frozen,
     frozenVessels,
     isIce: (rec) => rec?.ice === true,
@@ -748,6 +749,10 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
     loaded() {
       lastOrder = state.terrain === undefined ? undefined : rawOrder();
       iceFor = undefined;
+      // What was kept for the character before: its storms, the half hour last looked at, a part-hex of wear.
+      stormMemo.clear();
+      lastEpoch = undefined;
+      wearTicks = 0;
       try { if (state.terrain !== undefined) syncIce(); } catch (e) { log('weather load failed', e); }
     },
     tick,
