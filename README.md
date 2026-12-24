@@ -487,6 +487,11 @@ so once and turns the locks off until it is updated. The mod keeps its own data 
 the Voyage skill, your vessels and their holds, cargo, tasks, the fog you have charted, the journal. The game's own data is left as it is. Removing
 the mod drops all of its data: make a backup first (see Backups), or take your items out of the holds (packed cargo can't come out).
 
+## For mod authors
+
+[API.md](API.md) lists what another mod can build on: Voyage's ids and modifiers, the starts it can refuse, how travel works
+with it, and its map data.
+
 ## Known issues
 
 - **A save made while the mod is off starts Voyage over.** Remove the mod, or turn Atlas of Discovery off, and save:
