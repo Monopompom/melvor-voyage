@@ -259,14 +259,16 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       return typeof api?.actorOf === 'function' ? api.actorOf(skillId) : api?.workerOf?.(skillId);
     } catch (e) { log('folk place failed', e); return undefined; }
   };
+  /**
+   * A Folk picked for this skill while busy on another moves to your hex when it starts, unless it goes back to its kept
+   * job; a Folk with you is put down on your hex too.
+   */
+  const movesHere = (folk, skillId) => folk.travel === 'with' || (folk.skillId !== skillId && !keptJob(folk, skillId));
   /** lockedHere, or, for a start that goes to a Folk, locked where it stands ({ pos, rec, folk }); no place is free. */
   const lockedFor = (skillId) => {
     const folk = folkActor(skillId);
     if (folk === undefined) return lockedHere(skillId);
-    // A Folk picked for this skill while busy on another moves to your hex when it starts, unless it goes back to its
-    // kept job; a Folk with you is put down on your hex too.
-    const moves = folk.travel === 'with' || (folk.skillId !== skillId && !keptJob(folk, skillId));
-    const locked = moves ? lockedAt(skillId, state.position()) : lockedAt(skillId, folk.place, folkMap(folk));
+    const locked = movesHere(folk, skillId) ? lockedAt(skillId, state.position()) : lockedAt(skillId, folk.place, folkMap(folk));
     return locked === undefined ? undefined : { ...locked, folk };
   };
   // A Folk's kept job (crew-model.mjs): the job it lost to you taking the skill back, which you may give it again from
@@ -307,6 +309,13 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   }).text;
   /** True when the gate refuses a gated skill on the player's hex (the ship's clock leaves it to the gate). */
   state.skillLockedHere = (skillId) => lockedHere(skillId) !== undefined;
+  /** Where the skill's running action is done: a Folk's own place while it works the skill apart from you, else your hex. */
+  state.workHex = (skillId) => {
+    const folk = folkPlace(skillId);
+    return folk === undefined || folk.travel === 'with' ? state.position() : folk.place;
+  };
+  /** skillLockedHere, judged where the running action is done. */
+  state.skillLockedAtWork = (skillId) => lockedFor(skillId) !== undefined;
   // True when Worker Folks will handle this start itself. Older versions have no answer: the player's rules apply.
   state.startGoesToFolk = (action) => {
     if (!state.folksGuarded) return false;
@@ -633,12 +642,12 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     return allowsHere(z, rec) ? undefined : { pos, rec, ...z };
   };
   const zoneLocked = (action) => zoneLockedAt(action, state.position());
-  /** zoneLocked, or for an action a Folk would do, judged where the Folk stands ({ ..., folk }) (6b). */
+  /** zoneLocked, or for an action a Folk would do, judged where the Folk would work it ({ ..., folk }) (6b), as lockedFor. */
   const zoneLockedFor = (action) => {
     const z = action === undefined || action === null ? undefined : zoneIndex.get(action.id);
     const folk = z === undefined ? undefined : folkActor(z.skillId);
     if (folk === undefined) return zoneLocked(action);
-    const locked = zoneLockedAt(action, folk.place);
+    const locked = zoneLockedAt(action, movesHere(folk, z.skillId) ? state.position() : folk.place);
     return locked === undefined ? undefined : { ...locked, folk };
   };
   const folkZoneText = (action, { rec, folk }) => line('MOD_VOY_FOLK_ZONE_NEEDS', { name: esc(folk.name), here: here(rec).html, action: esc(action.name ?? action.id) }).text;
@@ -730,12 +739,15 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     const all = zoneCandidates(action.id);
     return all.length === 0 ? undefined : { ...zoneWhere(all, pos), zone: z.zone };
   };
+  /** The sea the terms ask for, with how far from land, coloured; undefined when they name none. */
+  const seaText = (terms) => { const s = zones.seaWords(terms); return s === undefined ? undefined : coloured(templateLangString(s.key, { n: `${s.n}` })); };
   /** What the zone names, coloured: "Desert or Badlands or Rock or the coast". */
   const zoneNeed = (zone) => {
     const t = zones.zoneTerms(zone);
     const parts = [...t.classes.map(biome), ...t.features.map(feature), ...t.places.map(placeName)];
     if (zone.terms.some((x) => x.coast === true)) parts.push(coloured(getLangString('MOD_VOY_ZONE_COAST')));
-    if (zone.terms.some((x) => x.shore !== undefined)) parts.push(coloured(getLangString('MOD_VOY_ZONE_SEA')));
+    const sea = seaText(zone.terms);
+    if (sea !== undefined) parts.push(sea);
     // A zone of named hexes only (Abyssal Essence: two crags) has no class or feature to name: it read "Look around ."
     if (parts.length === 0 && t.hexes.length > 0) parts.push(coloured(templateLangString(t.hexes.length === 1 ? 'MOD_VOY_ZONE_AT_ONE' : 'MOD_VOY_ZONE_AT_MANY', { count: numberWithCommas(t.hexes.length) })));
     return join(parts);
@@ -754,7 +766,8 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       bits.push(templateLangString('MOD_VOY_ZONE_NEAR', { what: join(near).html }));
     }
     if (term.coast === true) bits.push(coloured(getLangString('MOD_VOY_ZONE_COAST')).html);
-    if (term.shore !== undefined) bits.push(coloured(getLangString('MOD_VOY_ZONE_SEA')).html);
+    const sea = seaText([term]);
+    if (sea !== undefined) bits.push(sea.html);
     if (term.lat !== undefined) bits.push(esc(latText(term.lat)));
     if (term.at !== undefined) bits.push(esc(templateLangString(term.at.length === 1 ? 'MOD_VOY_ZONE_AT_ONE' : 'MOD_VOY_ZONE_AT_MANY', { count: numberWithCommas(term.at.length) })));
     return bits.length > 0 ? bits.join(getLangString('MOD_VOY_GATE_LIST_SEP')) : esc(getLangString('MOD_VOY_ZONE_ANYWHERE'));
@@ -991,6 +1004,8 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     const out = [];
     game.combatAreas.forEach((area) => {
       if (area === game.unknownCombatArea || typeof area.id !== 'string') return;
+      // Placed at the portal, fought behind it: the other map's areas are refused here (combatLocked).
+      if (areaAway(area) !== undefined) return;
       const places = state.terrain.placesFor(area.id);
       if (places.length === 0 || !rules.combatAllowedAt(places, pos, knownPlace).allowed) return;
       try { if (!game.checkRequirements(area.entryRequirements ?? [])) return; } catch {}
@@ -1216,8 +1231,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   const digLockedFor = (site) => {
     const folk = folkActor(ARCHAEOLOGY);
     if (folk === undefined) return digLockedAt(site, state.position());
-    const moves = folk.travel === 'with' || (folk.skillId !== ARCHAEOLOGY && !keptJob(folk, ARCHAEOLOGY));
-    const locked = digLockedAt(site, moves ? state.position() : folk.place);
+    const locked = digLockedAt(site, movesHere(folk, ARCHAEOLOGY) ? state.position() : folk.place);
     return locked === undefined ? undefined : { ...locked, folk };
   };
   /** The dig sites the game lists for you (discovered, at your level), in its order. */
@@ -1771,9 +1785,11 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
           if (b === undefined) {
             b = document.createElement('span');
             b.className = 'badge badge-danger voyage-not-here ml-1';
-            b.textContent = getLangString('MOD_VOY_NOT_HERE');
             badges.set(anchor, b);
           }
+          // Read each time: the language may have changed since the badge was made.
+          const word = getLangString('MOD_VOY_NOT_HERE');
+          if (b.textContent !== word) b.textContent = word;
           // Put (back) in place: a name the game writes again (its textContent) takes an inside badge with it.
           if (m.inside ? b.parentElement !== anchor : b.previousElementSibling !== anchor) { if (m.inside) anchor.append(b); else anchor.after(b); }
           b.classList.remove('d-none');
@@ -1824,6 +1840,8 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   try { ctx.patch(Skill, 'onAbyssalLevelUp').after(onLevel); } catch (e) { log('abyssal level hook skipped', e); }
   // The game awaits the end of its offline catch-up before the interface is ready.
   ctx.onInterfaceReady(() => setTimeout(() => { ready = true; stopWhatDoesNotFit('load'); dimSidebar(); }, 0));
+  // The dimmed skills' tooltips and the "Not here" badges are written ones: after a language switch they are written again.
+  state.onLanguage?.(() => { if (ready) dimSoon(); });
   // The gates switch on when the tutorial ends (state.active). The entry gates read that live, but the sidebar and
   // the skill pages only redraw on a move or a settings change, so finishing the tutorial must trigger one.
   try {

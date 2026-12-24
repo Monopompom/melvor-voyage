@@ -39,17 +39,17 @@ export function install(ctx, { state, M, P, S, helpLayout, menuPlace, shortNumbe
 
   // ---- the panel -----------------------------------------------------------------------------------------------------
   const problemText = (stops) => { const p = M.routeProblem(stops); return p === undefined ? '' : t(`MOD_VOY_ROUTE_BLOCK_${p.toUpperCase()}`); };
-  const gpIcon = () => `<img class="skill-icon-xxs" src="${esc(game.gp.media)}" alt="">`;
   const legHtml = (l) => {
     if (l === undefined) return `<div class="voyage-route-leg text-danger">${esc(t('MOD_VOY_ROUTE_LEG_NONE'))}</div>`;
-    const fare = l.gp > 0 ? `${dot}<span class="text-nowrap">${gpIcon()} ${esc(shortNumber(l.gp))}</span>` : '';
+    const price = state.routes.fareHtml(l);
+    const fare = price === '' ? '' : `${dot}${price}`;
     return `<div class="voyage-route-leg text-muted">${helpLayout.timeHtml(dur(l.ms))}${dot}<span class="text-nowrap">${esc(hexes(l.hexes))}</span>${fare}</div>`;
   };
   /** The work at a stop: a button that opens its choice. What could not start there now says why under it. */
   const workHtml = (s, i) => {
     const label = s.c === undefined ? `<i class="fa fa-forward voyage-plan-pick-ico" aria-hidden="true"></i><span>${esc(t('MOD_VOY_ROUTE_PASS'))}</span>`
       : `<span>${clock().labelHtml(s.c)} ${dot} <span class="text-nowrap">${esc(t('MOD_VOY_ROUTE_STAY', { n: `${s.h}` }))}</span></span>`;
-    const why = s.c === undefined ? '' : clock().workRefusal?.(hexOf(s), s.c) || clock().workLack?.(s.c) || '';
+    const why = s.c === undefined ? '' : clock().workRefusal?.(hexOf(s), s.c) || clock().workHeld?.(s.c) || clock().workLack?.(s.c) || '';
     return `<button type="button" class="btn btn-sm btn-outline-info voyage-route-work" data-route="work" data-at="${i}">${label}</button>`
       + (why === '' ? '' : `<div class="voyage-route-leg text-warning">${esc(why)}</div>`);
   };
@@ -58,7 +58,7 @@ export function install(ctx, { state, M, P, S, helpLayout, menuPlace, shortNumbe
     const s = M.lapSum(editing.stops, legs);
     if (!s.whole) return '';
     let rows = sumRow(t('MOD_VOY_ROUTE_SUM_LAP'), `${helpLayout.timeHtml(dur(s.ms))}<span class="voyage-route-of text-muted">${esc(t('MOD_VOY_ROUTE_SUM_SAIL', { time: dur(s.sail) }))}</span>`);
-    if (s.gp > 0) rows += sumRow(t('MOD_VOY_ROUTE_SUM_FARES'), `<span class="text-nowrap">${gpIcon()} ${esc(shortNumber(s.gp))}</span><span class="voyage-route-of text-muted">${esc(t('MOD_VOY_ROUTE_SUM_DAY', { gp: shortNumber(s.day) }))}</span>`);
+    if (s.gp > 0 || s.ap > 0) rows += sumRow(t('MOD_VOY_ROUTE_SUM_FARES'), state.routes.fareHtml(s) + (s.gp > 0 ? `<span class="voyage-route-of text-muted">${esc(t('MOD_VOY_ROUTE_SUM_DAY', { gp: shortNumber(s.day) }))}</span>` : ''));
     if (state.stores?.enabled?.() === true && (s.food > 0 || s.fuel > 0)) rows += sumRow(t('MOD_VOY_ROUTE_SUM_STORES'), esc(state.stores.amounts(s.food, S.roundFuel(s.fuel))));
     if (s.wear > 0 && state.ship?.enabled?.() === true) rows += sumRow(t('MOD_VOY_ROUTE_SUM_WEAR'), esc(helpLayout.pctOf(Math.max(1, Math.round(s.wear)))));
     return `<div class="voyage-section mt-2"><div class="voyage-plan-ledger voyage-route-sum">${rows}</div>`
@@ -135,7 +135,7 @@ export function install(ctx, { state, M, P, S, helpLayout, menuPlace, shortNumbe
         return { value: `${o.i}`, label: o.name, media: o.media, ...(why !== '' ? { note: why, off: !kept } : o.note ? { note: o.note } : lack(o.choice)) };
       });
       const now = choices.find((c) => JSON.stringify(opts[Number(c.value)].choice) === JSON.stringify(stop.c)) ?? choices.find((c) => c.off !== true && c.lack !== true) ?? choices.find((c) => c.off !== true);
-      if (now === undefined) return `<div class="text-warning mt-2">${esc(choices[0]?.note ?? '')}</div>`;
+      if (now === undefined) return '';
       return `<div class="font-w600 mb-1 mt-3" id="voyage-route-what-label">${esc(t('MOD_VOY_ROUTE_WORK_WHAT'))}</div>`
         + helpLayout.pickHtml('voyage-route-what', 'voyage-route-what-label', choices, now.value)
         + `<div class="font-w600 mb-1 mt-3" id="voyage-route-stay-label">${esc(t('MOD_VOY_ROUTE_WORK_STAY'))}</div>`
@@ -143,7 +143,14 @@ export function install(ctx, { state, M, P, S, helpLayout, menuPlace, shortNumbe
         + `<div class="voyage-walk-note text-muted">${esc(t(g === 'fight' || g === 'dungeon' ? 'MOD_VOY_ROUTE_WORK_NOTE_FIGHT' : 'MOD_VOY_ROUTE_WORK_NOTE'))}</div>`;
     };
     let stay = `${stop.h}`;
-    const kinds = [{ value: PASS, label: t('MOD_VOY_ROUTE_PASS'), fa: 'fa-forward' }, ...groups.map((g) => ({ value: g, label: nameOfGroup(g), media: mediaOfGroup(g), fa: 'fa-dungeon' }))];
+    // A kind with nothing you can start there is greyed with its reason (a skill's easiest one's): picked, Set would leave the stop with no work.
+    const shut = (g) => {
+      const whys = ofGroup(g).map((o) => (JSON.stringify(o.choice) === JSON.stringify(stop.c) ? '' : clock().workRefusal?.(hex, o.choice) ?? ''));
+      if (whys.length > 0 && !whys.includes('')) return { off: true, note: whys.at(-1) };
+      const held = clock().workHeld?.(ofGroup(g)[0]?.choice ?? {}) ?? '';
+      return held === '' ? {} : { note: held };
+    };
+    const kinds = [{ value: PASS, label: t('MOD_VOY_ROUTE_PASS'), fa: 'fa-forward' }, ...groups.map((g) => ({ value: g, label: nameOfGroup(g), media: mediaOfGroup(g), fa: 'fa-dungeon', ...shut(g) }))];
     const first = groupOf(stop.c);
     const swalClass = { popup: 'voyage-ui voyage-popup-fit', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' };
     SwalLocale.fire({
@@ -219,6 +226,9 @@ export function install(ctx, { state, M, P, S, helpLayout, menuPlace, shortNumbe
     version += 1;
     try { state.openPage(game.pages.getObjectByID(MAP_PAGE)); } catch (e) { log('route editor: map not opened', e); }
     P.open(owner);
+    // A saved route shows itself: the map goes to its first stop, wherever it was last looking.
+    const first = m === mapNow() && editing.stops.length > 0 ? hexOf(editing.stops[0]) : undefined;
+    if (first !== undefined) state.ship?.centreOn?.(first);
   };
 
   /** For the map (walk-line.mjs): the loop being set, each leg a list of hexes, and its stops. */

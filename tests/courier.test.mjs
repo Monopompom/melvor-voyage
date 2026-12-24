@@ -52,6 +52,7 @@ function setup({ m, hp = 100, stops = [0, 6], at = 0, load = [0], bankFood = Inf
       shortAmounts: (food) => `${food}`, roadShort: () => short,
     },
   };
+  s.state = state;
   s.record = { couriers: { c: M.newCourier(stops.map((q) => ({ kind: 'bank', q, r: 0, ...(m === undefined ? {} : { m }) })), { q: at, r: 0 }, m) } };
   let ready;
   s.courier = install({ patch: () => ({ after: () => {} }), getResourceUrl: (x) => x, onCharacterSelectionLoaded: (fn) => { ready = fn; }, onCharacterLoaded: () => {} }, { state, M, W, H, N: { shortNumber: (n) => `${n}` }, rules: {}, log: (...a) => { const e = a.find((x) => x instanceof Error); if (e !== undefined) throw e; } });
@@ -125,4 +126,22 @@ test('a new courier with nothing in the bank stands where it can load, and a del
   for (let i = 0; i < 50 && s.mine() !== undefined; i += 1) s.look(600000);
   assert.equal(s.mine(), undefined, 'unloaded, the route is gone');
   assert.ok(s.folk.place.q <= -4);
+});
+
+test('a courier a band holds stays held through a deleted route and a new one, until the fight is answered', () => {
+  const s = setup();
+  s.state.encounters = { courierMet: () => ({ id: 'c' }) };
+  Object.assign(s.mine(), { held: 500, lent: 'jab', pack: { food: 100, fuel: 0 } });
+  s.courier.deleteRoute('c');
+  assert.equal(s.courier.setRoute('c', [{ kind: 'bank', q: 0, r: 0 }, { kind: 'bank', q: 6, r: 0 }]), undefined);
+  assert.deepEqual([s.mine().held, s.mine().lent, s.mine().retired], [500, 'jab', undefined]);
+  s.look(3600000);
+  assert.deepEqual(M.hexOf(s.mine()), { q: 0, r: 0 }, 'it has not moved');
+  s.courier.bandDone('c', 'run');
+  assert.equal(s.mine().held, undefined);
+  assert.equal(s.mine().lag, M.PACKET_HEX_MS, 'Run still costs a hex of time');
+  // A route set anew with no band about brings no card and no hold along.
+  s.courier.deleteRoute('c');
+  s.courier.setRoute('c', [{ kind: 'bank', q: 0, r: 0 }, { kind: 'bank', q: 6, r: 0 }]);
+  assert.deepEqual([s.mine().held, s.mine().lent, s.mine().lag], [undefined, undefined, M.PACKET_HEX_MS]);
 });

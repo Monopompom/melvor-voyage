@@ -70,7 +70,7 @@ export function install(ctx, { state, M, N, P, helpLayout, log }) {
     const lend = lendables();
     if (lend.cards.length === 0) return '';
     const c = lend.cards.find((x) => x.id === editing.lent) ?? lend.cards[0];
-    const held = saved?.held !== undefined && saved.retired !== true;
+    const held = saved?.held !== undefined;
     const pick = held || lend.cards.length === 1 ? `<div class="voyage-walk-one">${cardFace(c)}</div>`
       : helpLayout.dropdownHtml({ id: 'voyage-route-lend', labelId: 'voyage-route-lend-label', face: cardFace(c), attrs: ' data-display="static"',
         items: lend.cards.map((x) => `<a class="dropdown-item pointer-enabled${x.id === c.id ? ' active' : ''}" role="button" data-route="lend" data-card="${esc(x.id)}">${cardFace(x)}</a>`).join('') });

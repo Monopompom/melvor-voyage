@@ -450,7 +450,8 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     let next = rest;
     if (done === 'run') {
       const drop = state.encounters?.R?.RUN_LAND_DROP ?? 0;
-      const hexMs = c.crossing !== undefined ? M.PACKET_HEX_MS : c.road[c.reached]?.ms ?? c.road[c.road.length - 1]?.ms ?? 0;
+      // Its route deleted or set anew since, it has no road yet: a packet's hex stands for the next one's time.
+      const hexMs = c.crossing !== undefined ? M.PACKET_HEX_MS : c.road[c.reached]?.ms ?? c.road[c.road.length - 1]?.ms ?? M.PACKET_HEX_MS;
       next = { ...next, lag: (next.lag ?? 0) + hexMs };
       if (next.pack !== undefined) next = { ...next, pack: { food: Math.floor(next.pack.food * (1 - drop)), fuel: next.pack.fuel * (1 - drop) } };
     }
@@ -875,8 +876,10 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
       if (from == null) return 'unknown';
       if (mapOf(from) === 'abyss' && !mapsOk()) return 'abyss';
       if (mapOf(from) !== routeM) return 'otherMap';
-      // A courier still on the packet of a deleted route stays on it, and keeps its food.
-      list[id] = { ...M.newCourier(clean, { q: from.q, r: from.r }, routeM), ...(c?.crossing === undefined ? {} : { crossing: c.crossing }), ...(c?.pack === undefined ? {} : { pack: c.pack }) };
+      // A courier still on the packet of a deleted route stays on it, and keeps its food. One a band holds stays held
+      // until the fight is answered, with the card it was dealt; the time it still has to stand stays too.
+      const kept = Object.fromEntries(['crossing', 'pack', 'lag', ...(c?.held === undefined ? [] : ['held', 'lent'])].filter((k) => c?.[k] !== undefined).map((k) => [k, c[k]]));
+      list[id] = { ...M.newCourier(clean, { q: from.q, r: from.r }, routeM), ...kept };
     } else if (M.mapOf(c) !== routeM) return 'otherMap';
     else list[id] = { ...c, pending: clean };
     held.delete(id);

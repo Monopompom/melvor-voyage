@@ -46,7 +46,7 @@ function rig({ zones = true, abyssal = 1 } = {}) {
   };
   const api = install(ctx, { state, model, journalModel, courierModel: {}, figures: {}, shipModel, storesModel: {}, rules, terrainMod, helpLayout: { pctOf: String }, shortNumber: String, decimal: String, log() {} });
   const moveTo = (q, r) => { at.q = q; at.r = r; for (const fn of patches['WorldMap.setPlayerPosition'] ?? []) fn.call(map); };
-  return { api, record, patches, added, moveTo };
+  return { api, state, record, patches, added, moveTo };
 }
 const settle = () => new Promise((done) => { setTimeout(done, 5); });
 
@@ -98,4 +98,18 @@ test('using a port takes the mark of a trade noted there with it', () => {
   journalModel.markUnread(j, 'p:trade|5,5', 'new', 100);
   g.api.portUsed('BeginningPort', model.PORT_DEEDS[0], { q: 5, r: 5 });
   assert.deepEqual(Object.keys(j.unread), ['p:port|BeginningPort']);
+});
+
+test('a Folk at work finds its own hex, not yours, and leaves your miss alone', () => {
+  const g = rig();
+  const ore = { id: 'melvorD:Copper_Ore', name: 'Copper' };
+  const dig = () => { for (const f of g.patches['GatheringSkill.action']) f.call({ id: 'melvorD:Mining', selectedRock: ore, currentActionInterval: 3000 }, () => {}); };
+  g.moveTo(7, 5);
+  g.api.miss(ore, { q: 7, r: 5 });
+  g.state.workHex = () => ({ q: 5, r: 5 });
+  dig();
+  assert.deepEqual([g.record.journal.found[ore.id], g.record.journal.missed[ore.id]], [['5,5'], ['7,5']]);
+  g.state.workHex = () => ({ q: 7, r: 5 });
+  dig();
+  assert.deepEqual([g.record.journal.found[ore.id], g.record.journal.missed[ore.id]], [['5,5', '7,5'], undefined]);
 });

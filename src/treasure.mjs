@@ -214,6 +214,8 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     if (why === 'full') return { text: t('MOD_VOY_MAP_READ_FULL', { max: `${T.MAX_HELD}` }), why };
     return { text: t('MOD_VOY_MAP_READ_BODY', { n: `${held().length}`, max: `${T.MAX_HELD}` }), why };
   };
+  /** What a dig brought, once no other popup is open: done while you were away, it comes after Welcome Back. */
+  const popupLater = (...args) => { if (state.whenNoModal) state.whenNoModal(() => popup(...args), true); else popup(...args); };
   const popup = (title, media, sections) => {
     try {
       SwalLocale.fire({
@@ -428,7 +430,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     endMap(mm, m.id);
     mm.found = (Number.isInteger(mm.found) ? mm.found : 0) + 1;
     log(`treasure: ${m.id} found at ${m.q},${m.r}${ap !== undefined ? ` on the Abyss: ${prize.ap} AP, ${prize.goods.qty} ${prize.goods.id}` : `: ${prize.gp} GP, ${prize.pitch} Pitch`}, ${prize.extra.join(', ') || 'no extra'}`);
-    popup(t('MOD_VOY_MAP_FOUND_TITLE'), mapItem(m.grade)?.media, [
+    popupLater(t('MOD_VOY_MAP_FOUND_TITLE'), mapItem(m.grade)?.media, [
       { body: [{ html: `<i>${esc(t(`MOD_VOY_MAP_FOUND_TALE_${m.grade}`))}</i>`, cls: 'voyage-rumour-tale' }] },
       { body: lines },
     ]);
@@ -455,7 +457,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     if (out !== 'nothing' && state.story?.mapName?.(m.id) !== undefined) {
       endMap(mm, m.id);
       changed();
-      if (out === 'apart') popup(mapName(m), mapItem(m.grade)?.media, [{ body: [{ html: esc(t('MOD_VOY_MAP_APART', { n: `${T.MAX_WRONG}` })) }] }]);
+      if (out === 'apart') popupLater(mapName(m), mapItem(m.grade)?.media, [{ body: [{ html: esc(t('MOD_VOY_MAP_APART', { n: `${T.MAX_WRONG}` })) }] }]);
       log(`treasure: story map ${m.id} ${out}`);
       try { state.story?.mapDone?.(m.id, out); } catch (e) { log('story map failed', e); }
       return;
@@ -467,7 +469,7 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     } else if (out === 'apart') {
       endMap(mm, m.id);
       mm.lost = (Number.isInteger(mm.lost) ? mm.lost : 0) + 1;
-      popup(mapName(m), mapItem(m.grade)?.media, [{ body: [{ html: esc(t('MOD_VOY_MAP_APART', { n: `${T.MAX_WRONG}` })) }] }]);
+      popupLater(mapName(m), mapItem(m.grade)?.media, [{ body: [{ html: esc(t('MOD_VOY_MAP_APART', { n: `${T.MAX_WRONG}` })) }] }]);
       log(`treasure: ${m.id} fell apart`);
     } else {
       // Its own guard; one from an older save that several maps could own is the first one's to dig there.
@@ -479,6 +481,15 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
       const g = groundOf(m);
       const band = left?.band ?? bandFor(g.where, `${m.id}|guard`);
       if (left === undefined && band !== undefined) { mm.left.push({ id: m.id, q: m.q, r: m.r, ...(mapOf(m) === 'abyss' ? { m: 'abyss' } : {}), grade: m.grade, band }); if (mm.left.length > T.LEFT_MAX) mm.left.shift(); }
+      const pos = state.position?.();
+      if (band !== undefined && pos !== undefined && !same(pos, d)) {
+        // You have moved on since: the guard stays on its hex, and the map says so.
+        const said = Array.from(t('MOD_VOY_MAP_LEFT_HERE', { band: state.encounters?.bandName?.(band) ?? band }));
+        popupLater(mapName(m), mapItem(m.grade)?.media, [{ body: [{ html: esc(said.map((c, i) => (i === 0 ? c.toLocaleUpperCase() : c)).join('')) }] }]);
+        log(`treasure: ${m.id} guarded by ${band}, you have left`);
+        changed();
+        return;
+      }
       const began = band !== undefined && state.encounters?.guardFight?.({ id: `treasure:${m.id}`, name: mapName(m), guard: { band, tier: g.tier, ground: g.ground } }) === true;
       if (!began) { payPrize(m); return; }
       log(`treasure: ${m.id} guarded by ${band}`);
@@ -491,8 +502,13 @@ export function install(ctx, { state, T, hexes, terrainMod, helpLayout, shortNum
     const d = dig();
     if (d === undefined) return;
     const pos = state.position?.();
-    if (pos !== undefined && !same(pos, d)) { stop('moved'); return; }
-    if (gameNow() < d.end || offlineNow() || state.encounters?.fightOpen?.() === true) return;
+    if (d.done !== true) {
+      if (pos !== undefined && !same(pos, d)) { stop('moved'); return; }
+      if (gameNow() < d.end) return;
+      d.done = true;
+    }
+    // Done while you were away (or in a fight): it is read when you are back, wherever you have gone since.
+    if (offlineNow() || state.encounters?.fightOpen?.() === true) return;
     finish();
   };
   const passiveTick = () => {

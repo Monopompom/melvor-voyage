@@ -70,7 +70,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
  */
 export const mark = {
   name: (s) => `<b>${esc(s)}</b>`,
-  time: (s) => `<b class="text-info">${esc(s)}</b>`,
+  // Never broken inside: "1h" at a line's end and "0m" on the next read as two figures.
+  time: (s) => `<b class="text-info">${esc(String(s).replace(/ /g, '\u00a0'))}</b>`,
   // `exact`: the whole figure (4,719,461), a tooltip on a short amount (4.7M) that hides digits.
   gp: (media, text, short = false, exact = '') => `<img class="voyage-skill-name-icon" src="${esc(media)}" alt=""><b class="${short ? 'text-danger' : 'text-warning'}"${exact !== '' && exact !== text ? ` title="${esc(exact)}"` : ''}>${esc(text)}</b>`,
 };
@@ -182,6 +183,23 @@ export const capLine = (input, host, tf) => {
   }
   const text = tf('MOD_VOY_AMOUNT_AT_MOST', { n: typeof numberWithCommas === 'function' ? numberWithCommas(max) : `${max}` });
   if (line.textContent !== text) line.textContent = text;
+};
+/**
+ * Keeps the keyboard's focus through a redraw of `root`: call it before, and what it returns after. The same button is
+ * found again by its tag and data attributes; when it is gone or greyed, an enabled one beside it, else the first. Only
+ * a focus the keyboard shows: after a mouse click or a tap nothing is focused, so no tooltip opens by itself.
+ */
+export const keepFocus = (root) => {
+  const el = document.activeElement;
+  if (el === null || el === root || root?.contains?.(el) !== true || el.matches(':focus-visible') !== true) return () => {};
+  const sel = el.tagName.toLowerCase() + [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+  const idx = [...root.querySelectorAll(sel)].indexOf(el);
+  return () => {
+    if (el.isConnected) return;
+    const same = root.querySelectorAll(sel)[idx];
+    const next = same === undefined ? undefined : same.disabled !== true ? same : [...same.parentElement.querySelectorAll('button')].find((b) => !b.disabled);
+    (next ?? root.querySelector('button:not([disabled])'))?.focus({ preventScroll: true });
+  };
 };
 export const titleName = (s) => `<span class="voyage-title-name">${esc(s)}</span>`;
 /**

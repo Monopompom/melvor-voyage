@@ -1582,14 +1582,19 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     // from outlined to filled, and its old classes then matched another chip, which took the focus and opened its
     // tooltip beside the clicked one's (the user, 5 Nov 2026).
     const attr = (name) => (el.hasAttribute(name) ? `[${name}="${CSS.escape(el.getAttribute(name))}"]` : '');
+    const of = ['data-item', 'data-folk', 'data-kind', 'data-slot'].map(attr).join('');
     const sel = el.hasAttribute('data-voyage-action')
-      ? `${el.tagName.toLowerCase()}${attr('data-voyage-action')}${attr('data-item')}`
+      ? `${el.tagName.toLowerCase()}${attr('data-voyage-action')}${of}`
       : `${el.tagName.toLowerCase()}${[...el.classList].map((c) => `.${CSS.escape(c)}`).join('')}`;
-    return { el, sel, idx: [...root.querySelectorAll(sel)].indexOf(el) };
+    return { el, sel, idx: [...root.querySelectorAll(sel)].indexOf(el), of: el.hasAttribute('data-voyage-action') && of !== '' ? `[data-voyage-action]${of}` : undefined };
   };
   const refocus = (k) => {
     if (k === undefined || k.el.isConnected) return;
-    try { document.getElementById(CONTAINER_ID)?.querySelectorAll(k.sel)[k.idx]?.focus({ preventScroll: true }); } catch {}
+    try {
+      const root = document.getElementById(CONTAINER_ID);
+      // The button itself, or, when the press took it away ("Come along" becomes "Put ashore"), one of the same Folk or thing.
+      (root?.querySelectorAll(k.sel)[k.idx] ?? (k.of === undefined ? undefined : root?.querySelector(k.of)))?.focus({ preventScroll: true });
+    } catch {}
   };
   const render = () => {
     const s = skill();
@@ -1722,7 +1727,9 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         put(tpill, html);
         tpill.classList.toggle('d-none', html === '');
         // Beside the Compass the pill keeps to the title's line and cuts its text: the whole of it on hover.
-        const full = tpill.querySelector('.voyage-head-pill-text')?.textContent ?? '';
+        const text = tpill.querySelector('.voyage-head-pill-text');
+        // Its parts are parted by the stylesheet's dot, which textContent does not hold.
+        const full = text?.classList.contains('voyage-pill-parts') ? [...text.children].map((x) => x.textContent).join(' · ') : text?.textContent ?? '';
         if ((tpill.dataset.tipText ?? tpill.getAttribute('title')) !== full) tpill.setAttribute('title', full); // the tooltip helper keeps it as data-tip-text
       }
       put(travels,

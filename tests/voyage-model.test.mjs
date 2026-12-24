@@ -411,6 +411,8 @@ test('save v27 to v28: no food marked Never load yet; the list kept in order, ea
   const many = Array.from({ length: NEVER_LOAD_MAX + 5 }, (_, i) => `mod:Food_${i}`);
   assert.equal(cleanNeverLoad(many).length, NEVER_LOAD_MAX);
   assert.equal(cleanNeverLoad(many)[0], 'mod:Food_0');
+  // Every food of the game and its expansions fits.
+  assert.equal(cleanNeverLoad(many.slice(0, 208)).length, 208);
 });
 
 test('save v28 to v29: no home and no recent place yet; both kept through a save and checked', () => {
@@ -625,4 +627,15 @@ test('XP factor: Fishing\'s best catch an hour over travel\'s own, never falling
   // One decimal under 10, whole above.
   assert.equal(xpFactor(5), Math.round(xpFactor(5) * 10) / 10);
   assert.ok(Number.isInteger(xpFactor(99)));
+});
+
+test('part of a point of hull wear is kept through a save; junk is not', () => {
+  const ship = (worn) => loadSave(serializeSave({ ...defaultSave(), ship: { hull: 'brig', q: 1, r: 1, cond: 78, hold: [], worn } })).save.ship.worn;
+  assert.deepEqual([ship(0.5), ship(0), ship(1.5), ship('x'), ship(undefined)], [0.5, undefined, undefined, undefined, undefined]);
+});
+
+test('a delivery on the Abyss after the voyage: its abyssal XP joins the receipt on its own row', () => {
+  const list = addReceipt([], { name: 'x', how: 'arrived', hexes: 3, ms: 5, at: 1, q: 0, r: 0, xp: 10, ax: 7 });
+  const r = payReceipt(list, { q: 0, r: 0 }, 0, 0, 40)[0];
+  assert.deepEqual([r.xp, r.ax, r.pay], [10, 47, 0]);
 });

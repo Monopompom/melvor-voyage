@@ -328,3 +328,12 @@ test('hungryRouteCost: on the Abyss each hungry step pays its share in the coin 
   assert.deepEqual(hungryRouteCost((i) => ({ gp: gp[i], ap: 0 }), [0, 2]), { gp: hungryRouteGp((i) => gp[i], [0, 2]), ap: 0 });
   assert.deepEqual(hungryRouteCost(undefined, [0]), { gp: 0, ap: 0 });
 });
+
+test('a galley stove counts in a path\'s cost as in the move itself: by day only', () => {
+  const steps = Array.from({ length: 20 }, () => ({ ...sea(), fx: { food: 0.95, lit: 0.85, stoveFuel: 0.25 } }));
+  for (const dark of [false, true]) {
+    const plan = planMove({ food: 1e5, fuel: 1e3 }, steps, { crew: 4, dark });
+    assert.deepEqual(pathCost(steps, 1, 4, undefined, dark), plan.spent, dark ? 'night' : 'day');
+  }
+  assert.ok(pathCost(steps, 1, 4).fuel > 0 && pathCost(steps, 1, 4, undefined, true).fuel === 0);
+});

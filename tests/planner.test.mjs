@@ -18,6 +18,7 @@ function rig({ food = 100, saved } = {}) {
   const map = { playerPosition: hexes[0], getHex: (h) => hexes[h.q], computePath: () => [hexes[2], hexes[1], hexes[0]] };
   const notes = [];
   const setOffs = [];
+  const seen = [];
   const skill = { level: 99, record: saved ?? { ...model.defaultSave(), navigator: true }, renderQueue: {} };
   globalThis.game = {
     pages: { getObjectByID: noop }, items: { getObjectByID: noop }, skills: { getObjectByID: noop }, bank: { getQty: () => 0 }, gp: { amount: 1e9 },
@@ -30,7 +31,7 @@ function rig({ food = 100, saved } = {}) {
   let began;
   const state = {
     listeners: [], settings: {}, voyageSkill: () => skill, mOf: terrainMod.mapOf, openPage: noop, abyss: { portalHere: () => undefined },
-    ship: { stepsOf: () => steps },
+    ship: { stepsOf: () => steps, centreOn: (h) => seen.push(h.q) },
     stores: { enabled: () => true, stores: () => ({ food, fuel: 9 }), capacity: () => ({ food: 1000, fuel: 50 }), loadable: () => [], priceSteps, loadingAtHex: () => undefined },
     clock: {
       on: () => true, routeInfo: () => ({ ms: 1, stepMs: [1, 1] }), stepsAhead: () => steps, running: () => began !== undefined, began: () => began,
@@ -41,7 +42,7 @@ function rig({ food = 100, saved } = {}) {
   const hooks = {};
   const ctx = { getResourceUrl: (x) => x, onCharacterLoaded: (f) => { hooks.character = f; }, onInterfaceReady: (f) => { hooks.ready = f; } };
   const planner = install(ctx, { state, model, planModel, storesModel, terrainMod, helpLayout: {}, shortNumber: String, log: noop });
-  return { planner, state, notes, setOffs, skill, hooks, press: (what) => planner.onClick({ target: new El(what) }), sails: (n) => { began = n; for (const f of state.listeners) f(); } };
+  return { planner, state, notes, setOffs, seen, skill, hooks, press: (what) => planner.onClick({ target: new El(what) }), sails: (n) => { began = n; for (const f of state.listeners) f(); } };
 }
 const isle = () => ({ name: 'Isle', hexes: [{ q: 2, r: 0 }] });
 const later = () => new Promise((r) => { setTimeout(r, 5); });
@@ -55,6 +56,22 @@ test('a timed route is planned hex by hex: too little food for the way ashore fr
   fed.planner.planTo(isle());
   fed.press('sail');
   assert.equal(fed.setOffs.length, 1);
+});
+
+test('Show on map picks the place, but only moves the map there while a route is being set', async () => {
+  const taps = [];
+  const { planner, state, press, seen } = rig();
+  game.cartography.onHexTap = (h) => taps.push(h.q);
+  planner.planTo(isle());
+  let busy = true;
+  state.routePanel = { busy: () => busy };
+  press('map');
+  await new Promise((r) => { setTimeout(r, 200); });
+  assert.deepEqual([taps, seen], [[], [2]]);
+  busy = false;
+  press('map');
+  await new Promise((r) => { setTimeout(r, 200); });
+  assert.deepEqual([taps, seen], [[2], [2, 2]]);
 });
 
 test('Set off hands over what the trip still has to do, in a form the save keeps', () => {
@@ -140,4 +157,14 @@ test('a crossing given up leaves nothing in the save, and junk there is dropped'
   planner.planTo(isle());
   assert.equal(skill.record.crossing, null);
   for (const junk of [7, {}, { to: isle(), dir: 'up', began: 1 }, { to: isle(), dir: 'in' }, { to: { name: '', hexes: [] }, dir: 'in', began: 1 }]) assert.equal(model.cleanCrossing(junk), null);
+});
+
+test('Show on map opens the map on an uncharted place too, though no way there is known', async () => {
+  const { planner, press, seen } = rig();
+  game.cartography.onHexTap = () => {};
+  game.cartography.activeMap.getHex({ q: 2 }).isFullySurveyed = false;
+  planner.planTo(isle());
+  press('map');
+  await new Promise((r) => { setTimeout(r, 200); });
+  assert.deepEqual(seen, [2]);
 });

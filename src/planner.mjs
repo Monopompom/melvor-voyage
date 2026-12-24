@@ -1164,13 +1164,15 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   /** Opens the map on the destination with the route selected, so the map's own Travel can take you (one leg). */
   const showMap = () => {
     const plan = compute();
-    if (plan?.dest === undefined) return;
+    // An uncharted place has no way to it yet: the map opens on the hex its verdict names.
+    const dest = plan?.dest ?? (plan?.why === 'uncharted' ? target?.hexes.map((h) => liveHex(h.q, h.r, h.m)).find((h) => h !== undefined) : undefined);
+    if (dest === undefined) return;
     try { state.openPage(game.pages.getObjectByID(CARTOGRAPHY_PAGE)); } catch (e) { log('plan map page failed', e); }
     setTimeout(() => {
       try {
         const cart = game.cartography;
-        if (!plan.dest.isSelected) cart.onHexTap(plan.dest);
-        cartographyMap.moveToHex(plan.dest, 1);
+        if (!dest.isSelected && state.routePanel?.busy?.() !== true) cart.onHexTap(dest);
+        state.ship?.centreOn?.(dest);
       } catch (e) { log('plan map select failed', e); }
     }, 150);
   };
@@ -1206,7 +1208,20 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   const showBlock = () => {
     try { state.openPage(game.pages.getObjectByID(VOYAGE_PAGE)); } catch (e) { log('plan page failed', e); }
     state.pageLayout?.unfold('plan-block'); // a folded plan opens when a plan is set (build .203)
-    setTimeout(() => { try { document.querySelector('#voyage-container [data-voyage="plan-block"]')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch {} }, 100);
+    scrollSoon(20);
+  };
+  /**
+   * Scrolls to the plan, after a popup in front of it is gone: a closing one puts the page back where it was, and the
+   * button that opened it in view. `left`: tenths of a second to wait for it.
+   */
+  const scrollSoon = (left, closed = false) => {
+    setTimeout(() => {
+      try {
+        if (left > 0 && document.querySelector('.swal2-container') !== null) { scrollSoon(left - 1, true); return; }
+        if (closed) { scrollSoon(0); return; }
+        document.querySelector('#voyage-container [data-voyage="plan-block"]')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      } catch (e) { log('plan not scrolled to', e); }
+    }, 100);
   };
   /** A target for a zoned action: the hexes where the journal found it, else the known hexes of its zone, else `hexes`. */
   const forAction = (skillId, action, hexes = [], name) => {
@@ -1374,7 +1389,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     if (r.path === undefined) return undefined;
     const steps = state.ship?.stepsOf?.(r.path) ?? [];
     let need = { food: 0, fuel: 0 };
-    try { if (state.stores?.enabled?.() === true) need = S.pathCost(steps, state.stores.fmLevel?.() ?? 1, state.crew?.load?.() ?? 0); } catch (e) { log('leg stores failed', e); }
+    try { if (state.stores?.enabled?.() === true) need = state.stores.needOf(steps); } catch (e) { log('leg stores failed', e); }
     let info = {};
     try { info = state.clock?.routeInfo?.(r.path) ?? {}; } catch (e) { log('leg time failed', e); }
     return { ms: info.ms ?? 0, gp: info.gp ?? 0, ap: info.ap ?? 0, food: need.food, fuel: need.fuel, wear: steps.reduce((n, s) => n + S.wearOf(s), 0), hexes: info.hexes ?? r.path.length - 1, path: r.path };

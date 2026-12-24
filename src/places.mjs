@@ -131,8 +131,10 @@ export function install(ctx, { state, PM, terrainMod, log }) {
     // Typing in the search box keeps its focus and caret through a redraw.
     const typing = document.activeElement instanceof HTMLInputElement && wrap.contains(document.activeElement);
     const caret = typing ? document.activeElement.selectionStart : undefined;
+    const refocus = typing ? undefined : state.keepFocus?.(wrap);
     wrap.dataset.html = html;
     wrap.innerHTML = html;
+    refocus?.();
     if (typing) { const s = wrap.querySelector('.voyage-places-query'); s?.focus(); try { s?.setSelectionRange(caret, caret); } catch {} }
     try { state.tips?.apply(wrap); } catch {}
   };
@@ -153,7 +155,7 @@ export function install(ctx, { state, PM, terrainMod, log }) {
       return;
     }
     try { state.ship?.centreOn?.(hex); } catch (e) { log('places: centre failed', e); }
-    try { if (!hex.isSelected && !hex.isPlayerHere) game.cartography.onHexTap(hex); } catch (e) { log('places: select failed', e); }
+    try { if (!hex.isSelected && !hex.isPlayerHere && state.routePanel?.busy?.() !== true) game.cartography.onHexTap(hex); } catch (e) { log('places: select failed', e); }
     // On a phone the card covers the screen: it folds away to show the place.
     if (window.matchMedia?.(PHONE).matches === true) setOpen(false);
   };

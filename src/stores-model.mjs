@@ -214,11 +214,11 @@ export const gearMul = (mods) => {
   return { rations: f(mods?.rations), fuel: f(mods?.fuel) };
 };
 
-/** Total cost of a move, ignoring what the stores hold (the hex overview line). */
-export function pathCost(steps, fmLevel, crew = 0, mods) {
+/** Total cost of a move, whatever the stores hold. `dark`: at night a galley stove is out, else it burns (as in planMove). */
+export function pathCost(steps, fmLevel, crew = 0, mods, dark = false) {
   let food = 0;
   let fuel = 0;
-  for (const s of steps) { const c = stepCost(s, fmLevel, crew, mods); food += c.food; fuel += c.fuel; }
+  for (const s of steps) { const c = stepCost(s, fmLevel, crew, mods, !dark && s.fx?.stoveFuel > 0); food += c.food; fuel += c.fuel; }
   return { food, fuel: roundFuel(fuel) };
 }
 

@@ -186,7 +186,9 @@ export function install(ctx, { state, sheetSwipe, menuPlace, log }) {
     + `<span class="voyage-route-btns">${iconBtn('up', i, 'fa-arrow-up', t('MOD_VOY_ROUTE_UP'), i === 0)}${iconBtn('down', i, 'fa-arrow-down', t('MOD_VOY_ROUTE_DOWN'), i === n - 1)}`
     + `${iconBtn('remove', i, 'fa-times', t('MOD_VOY_ROUTE_REMOVE'), false, 'btn-outline-danger')}</span></div>`;
 
-  const api = { open, close, render, foldedNow, setFolded, unfold: () => { folded = false; }, isOpen: (who) => owner !== undefined && owner === who, headHtml, iconBtn, footBtn, keepEnd, stopRow };
+  const api = { open, close, render, foldedNow, setFolded, unfold: () => { folded = false; }, isOpen: (who) => owner !== undefined && owner === who, /** A route is being set: a hex is shown by moving the map there, never picked (a pick is a stop). */ busy: () => owner !== undefined, headHtml, iconBtn, footBtn, keepEnd, stopRow };
   state.routePanel = api;
+  // Drawn again in a new language, once every name in it is set.
+  state.onLanguage?.(() => setTimeout(() => { try { render(); } catch (e) { log('route panel not redrawn', e); } }));
   return api;
 }

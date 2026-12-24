@@ -365,6 +365,15 @@ test('a route preview says which leg has no road and which stop is away', () => 
   assert.deepEqual(previewRoute([bank()], { stopHex: (x) => x, standOn: (x) => x, road: () => [] }).legs, []);
 });
 
+test('preview: a stop with no land by it has no way to it and none from it', () => {
+  const at = { a: { q: 0, r: 0 }, sea: { q: 9, r: 0 }, c: { q: 1, r: 0 } };
+  const stops = [folk('a'), folk('sea'), folk('c')];
+  const opts = { stopHex: (s) => at[s.id], standOn: (h) => (h.q === 9 ? undefined : h), road: (from, to) => (to.q === 9 ? undefined : []) };
+  assert.deepEqual(previewRoute(stops, opts).legs.map((l) => l.state), ['noRoad', 'noRoad', 'ok']);
+  // The same with that stop first: the way out of it is as shut as the way back.
+  assert.deepEqual(previewRoute([folk('sea'), folk('a'), folk('c')], opts).legs.map((l) => l.state), ['noRoad', 'ok', 'noRoad']);
+});
+
 test('a preview from a port on water starts on the land next to it', () => {
   const seen = [];
   const stops = [bank(0, 0), folk('b')];

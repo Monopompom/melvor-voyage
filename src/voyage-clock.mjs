@@ -487,6 +487,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       return why === undefined ? '' : capFirst(reasonText(why, c) ?? t(why.wk));
     } catch (e) { log('route work not asked', e); return ''; } finally { state.posOverride = before; }
   };
+  /** A Folk works this skill now, in words, or '': the route would pass the stop by until it is given back. */
+  const workHeld = (c) => (folkOn(c.skill) === undefined ? '' : t('MOD_VOY_ROUTE_WHY_FOLK'));
   /** What a recipe set here would still need, in words, or '': its materials are not in the bank now (an earlier stop may bring them). */
   const workLack = (c) => {
     try {
@@ -962,7 +964,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     // Changing course ends the voyage under way where it stands (the hexes reached are kept): its receipt as a stop.
     const old = cur();
     if (old !== null) {
-      const oldEnd = { name: old.name, nameAt: old.nameAt, how: 'stopped', ms: sailedMs(old), at: state.clockNow(), xp: Math.max(0, s.xp - old.xp) };
+      const oldEnd = { name: old.name, nameAt: old.nameAt, how: 'stopped', hexes: hexesGone(old), ms: sailedMs(old), at: state.clockNow(), xp: Math.max(0, s.xp - old.xp) };
       if (old.rt === 1) legEnded(old, oldEnd); else fileReceipt(old, oldEnd);
       spendMove(old);
     }
@@ -1469,7 +1471,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
   };
   /** Before a step's move: what it can change (undefined if it can't be read: the step goes on uncounted). */
   const beforeStep = (v) => {
-    try { state.moveGp = undefined; return { gp: game.gp.amount, st: { ...(state.stores?.stores?.() ?? { food: 0, fuel: 0 }) }, cond: condNow(), rc: { ...C.cleanTally(v.rc) } }; } catch (e) { log('receipt step failed', e); return undefined; }
+    try { state.moveGp = undefined; state.moveAp = undefined; return { gp: game.gp.amount, ax: skill()?.abyssalXP ?? 0, st: { ...(state.stores?.stores?.() ?? { food: 0, fuel: 0 }) }, cond: condNow(), rc: { ...C.cleanTally(v.rc) } }; } catch (e) { log('receipt step failed', e); return undefined; }
   };
   /**
    * After it: the GP the move took (fares, a hungry hex's surcharge: setup.mjs movePlayer keeps it in state.moveGp before
@@ -1483,6 +1485,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       const c = condNow();
       tally({
         gp: Number.isFinite(state.moveGp) ? state.moveGp : b.gp - game.gp.amount,
+        ap: state.moveAp,
+        ax: (skill()?.abyssalXP ?? 0) - b.ax,
         food: b.st.food - st.food + (rc.foundFood - b.rc.foundFood) - (rc.rotFood - b.rc.rotFood),
         fuel: b.st.fuel - st.fuel + (rc.foundFuel - b.rc.foundFuel) - (rc.rotFuel - b.rc.rotFuel),
         wear: Math.max(0, b.cond.boat - c.boat) + Math.max(0, b.cond.ship - c.ship),
@@ -1503,12 +1507,12 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
    * Cargo pay (cargo.mjs deliver): at a port on the way it counts on the voyage under way (its XP is in the voyage's
    * XP already); after one, where it ended, until you move on.
    */
-  const paid = (gp, xp = 0) => {
+  const paid = (gp, xp = 0, ax = 0) => {
     const s = skill();
     if (s === undefined) return;
-    if (cur() !== null) { tally({ pay: gp }); return; }
+    if (cur() !== null) { tally({ pay: gp, ax }); return; }
     const pos = map()?.playerPosition;
-    try { s.record.receipts = model.payReceipt(s.record.receipts, pos === undefined ? undefined : terrainMod.at(pos, state.mOf?.(pos)), gp, xp); } catch (e) { log('receipt pay failed', e); }
+    try { s.record.receipts = model.payReceipt(s.record.receipts, pos === undefined ? undefined : terrainMod.at(pos, state.mOf?.(pos)), gp, xp, ax); } catch (e) { log('receipt pay failed', e); }
   };
   /** You moved on: the newest receipt takes no more pay (a set off; setup.mjs movePlayer for travel without a voyage). */
   const shutPay = () => {
@@ -1522,6 +1526,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
   /** Loads the stores at the player's place from the bank, best food then fuel (the planner's stops). */
   const loadHere = () => {
     const st = state.stores;
+    if (st?.enabled?.() !== true) return;
     for (const x of st?.loadable?.() ?? []) { try { st.load(x.item, x.qty); } catch (e) { log('voyage loading failed', e); } }
   };
   /**
@@ -1547,7 +1552,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     if (i + 1 >= v.walk.length - 1) return 0;
     const rest = pathOf(v.walk, i + 1, v.walk.length - 1);
     if (rest === undefined) return 0;
-    try { return S.pathCost(stepsOf(rest), state.stores?.fmLevel?.() ?? 1, state.crew?.load?.() ?? 0).fuel; } catch { return 0; }
+    try { return state.stores?.needOf?.(stepsOf(rest)).fuel ?? 0; } catch { return 0; }
   };
   let stepping = false;
   let finalStep = false;
@@ -1728,7 +1733,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
   /** A standing route's leg is over: the route takes its figures and says what follows (no receipt, no ending notice). */
   const legEnded = (v, e) => {
     const rc = C.cleanTally(v.rc);
-    try { state.routes?.legEnded?.({ how: e.how, hexes: e.hexes, ms: e.ms, xp: e.xp, gp: rc.gp + rc.toll, why: e.why, wk: e.wk }); } catch (err) { log('route leg not counted', err); }
+    try { state.routes?.legEnded?.({ how: e.how, hexes: e.hexes, ms: e.ms, xp: e.xp, gp: rc.gp + rc.toll, ap: rc.ap, ax: rc.ax, why: e.why, wk: e.wk }); } catch (err) { log('route leg not counted', err); }
   };
   /** Ends the voyage where it stands: 'arrived', 'stopped' (Stop here, another start) or 'refused' (a hex refused). */
   const end = (how, extra = {}) => {
@@ -2190,7 +2195,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     cancelWait: () => cancelWait(false),
     waitTick,
     /** For a standing route (routes.mjs): its work, whether a leg can leave, the storm ahead, the leg under way. */
-    startWork, workNow, workRefusal, workLack, canLeave, stormWait, nameOfHex, labelHtml, mediaOf, reasonText, loadHere,
+    startWork, workNow, workRefusal, workHeld, workLack, canLeave, stormWait, nameOfHex, labelHtml, mediaOf, reasonText, loadHere,
     onLeg: () => cur()?.rt === 1,
     /** The game clock's tick (build .421), run first in the skill's passive tick. */
     gameTick,

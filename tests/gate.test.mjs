@@ -5,7 +5,7 @@ import * as terrainMod from '../src/terrain.mjs';
 import * as zones from '../src/zones.mjs';
 import * as rules from '../src/rules.mjs';
 
-for (const k of ['Skill', 'CombatManager', 'Game', 'Cartography', 'Bank', 'Shop', 'WorldMap', 'Tutorial', 'SlayerTask']) globalThis[k] = class {};
+for (const k of ['Skill', 'CombatManager', 'Game', 'Cartography', 'Bank', 'Shop', 'WorldMap', 'Tutorial', 'SlayerTask', 'Mining']) globalThis[k] = class {};
 globalThis.window = {};
 const { install, actionReach } = await import('../src/gate.mjs');
 
@@ -27,9 +27,11 @@ function gate({ level = 99, abyssalLevel }) {
   const noop = () => {};
   const warn = console.warn;
   console.warn = noop;
-  install({ patch: () => ({ before: noop, after: noop, replace: noop }), onModsLoaded: noop, onInterfaceReady: noop, onCharacterLoaded: noop }, { state, rules, terrainMod, zones, helpLayout: {}, log: noop });
+  let zoned; // the game's own "can this be mined", which asks the same lock as a click on any zoned action
+  const patch = (cls, name) => ({ before: noop, after: (fn) => { if (name === 'canMineOre') zoned = fn; }, replace: noop });
+  install({ patch, onModsLoaded: noop, onInterfaceReady: noop, onCharacterLoaded: noop }, { state, rules, terrainMod, zones, helpLayout: {}, log: noop });
   console.warn = warn;
-  return { state, skill };
+  return { state, skill, locked: (action) => zoned(true, action) === false };
 }
 
 test('an Abyss tree at your abyssal level works on its hex; above it, it comes later', () => {
@@ -88,4 +90,40 @@ test('actionReach names the level still short, the ordinary one first', () => {
   assert.deepEqual(actionReach({ level: 1, abyssalLevel: 10 }, skill), { ok: true, level: 10, abyssal: true });
   assert.deepEqual(actionReach({ level: 50 }, skill), { ok: true, level: 50, abyssal: false });
   assert.deepEqual(actionReach({ level: 1, abyssalLevel: 1 }, skill, false), { ok: false, level: 1, abyssal: true });
+});
+
+test('a Folk picked for a tree is judged where it would cut it: your hex when it moves to you, its own while it works', () => {
+  const zoned = (state) => state.zoneActionsHere(ID).length > 0;
+  const good = terrain.get(6, 15);
+  const at = (you, folk) => {
+    const { state, locked } = gate({ abyssalLevel: 1 });
+    state.position = () => you;
+    state.locked = () => locked({ id: 'melvorItA:Abyssia', name: 'Abyssia' });
+    state.folksGuarded = true;
+    state.folksApi = () => ({ workerOf: () => folk });
+    return state;
+  };
+  const bad = terrain.all().find((h) => { const s = at(h); s.folksApi = () => ({ workerOf: () => undefined }); return !zoned(s); });
+  const folk = (over) => ({ id: 'f1', name: 'Ada', travel: 'stay', skillId: ID, place: bad, ...over });
+  assert.ok(at(good, folk()).locked(), 'at work on a hex without it');
+  assert.equal(at(good, folk({ skillId: 'melvorD:Mining' })).locked(), false, 'busy elsewhere: it moves to you');
+  assert.equal(at(good, folk({ travel: 'with' })).locked(), false, 'with you');
+  assert.equal(at(bad, folk({ place: good })).locked(), false, 'at work on its own good hex');
+  assert.deepEqual([at(good, folk()).workHex(ID), at(good, folk({ travel: 'with' })).workHex(ID)], [bad, good]);
+});
+
+test('fights placed at the portal but fought behind it are not offered in front of it', () => {
+  const { state } = gate({ abyssalLevel: 1 });
+  const world = terrainMod.createTerrain(data('hex_terrain'));
+  const at = world.get(2, 26);
+  const farm = { id: 'melvorItA:AbyssalFarmlands', name: 'Farmlands', monsters: [], entryRequirements: [] };
+  const near = { id: 'melvorF:Near', name: 'Near', monsters: [], entryRequirements: [] };
+  Object.assign(game, { tutorial: { complete: true }, checkRequirements: () => true, combatAreas: { forEach: (f) => [farm, near].forEach((a) => f(a)) } });
+  let onAbyss = false;
+  Object.assign(state, { terrain: { ...world, placesFor: () => [at] }, position: () => at, abyss: { onAbyss: () => onAbyss, isAbyssArea: (id) => id === farm.id, abyssRealm: () => false } });
+  state.settings.combat = () => true;
+  assert.equal(state.combatLocked(farm), true);
+  assert.deepEqual(state.combatHere(), [near]);
+  onAbyss = true;
+  assert.deepEqual(state.combatHere(), [farm]);
 });

@@ -405,12 +405,14 @@ function cleanVessel(v, hulls) {
   if (!hulls.includes(v.hull) || !Number.isInteger(v.q) || !Number.isInteger(v.r)) return null;
   const cond = Number.isFinite(v.cond) ? Math.min(100, Math.max(0, Math.round(v.cond))) : 100;
   const out = { hull: v.hull, q: v.q, r: v.r, ...mapPart(v), cond, hold: cleanHold(v.hold), fit: cleanFitSlots(v.fit, v.hull) };
+  // Wear of a part of a point, waiting to make a whole one (ship.mjs setCond).
+  if (Number.isFinite(v.worn) && v.worn > 0 && v.worn < 1) out.worn = v.worn;
   // Careening (the flat mechanics): hauled out until `until`; the same rules as ship-model cleanCareen.
   const c = v.careen;
   if (c !== null && typeof c === 'object' && [c.at, c.until, c.from, c.to].every(Number.isFinite) && c.until >= c.at && c.from >= 0 && c.to <= 100 && c.to > c.from) {
     out.careen = { at: Math.round(c.at), until: Math.round(c.until), from: Math.round(c.from), to: Math.round(c.to) };
-    // The carpenter's locker's patch at sea (round 7): its steps stretched, and marked.
-    if (Number.isFinite(c.x) && c.x > 1 && c.x <= 4) out.careen.x = c.x;
+    // Its steps stretched (the carpenter's locker's patch at sea, marked) or shortened (the skill tree's quicker repairs).
+    if (Number.isFinite(c.x) && c.x >= 0.25 && c.x <= 4 && c.x !== 1) out.careen.x = c.x;
     if (c.patch === true) out.careen.patch = true;
   }
   return out;
@@ -598,8 +600,8 @@ function clean(rec) {
     replans: Number.isInteger(rec.replans) && rec.replans > 0 ? Math.min(rec.replans, 30) : 0,
   };
 }
-/** Foods a save keeps marked Never load at most: far more than the game has foods. */
-export const NEVER_LOAD_MAX = 200;
+/** Foods a save keeps marked Never load at most: far more than the game (208 with every expansion) and mods have. */
+export const NEVER_LOAD_MAX = 1000;
 /** The Never load list as saved: item ids, each once, in the order marked; junk dropped. */
 export function cleanNeverLoad(raw) {
   if (!Array.isArray(raw)) return [];
@@ -705,7 +707,7 @@ export const RECEIPTS_MAX = 5;
  * encounters, `loot` their items' sale value in GP, `pay` cargo pay collected where the voyage ended, before the next
  * one set off. The clock's running tally (clock-model.mjs TALLY_FIELDS) has the same names.
  */
-export const RECEIPT_FIELDS = ['gp', 'food', 'fuel', 'rotFood', 'rotFuel', 'wear', 'toll', 'xp', 'cx', 'foundFood', 'foundFuel', 'purse', 'loot', 'pay', 'saved', 'wearBack', 'kept', 'gunned'];
+export const RECEIPT_FIELDS = ['gp', 'food', 'fuel', 'rotFood', 'rotFuel', 'wear', 'toll', 'xp', 'cx', 'foundFood', 'foundFuel', 'purse', 'loot', 'pay', 'saved', 'wearBack', 'kept', 'gunned', 'ap', 'ax'];
 export const RECEIPT_HOW = ['arrived', 'stopped', 'refused', 'adrift'];
 const figure = (n) => (Number.isFinite(n) && n > 0 ? Math.round(n * 1000) / 1000 : 0);
 /**
@@ -741,13 +743,13 @@ export function addReceipt(list, receipt) {
 }
 /**
  * Cargo pay collected at { q, r }: it joins the newest receipt when that voyage ended there (the list unchanged
- * otherwise). `xp` is the delivery's Voyage XP.
+ * otherwise). `xp` is the delivery's Voyage XP, `ax` its abyssal XP.
  */
-export function payReceipt(list, at, gp, xp = 0) {
+export function payReceipt(list, at, gp, xp = 0, ax = 0) {
   const prev = cleanReceipts(list);
   const r = prev[0];
-  if (r === undefined || r.shut || at == null || at.q !== r.q || at.r !== r.r || !sameMap(at, r) || !(figure(gp) > 0 || figure(xp) > 0)) return prev;
-  return [{ ...r, pay: figure(r.pay + figure(gp)), xp: figure(r.xp + figure(xp)) }, ...prev.slice(1)];
+  if (r === undefined || r.shut || at == null || at.q !== r.q || at.r !== r.r || !sameMap(at, r) || !(figure(gp) > 0 || figure(xp) > 0 || figure(ax) > 0)) return prev;
+  return [{ ...r, pay: figure(r.pay + figure(gp)), xp: figure(r.xp + figure(xp)), ax: figure(r.ax + figure(ax)) }, ...prev.slice(1)];
 }
 /** You moved on (set off again, or travelled without a voyage): the newest receipt takes no more pay. */
 export function shutReceipt(list) {

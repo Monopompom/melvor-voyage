@@ -24,14 +24,14 @@ function rig({ legMs = 60 * SEC, stops, laps = 0, mend = false, at = 0, storms }
   const map = { playerPosition: hexes[at], getHex: (h) => hexes[h.q] };
   const skill = { level: 99, record: { ...model.defaultSave(), navigator: true, routes: { owned: true, run: null, list: [{ id: 1, laps, mend, stops: stops ?? [{ q: 0, r: 0, h: 1, c: mine }, { q: 3, r: 0, h: 2, c: smith }] }] } }, renderQueue: {} };
   const seen = { started: [], notes: [], away: [], legs: [], loads: 0, repairs: [] };
-  const w = { ms: 1, leg: null, on: true, free: undefined, legWhy: undefined, cannot: {}, fight: false, between: false, foreign: false, canLeave: true };
+  const w = { ms: 1, waiting: undefined, leg: null, on: true, free: undefined, legWhy: undefined, cannot: {}, fight: false, between: false, foreign: false, canLeave: true };
   globalThis.game = {
     _isInOnlineLoop: true, activeAction: undefined, scheduleSave: noop, gp: { amount: 1e9 },
     cartography: { activeMap: map, worldMaps: { getObjectByID: () => map } }, items: { getObjectByID: (id) => ({ id }) }, bank: { getQty: () => 1e6 },
     notifications: { createErrorNotification: (_, x) => seen.notes.push(x), createSuccessNotification: (_, x) => seen.notes.push(x) },
   };
   const clock = {
-    on: () => w.on, onLeg: () => w.leg !== null, running: () => w.leg !== null || w.foreign, towing: () => false, cancelWait: noop, nameOfHex: (h) => `hex ${h.q}`, labelOf: (c) => c.action, reasonText: (n) => n.wk,
+    on: () => w.on, onLeg: () => w.leg !== null, running: () => w.leg !== null || w.foreign, towing: () => false, cancelWait: noop, waitingStorm: () => w.waiting, nameOfHex: (h) => `hex ${h.q}`, labelOf: (c) => c.action, reasonText: (n) => n.wk,
     loadHere: () => { seen.loads += 1; }, routeInfo: () => ({ storms: storms?.(w.ms) ?? [] }), stormWait: () => ({ at: w.ms + 30 * 60 * SEC }), canLeave: () => w.canLeave,
     startWork: (c) => { if (w.cannot[c.action] !== undefined) return { wk: w.cannot[c.action] }; seen.started.push(c.action); game.activeAction = { id: c.skill, c }; return undefined; },
     workNow: (c) => ({ running: game.activeAction?.c === c, fight: w.fight, dungeon: false, between: w.between }),
@@ -42,6 +42,7 @@ function rig({ legMs = 60 * SEC, stops, laps = 0, mend = false, at = 0, storms }
   const state = {
     voyageSkill: () => skill, gameNow: () => w.ms, clock, mOf: mapOf, mapM: () => undefined,
     planner: { legTo: (hex) => w.legWhy ?? { path: [hex, map.playerPosition], loads: [], depart: false } },
+    tasks: { settle: () => { seen.settled = (seen.settled ?? 0) + 1; seen.loadsAtSettle = seen.loads; } },
     weather: { tellAway: (x) => seen.away.push(x) },
     ship: { repairInfo: (k) => (k === 'boat' ? { cond: 60, plan: { steps: 4 } } : undefined), repair: (k) => seen.repairs.push(k) },
   };
@@ -167,6 +168,21 @@ test('a hull in the yard is waited for, a storm too, three hours at the most', (
   assert.equal(game.activeAction.id, 'melvorD:Mining', 'it works on while it waits');
   s.pass(0.2 * H);
   assert.equal(s.seen.legs.length, 1);
+});
+
+test('hours in the yard leave a storm its full wait, and a storm\'s wait leaves a refusal its ten minutes', () => {
+  const g = rig({ storms: () => [{}] });
+  g.routes.start(1);
+  g.w.legWhy = { wait: 'yard', ms: 9e9 };
+  g.pass(5 * H);
+  g.w.legWhy = undefined;
+  g.pass(2 * H);
+  assert.deepEqual([g.run().why, g.seen.legs.length], ['storm', 0]);
+  g.w.canLeave = false;
+  g.pass(H + 5 * 60 * SEC);
+  assert.deepEqual([g.run().st, g.run().why], ['wait', 'busy']);
+  g.pass(11 * 60 * SEC);
+  assert.deepEqual([g.run().st, g.run().why], ['held', 'refused']);
 });
 
 test('a leg that waited to sail begins with nothing left of the wait', () => {
@@ -298,4 +314,47 @@ test('routes are saved from the editor, five at the most, and removed', () => {
   g.routes.remove(3);
   assert.deepEqual(g.routes.list().map((r) => r.id), [1, 2, 4, 5]);
   assert.deepEqual(model.loadSave(model.serializeSave(g.skill.record)).save.routes, g.skill.record.routes);
+});
+
+test('a voyage of the player\'s waiting out a storm holds the route, and the route never takes its place', () => {
+  const g = rig();
+  g.routes.start(1);
+  g.pass(5 * SEC);
+  g.w.waiting = { name: 'Lakes End', left: H };
+  g.pass(2 * SEC);
+  assert.deepEqual([g.run().st, g.run().why, g.seen.legs.length], ['held', 'course', 0]);
+});
+
+test('work begun in the first second of a wait is the player\'s', () => {
+  const g = rig({ at: 4 });
+  g.w.legWhy = { wait: 'yard', ms: 10 * 60 * SEC };
+  g.routes.start(1);
+  assert.equal(g.run().st, 'wait');
+  game.activeAction = { id: 'melvorD:Fishing' };
+  g.pass(2 * SEC);
+  assert.deepEqual([g.run().st, g.run().why], ['held', 'player']);
+  // What ran before the route waited goes on until it sails.
+  const b = rig({ at: 4 });
+  b.w.legWhy = { wait: 'yard', ms: 10 * 60 * SEC };
+  game.activeAction = { id: 'melvorD:Fishing' };
+  b.routes.start(1);
+  b.pass(30 * SEC);
+  assert.equal(b.run().st, 'wait');
+});
+
+test('a passenger set down at a stop is settled before the stores are loaded and the next leg planned', () => {
+  const g = rig();
+  g.routes.start(1);
+  assert.deepEqual([g.seen.settled, g.seen.loadsAtSettle], [1, 0]);
+});
+
+test('on the Abyss the pieces its fares took and the abyssal XP are in the totals, and the fare shows both coins', () => {
+  const g = rig();
+  g.routes.start(1);
+  g.pass(H + 5 * SEC);
+  g.end('arrived', { ap: 75, ax: 40, gp: 0 });
+  assert.deepEqual([g.run().tot.ap, g.run().tot.ax, g.run().tot.gp], [75, 40, 0]);
+  game.gp.media = 'gp.png';
+  assert.doesNotMatch(g.routes.fareHtml({ gp: 5, ap: 0 }), /undefined.*undefined/);
+  assert.equal(g.routes.fareHtml({ gp: 0, ap: 0 }), '');
 });

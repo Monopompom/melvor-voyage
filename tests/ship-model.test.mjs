@@ -659,6 +659,15 @@ test('Pitch goes on every log of the realm once, shared lists included, and on n
   assert.equal(S.addPitchToLogs(logs, 'm', pitch), 0);
 });
 
+test('careen: a repair the skill tree made quicker is as quick after a reload', () => {
+  const careen = careenOf(90, 100, 1000, { x: 0.85 });
+  const boat = { hull: 'dinghy', q: 3, r: -2, cond: 90, hold: [], fit: [null, null], aboard: false, careen };
+  const back = loadSave(JSON.stringify({ ...defaultSave(), boat })).save.boat.careen;
+  assert.deepEqual(back, careen);
+  assert.equal(careenDone(back, back.until), 100);
+  assert.equal(loadSave(JSON.stringify({ ...defaultSave(), boat: { ...boat, careen: { ...careen, x: 0.1 } } })).save.boat.careen.x, undefined);
+});
+
 test('careen: the locker\'s patch at sea takes ×2 a step and is kept in the save', () => {
   const c = careenOf(30, 50, 1000, { x: 2, patch: true });
   assert.deepEqual(c, { at: 1000, until: 1000 + 2 * CAREEN_STEP_MS * 2, from: 30, to: 50, x: 2, patch: true });

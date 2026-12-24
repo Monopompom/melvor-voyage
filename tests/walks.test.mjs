@@ -167,3 +167,16 @@ test('on the Abyss sending needs Abyssal Walking Orders, named in the reason; th
     assert.equal(home.out.sendRefusal(home.folks.get('f3')), undefined);
   } finally { game.shop = was; }
 });
+
+test('a Folk that dies of hunger lies on the hex it went hungry on', () => {
+  const { out, folks, skill, at, api } = setup();
+  folks.set('f1', { id: 'f1', name: 'Rolf', tier: 'Newbie', travel: 'walking', maxHp: 10, place: { q: 0, r: 0, m: 'abyss' } });
+  let hits = 0;
+  let where;
+  api.hurt = (id) => { hits += 1; if (hits < 2) return { dead: false }; where = folks.get(id).place; return { dead: true }; };
+  const step = (q) => ({ q, r: 0, cls: 'grasslands', ms: 1000 });
+  skill.record.walks = { f1: { from: { q: 0, r: 0 }, road: [step(1), step(2), step(3)], start: 0, skillId: null, seen: 0, hungry: 3, m: 'abyss' } };
+  at(3500);
+  out.tick();
+  assert.deepEqual(where, { q: 2, r: 0, m: 'abyss' });
+});

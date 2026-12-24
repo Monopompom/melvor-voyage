@@ -331,6 +331,8 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     // A paying passenger of the storyline (Mara, III.4): her fare as anyone's, then the story's scene.
     try { state.story?.passArrived?.(cur); } catch (e) { log('story passenger failed', e); }
   };
+  /** Pays a place reached earlier in this burst of moves now: a passenger set down leaves its berth before a route plans on. */
+  const settle = () => { if (passed !== undefined) checkReach(); };
   /** A passenger's place by the game's own name for it (found, so known). */
   const placeName = (n) => {
     let name;
@@ -399,12 +401,12 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     const item = game.items.getObjectByID(n.item);
     return t('MOD_VOY_TASK_BRING', { n: qty(n.n), item: `<b>${esc(item?.name ?? n.item)}</b>`, port: `<b>${esc(tieCjk(portName(n.to)))}</b>` });
   };
-  /** The Abyss's coin as a pay line (its icon, then the amount in green), or '' for none. */
+  /** The Abyss's coin as a pay line, named as the lines beside it (its icon, then the amount in green), or '' for none. */
   const apLine = (ap) => {
     if (!(ap > 0)) return '';
     let media = '';
     try { media = state.apCurrency?.()?.media ?? ''; } catch {}
-    return `<div>${icon(media)}<b class="text-success">${shortNumber(ap)}</b></div>`;
+    return `<div>${icon(media)}${t('MOD_VOY_AP_AMOUNT', { n: `<b class="text-success">${shortNumber(ap)}</b>` })}</div>`;
   };
   const payBlock = (n) => `<div class="voyage-cargo-pay"><div>${icon(game.gp.media)}${t('MOD_VOY_ENC_GP', { gp: `<b class="text-success">${shortNumber(n.gp)}</b>` })}</div>` +
     apLine(n.ap) +
@@ -609,7 +611,7 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     log(`story passenger ${n.id} taken at ${from.q},${from.r}`);
     return true;
   };
-  const api = { html, onClick, errandHtml, errandWords, passenger, devPassenger, resetAsk: () => { dropAsk = false; }, has: () => data()?.cur != null, cur: () => data()?.cur ?? null, storyWhy, takeStory, storyFare, takeStoryFare };
+  const api = { html, onClick, settle, errandHtml, errandWords, passenger, devPassenger, resetAsk: () => { dropAsk = false; }, has: () => data()?.cur != null, cur: () => data()?.cur ?? null, storyWhy, takeStory, storyFare, takeStoryFare };
   state.tasks = api;
   return api;
 }

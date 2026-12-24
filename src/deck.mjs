@@ -332,9 +332,9 @@ export function install(ctx, { state, F, log }) {
         const lockLine = cap === 0 && c.src === 'milestone' ? `<small class="voyage-deck-pick-lock">${fa('fa-lock mr-1')}${esc(skillName(c.skill))} ${c.lvl}</small>` : '';
         const shopLine = c.src === 'shop' ? buyPart(id) : c.src === 'crafted' ? craftPart(id) : '';
         return `<div class="voyage-deck-pick${cap === 0 && k === 0 ? ' voyage-deck-pick-off' : ''}">${F.cardFace(api(), id)}${lockLine}`
-          + `<div class="voyage-deck-stepper"><button type="button" class="btn btn-sm btn-outline-secondary" data-act="dec" data-id="${id}"${k > 0 ? '' : ' disabled'} aria-label="${esc(t('MOD_VOY_DECK_ONE_FEWER', { name }))}">−</button>`
+          + `<div class="voyage-deck-stepper"><button type="button" class="btn btn-sm ${k > 0 ? 'btn-outline-info' : 'btn-outline-secondary'}" data-act="dec" data-id="${id}"${k > 0 ? '' : ' disabled'} aria-label="${esc(t('MOD_VOY_DECK_ONE_FEWER', { name }))}">−</button>`
           + `<span class="voyage-enc-num${k > cap ? ' text-warning' : ''}">${k} / ${cap}</span>`
-          + `<button type="button" class="btn btn-sm btn-outline-secondary" data-act="inc" data-id="${id}"${k < cap && n < E.DECK_MAX ? '' : ' disabled'} aria-label="${esc(t('MOD_VOY_DECK_ONE_MORE', { name }))}">+</button></div>${shopLine}</div>`;
+          + `<button type="button" class="btn btn-sm ${k < cap && n < E.DECK_MAX ? 'btn-outline-info' : 'btn-outline-secondary'}" data-act="inc" data-id="${id}"${k < cap && n < E.DECK_MAX ? '' : ' disabled'} aria-label="${esc(t('MOD_VOY_DECK_ONE_MORE', { name }))}">+</button></div>${shopLine}</div>`;
       }).join('');
       return `<div class="voyage-deck-group"><div class="voyage-big-head">${esc(t(title))}</div><small class="d-block text-muted mb-2">${esc(t(note))}</small><div class="voyage-deck-grid">${cells}</div></div>`;
     }).join('');
@@ -358,9 +358,11 @@ export function install(ctx, { state, F, log }) {
     if (el === null || draft === null) return;
     const body = el.querySelector('.voyage-enc-body');
     const top = body?.scrollTop ?? 0;
+    const refocus = state.keepFocus?.(el);
     el.innerHTML = builderHtml();
     const nb = el.querySelector('.voyage-enc-body');
     if (nb !== null) nb.scrollTop = top;
+    refocus?.();
   };
   const onBuilder = (ev) => {
     const b = ev.target instanceof Element ? ev.target.closest('[data-act]') : null;

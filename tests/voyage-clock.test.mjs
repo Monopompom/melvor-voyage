@@ -122,6 +122,22 @@ test('a voyage stopped on the way uses one move of the discovery buffs, one that
   assert.equal(a.cart.activeDiscoveryModifiers.size, 0);
 });
 
+test('a change of course files the voyage broken off as a receipt, its hexes counted; a route\'s leg hands them to the route', () => {
+  const a = rig();
+  a.clock.setOff({ path: a.path(5, 4, 3, 2, 1, 0), name: 'x' });
+  a.run(STEP * 2);
+  assert.ok(a.clock.setOff({ path: a.path(1, 2), name: 'y' }));
+  assert.deepEqual(a.clock.receipts().map((r) => [r.name, r.how, r.hexes]), [['x', 'stopped', 2]]);
+  const b = rig();
+  const legs = [];
+  b.state.routes = { legEnded: (e) => legs.push([e.how, e.hexes]) };
+  b.clock.setOff({ path: b.path(5, 4, 3, 2, 1, 0), name: 'x', rt: true });
+  b.run(STEP * 2);
+  b.clock.setOff({ path: b.path(1, 2), name: 'y' });
+  assert.deepEqual(legs, [['stopped', 2]]);
+  assert.deepEqual(b.clock.receipts(), []);
+});
+
 test('a voyage that arrives uses its one move once', () => {
   const { clock, buff, path, run } = rig({ moves: 3 });
   clock.setOff({ path: path(2, 1, 0), name: 'x' });
@@ -288,4 +304,28 @@ test("the last voyage's ending is said again in the language of now", () => {
   assert.match(said, /REFUSE_LEVEL/);
   assert.match(said, /Oak/);
   assert.match(said, /kept/);
+});
+
+test('nothing is loaded at a stop with Provisions off', () => {
+  let on = false;
+  const loaded = [];
+  const { clock } = rig({ stores: { enabled: () => on, loadable: () => [{ item: 'bread', qty: 5 }], load: (item, qty) => loaded.push([item, qty]) } });
+  clock.loadHere();
+  assert.deepEqual(loaded, []);
+  on = true;
+  clock.loadHere();
+  assert.deepEqual(loaded, [['bread', 5]]);
+});
+
+test('a voyage on the Abyss keeps the pieces its fares took and its abyssal XP on the receipt', () => {
+  const { state, cart, clock, skill, path, run } = rig();
+  skill.abyssalXP = 100;
+  const move = cart.movePlayer;
+  cart.movePlayer = function (p) { move.call(this, p); state.moveGp = 0; state.moveAp = 25; skill.abyssalXP += 4; };
+  clock.setOff({ path: path(2, 1, 0), name: 'x' });
+  run(STEP * 2);
+  const [r] = clock.receipts();
+  assert.deepEqual([r.ap, r.ax, r.gp, r.xp], [50, 8, 0, 0]);
+  reload(skill);
+  assert.equal(clock.receipts()[0].ap, 50);
 });

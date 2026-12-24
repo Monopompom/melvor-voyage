@@ -41,10 +41,12 @@ export function install(ctx, { state, M, helpLayout, shortNumber, log }) {
     const row = (label, value) => `<div class="voyage-plan-label">${esc(label)}</div><div class="voyage-plan-value">${value}</div>`;
     const lap = r.laps > 0 ? t('MOD_VOY_ROUTE_LAP_OF', { n: numberWithCommas(r.lap), of: `${r.laps}` }) : numberWithCommas(r.lap);
     let rows = row(t('MOD_VOY_ROUTE_ROW_LAP'), esc(lap));
-    rows += row(t('MOD_VOY_ROUTE_ROW_WORK'), helpLayout.timeHtml(dur(r.tot.work + (r.on === true ? Math.max(0, state.gameNow() - r.at) : 0))));
+    const worked = r.tot.work + (r.on === true ? Math.max(0, state.gameNow() - r.at) : 0);
+    if (worked > 0) rows += row(t('MOD_VOY_ROUTE_ROW_WORK'), helpLayout.timeHtml(dur(worked)));
     if (r.tot.hexes > 0) rows += row(t('MOD_VOY_ROUTE_ROW_SAIL'), `${helpLayout.timeHtml(dur(r.tot.sail))}<span class="voyage-route-of text-muted">${esc(t(r.tot.hexes === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: shortNumber(r.tot.hexes) }))}</span>`);
-    if (r.tot.gp > 0) rows += row(t('MOD_VOY_ROUTE_SUM_FARES'), `<span class="text-nowrap"><img class="skill-icon-xxs" src="${esc(game.gp.media)}" alt=""> ${esc(shortNumber(r.tot.gp))}</span>`);
+    if (r.tot.gp > 0 || r.tot.ap > 0) rows += row(t('MOD_VOY_ROUTE_SUM_FARES'), R().fareHtml(r.tot));
     if (r.tot.xp > 0) rows += row(t('MOD_VOY_ROUTE_ROW_XP'), `<span class="text-success">${esc(shortNumber(r.tot.xp))}</span>`);
+    if (r.tot.ax > 0) rows += row(t('MOD_VOY_CARGO_AXP'), `<span class="text-success">${esc(shortNumber(r.tot.ax))}</span>`);
     return section(html) + section(`<div class="voyage-plan-ledger voyage-route-sum">${rows}</div>`)
       + `<div class="voyage-plan-buttons${held ? ' voyage-loop-buttons' : ''} mb-3">${button('stop', 'btn-outline-danger', t('MOD_VOY_ROUTE_END'))}`
       + (held ? button('resume', 'btn-success', t('MOD_VOY_ROUTE_RESUME'), { why: whyNot(r) }) : '') + '</div>';

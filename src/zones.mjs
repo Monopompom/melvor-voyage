@@ -95,6 +95,21 @@ export function zoneFor(table, actionId) {
 }
 
 /**
+ * The sea a zone's terms ask for, in words: { key, n }, or undefined when none of them names the sea. Ranges of several
+ * terms are told as one, from the nearest to the farthest. A sea fish has its own distance from land, and "the sea"
+ * alone sent a player to open water for shrimp that swim right beside the shore.
+ */
+export function seaWords(terms) {
+  const ranges = (terms ?? []).filter((t) => t.shore !== undefined).map((t) => t.shore);
+  if (ranges.length === 0) return undefined;
+  if (ranges.some((r) => r[1] === undefined)) return { key: 'MOD_VOY_ZONE_SEA' };
+  const from = Math.min(...ranges.map((r) => r[0]));
+  const to = Math.max(...ranges.map((r) => r[1]));
+  if (to <= 1) return { key: 'MOD_VOY_ZONE_SEA_BESIDE' };
+  return { key: from === to ? 'MOD_VOY_ZONE_SEA_AT' : 'MOD_VOY_ZONE_SEA_WITHIN', n: to };
+}
+
+/**
  * The terms a zone names, for display: classes, features, areas and POIs in first-seen order; `lat` (the first row
  * range named) and `away` (the features of every `not`).
  */

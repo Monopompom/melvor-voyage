@@ -391,6 +391,44 @@ function withLoose(record, want) {
   return out;
 }
 
+/**
+ * `record` with the harbour business of `now`: the cargo runs with what is packed aboard for them, the notice taken and
+ * the boards. While the game goes on, a run or a passenger delivered since the backup has been paid, and one taken since
+ * has your goods in its crates. A hold the backup hasn't is made up for by the other one.
+ */
+function withHarbour(record, now) {
+  const out = { ...record };
+  for (const k of ['cargo', 'tasks']) if (isObj(now?.[k])) out[k] = now[k];
+  const kinds = VESSELS.filter((v) => isObj(record[v]));
+  if (kinds.length === 0) return out;
+  const sealed = Object.fromEntries(kinds.map((v) => [v, []]));
+  for (const v of VESSELS) for (const e of Array.isArray(now?.[v]?.hold) ? now[v].hold : []) if (isObj(e) && e.cargo !== undefined) sealed[kinds.includes(v) ? v : kinds[0]].push(e);
+  for (const v of kinds) out[v] = { ...record[v], hold: [...(Array.isArray(record[v].hold) ? record[v].hold : []).filter((e) => e.cargo === undefined), ...sealed[v]] };
+  return out;
+}
+
+/**
+ * `record` with the food and fuel of `now`: your stores with how far they have spoiled, each tent's and each courier's.
+ * They were loaded out of the bank, and eaten since or loaded since: while the game goes on, the backup's would come for
+ * nothing or lose what you loaded. A tent or a courier the backup alone has comes back empty; what one it hasn't holds
+ * joins your stores.
+ */
+function withProvisions(record, now) {
+  const tents = isObj(now?.outposts) ? now.outposts : {};
+  const roads = isObj(now?.couriers) ? now.couriers : {};
+  const back = { outposts: isObj(record.outposts) ? record.outposts : {}, couriers: isObj(record.couriers) ? record.couriers : {} };
+  const sum = { food: count(now?.stores?.food), fuel: Number.isFinite(now?.stores?.fuel) ? now.stores.fuel : 0 };
+  const loose = (x) => { sum.food += count(x?.food); sum.fuel += Number.isFinite(x?.fuel) ? x.fuel : 0; };
+  for (const [key, o] of Object.entries(tents)) if (!(key in back.outposts)) loose(o);
+  for (const [id, c] of Object.entries(roads)) if (!(id in back.couriers)) loose(c?.pack);
+  return {
+    ...record,
+    stores: { ...now?.stores, food: sum.food, fuel: Math.round(sum.fuel * 1000) / 1000 },
+    ...(isObj(now?.spoil) ? { spoil: now.spoil } : {}),
+    outposts: Object.fromEntries(Object.entries(back.outposts).map(([key, o]) => [key, tents[key] ?? { ...o, food: 0, fuel: 0 }])),
+    couriers: Object.fromEntries(Object.entries(back.couriers).map(([id, c]) => [id, isObj(c) ? { ...c, pack: roads[id]?.pack ?? { food: 0, fuel: 0 } } : c])),
+  };
+}
 
 // ---- what Folks hold, and the cairns ------------------------------------------------------------------------------------
 // A Folk's gear, its room and the tent depots are in Worker Folks' save, a dead Folk's cairn is in Voyage's. Worker Folks
@@ -482,6 +520,8 @@ export function cairnPlan(then, now, { live, folks }) {
  *   doesn't go on from it) the holds come back in full; only what was taken out of them since goes from the bank, as
  *   far as `held` tells it from what was found since.
  * - Each purchase is at least the backup's count.
+ * - While the game goes on, cargo runs, packed cargo and the notice taken stay as they are now (withHarbour), and so do
+ *   the food and fuel in your stores, the tents and the couriers' packs (withProvisions).
  * - The cairns are cairnPlan's. What one of a Folk that comes back holds goes to the bank and your purse, less what the
  *   Folk brings back with it; so do goods stowed in a hold since that a Folk brings back.
  *
@@ -538,7 +578,8 @@ export function restorePlan(backup, have = {}) {
   const buys = [];
   for (const [id, n] of Object.entries(backup.buys)) if (n > count(now.buys[id])) buys.push([id, n]);
   const coins = Object.entries(purse).map(([id, n]) => [id, n - Math.min(n, count(have.crew?.madeCoins?.[id]))]).filter(([, n]) => n > 0);
-  const record = isObj(have.after) ? { ...withLoose(have.after, want), cairns: cairns.cairns } : have.after;
+  const settled = isObj(have.after) ? { ...withLoose(have.after, want), cairns: cairns.cairns } : have.after;
+  const record = live && isObj(settled) ? withProvisions(withHarbour(settled, have.record), have.record) : settled;
   return { add, take, gone, buys, coins, cairns: { done: cairns.done, back: cairns.back }, record };
 }
 

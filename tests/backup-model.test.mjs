@@ -376,11 +376,32 @@ test('Voyage lost with its block: the hold comes back in full and what was gathe
   assert.deepEqual(old.take, []);
 });
 
-test('sealed cargo stays with its run, and an item of an expansion that is off stays in a hold', async () => {
+const cargoRun = (id, done = 0) => ({ id, item: COAL, c: 'sack', n: 2, to: 'PortOfNations', from: 'BeginningPort', hexes: 14, gp: 3000, xp: 350, packed: 2, done, due: 0 });
+const sackOf = (run) => ({ id: COAL, qty: 50, cargo: run, c: 'sack' });
+const harbour = (runs, cur = null) => ({ cargo: { boards: {}, runs, posted: 1, sent: {} }, tasks: { boards: {}, cur, wait: 0 } });
+
+test('cargo delivered since the backup is not there to deliver twice; cargo taken since stays aboard', async () => {
+  const fare = { k: 'pass', id: 'p1', poi: 'BeaconPort', from: 'BeginningPort', q: 1, r: 1, gp: 100, xp: 1, hexes: 3, name: 'Cora', base: 0, at: 0, due: 0 };
+  const then = withHold([sackOf('a'), sackOf('a')], 10, harbour([cargoRun('a')], fare));
+  const paid = await plan(then, { now: withHold([], 12, harbour([])) });
+  assert.deepEqual([paid.record.boat.hold, paid.record.cargo.runs, paid.record.tasks.cur], [[], [], null]);
+  const half = await plan(then, { now: withHold([sackOf('a')], 12, harbour([cargoRun('a', 1)], fare)) });
+  assert.deepEqual([half.record.boat.hold.length, half.record.cargo.runs[0].done, half.record.tasks.cur.id], [1, 1, 'p1']);
+  const since = await plan(withHold([{ id: COAL, qty: 5 }]), { bank: { [COAL]: 5 }, now: withHold([sackOf('b')], 12, harbour([cargoRun('b')])) });
+  assert.deepEqual([since.record.boat.hold, since.record.cargo.runs.length], [[{ id: COAL, qty: 5 }, sackOf('b')], 1]);
+  // packed in a ship the backup doesn't have: aboard the boat then
+  const ship = { ...withHold([], 12, harbour([cargoRun('b')])), ship: { hull: 'brig', q: 1, r: 1, cond: 100, hold: [sackOf('b')], fit: [] } };
+  assert.deepEqual((await plan(withHold([]), { now: ship })).record.boat.hold, [sackOf('b')]);
+  // Voyage lost with its block: the backup's runs and crates come back
+  const lost = await plan(then, { now: defaultSave(), lost: true });
+  assert.deepEqual([lost.record.boat.hold.length, lost.record.cargo.runs.length, lost.record.tasks.cur.id], [2, 1, 'p1']);
+});
+
+test('packed cargo is never counted as goods, and an item of an expansion that is off stays in a hold', async () => {
   const sack = { id: COAL, qty: 40, cargo: 'run1', c: 'sack' };
-  const r = await plan(withHold([sack]), { bank: { [COAL]: 40 }, now: withHold([{ id: 'off:Thing', qty: 7 }]) });
+  const r = await plan(withHold([sack]), { bank: { [COAL]: 40 }, now: withHold([sack, { id: 'off:Thing', qty: 7 }]) });
   assert.deepEqual([r.take, r.add], [[], []]);
-  assert.deepEqual(r.record.boat.hold, [sack, { id: 'off:Thing', qty: 7 }]);
+  assert.deepEqual(r.record.boat.hold, [{ id: 'off:Thing', qty: 7 }, sack]);
 });
 
 test('a tent struck since the backup is not there twice, nor one pitched since lost', async () => {
@@ -479,4 +500,21 @@ test("a backup's date is written in the game's language, in the browser's own fo
   assert.equal(B.dateLocale('de', 'de-AT'), 'de-AT');
   assert.equal(B.dateLocale('zh-TW', 'zh-CN'), 'zh-TW');
   assert.equal(B.dateLocale('en', undefined), 'en');
+});
+
+test('while the game goes on, food and fuel stay as they are now: none for nothing, none lost', async () => {
+  const c = { stops: [{ kind: 'bank', q: 0, r: 0 }, { kind: 'bank', q: 4, r: 0 }], road: [] };
+  const rec = (food, fuel, tents, couriers = {}, hexes = 10) => ({ ...withHold([], hexes), stores: { food, fuel }, spoil: { at: hexes }, outposts: tents, couriers });
+  const then = rec(5000, 20, { '1,1': { food: 2000, fuel: 5, at: 1 }, '2,2': { food: 300, fuel: 0, at: 2 } }, { a: { ...c, pack: { food: 90, fuel: 1 } }, b: { ...c, pack: { food: 40, fuel: 0 } } });
+  // Eaten since, one tent struck, one route ended: nothing comes back full.
+  const eaten = (await plan(then, { now: rec(0, 0.5, { '1,1': { food: 0, fuel: 0, at: 1 } }, { a: { ...c, pack: { food: 10, fuel: 0 } } }, 12) })).record;
+  assert.deepEqual([eaten.stores.food, eaten.stores.fuel, eaten.spoil.at], [0, 0.5, 12]);
+  assert.deepEqual(eaten.outposts, { '1,1': { food: 0, fuel: 0, at: 1 }, '2,2': { food: 0, fuel: 0, at: 2 } });
+  assert.deepEqual([eaten.couriers.a.pack, eaten.couriers.b.pack], [{ food: 10, fuel: 0 }, { food: 0, fuel: 0 }]);
+  // Loaded since, into a tent and a pack the backup hasn't: kept, theirs in your stores.
+  const loaded = (await plan(rec(0, 0, {}), { now: rec(800, 1.1, { '3,3': { food: 200, fuel: 2.2, at: 3 } }, { a: { ...c, pack: { food: 30, fuel: 0.3 } } }, 12) })).record;
+  assert.deepEqual([loaded.stores.food, loaded.stores.fuel, loaded.outposts, loaded.couriers], [1030, 3.6, {}, {}]);
+  // Voyage lost with its block: the backup's own come back.
+  const lost = (await plan(then, { now: defaultSave(), lost: true })).record;
+  assert.deepEqual([lost.stores.food, lost.outposts['1,1'].food, lost.couriers.a.pack.food], [5000, 2000, 90]);
 });

@@ -69,14 +69,15 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
   const found = (action, skillId) => {
     const j = journal();
     if (j === undefined || action === undefined || action === null || !zoned.has(action.id) || !state.zonesOn?.()) return;
-    const pos = state.position();
-    if (pos === undefined) return;
+    // Where the action was done: a Folk working apart from you finds its own hex, not yours.
+    const pos = state.workHex !== undefined ? state.workHex(skillId) : state.position();
+    if (pos === undefined || pos === null) return;
     // An Abyss hex is kept as "a:q,r": its numbers are a world-map hex's too.
     const m = state.mOf(pos);
     // The common case first (build .401): a hex already in the entry is one lookup, before the lock check's neighbours.
     if (j.found[action.id]?.includes(jm.hexStr(pos.q, pos.r, m)) === true) return;
     // Only where the skill works (build .386): a Folk's action ticking while you sail put Water hexes in the journal.
-    try { if (state.skillLockedHere?.(skillId) === true) return; } catch {}
+    try { if (state.skillLockedAtWork?.(skillId) === true) return; } catch {}
     const res = jm.addFound(j, action.id, pos.q, pos.r, start, model.JOURNAL_LIMITS.found, m);
     if (res === undefined) return;
     markKnown([terrainMod.at(pos, m)]);
@@ -385,7 +386,8 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     if (spec !== undefined && spec.kind !== 'stack') return figures.figureTable(spec, b.head.map((c) => rich(c)), b.rows.map((r) => ({ cells: b.head.map((_, i) => ({ html: rich(r[i] ?? ''), text: r[i] ?? '', cls: '' })) })));
     const num = b.head.map((_, i) => i > 0 && b.rows.length > 0 && b.rows.every((r) => FIGURE.test(r[i] ?? '')));
     const end = (i) => (i > 0 && i === b.head.length - 1 && !num[i] && num.some(Boolean) ? 'vj-end' : '');
-    const stack = spec?.kind === 'stack';
+    // Three or more columns of words are too narrow side by side on a phone: each row stacks under its first cell there.
+    const stack = spec?.kind === 'stack' || (b.head.length > 2 && !num.some(Boolean));
     return `<table class="vj-ledger${stack ? ' vj-stack vj-stack-words' : ''}"><thead><tr>${b.head.map((c, i) => `<th class="${num[i] ? 'vj-num' : end(i)}">${rich(c)}</th>`).join('')}</tr></thead>`
       + `<tbody>${b.rows.map((r) => `<tr>${b.head.map((_, i) => `<td class="${i === 0 ? 'vj-first' : ''}${num[i] ? ' vj-num' : end(i) ? ' vj-end' : ''}"${stack ? ` data-th="${esc(b.head[i])}"` : ''}>${rich(r[i] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   }).join(''); };
@@ -1151,11 +1153,11 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     rows.stack = true;
     return ledger([t('MOD_VOY_JOURNAL_CREW_COL_LICENCE'), t('MOD_VOY_JOURNAL_CREW_COL_LEVEL'), t('MOD_VOY_JOURNAL_CREW_COL_GP'), t('MOD_VOY_JOURNAL_CREW_COL_DUNGEON')], rows);
   };
-  /** Worker Folks' own tips, as its author keeps them (its language keys). A tip ending in a colon leads into a table
-   *  only Worker Folks draws, so it is left out here. */
+  /** Worker Folks' own tips, as its author keeps them (its language keys), with its own numbers in them. */
   const crewTheirTips = () => {
-    const tips = [];
-    for (let n = 1; n <= jm.CREW_TIPS; n++) if (has(`MOD_WF_TIP_${n}`) && !getLangString(`MOD_WF_TIP_${n}`).trim().endsWith(':')) tips.push({ head: has(`MOD_WF_TIP_${n}_HEAD`) ? getLangString(`MOD_WF_TIP_${n}_HEAD`) : '', body: getLangString(`MOD_WF_TIP_${n}`) });
+    let vars;
+    try { vars = crewSkill()?.tuning?.tipVars?.(); } catch {}
+    const tips = jm.folksTips((k) => (has(k) ? getLangString(k) : undefined), vars);
     if (tips.length === 0) return '';
     return `<div class="vj-section"><h3 class="vj-h3">${esc(t('MOD_VOY_JOURNAL_CREW_THEIRS'))}</h3><ul class="vj-points">`
       + tips.map((x) => `<li>${x.head ? `<b>${esc(x.head)}.</b> ` : ''}${esc(x.body)}</li>`).join('') + '</ul></div>';
@@ -1368,6 +1370,10 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const fuel = (n) => t('MOD_VOY_UNIT_FUEL', { n: state.stores?.fuelText?.(n) ?? `${n}` });
     const xp = (n) => (n < 1 ? '<1' : shortNumber(Math.floor(n)));
     const some = (n, f) => (n > 0 ? f(n) : '');
+    // The rows named Food and Fuel give the number alone: their name says the unit (with it said twice, the French table
+    // ran past a phone's page).
+    const foodN = (n) => numberWithCommas(Math.floor(n));
+    const fuelN = (n) => state.stores?.fuelText?.(n) ?? `${n}`;
     const r = list[0];
     const rows = [];
     // `keep`: a name led by a skill icon stays on one line ("Cartography XP" broke after its icon on a phone). A spent
@@ -1375,20 +1381,22 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const row = (key, spent, earned, keep = false) => {
       if (spent !== '' || earned !== '') rows.push([{ text: t(key), cls: keep ? 'vj-keep' : '' }, typeof spent === 'object' ? spent : { text: spent, cls: 'vj-num' }, { text: earned, cls: 'vj-num' }]);
     };
-    row('MOD_VOY_JOURNAL_RECEIPT_FARES', some(r.gp, gp), '');
+    // On the Abyss the fares are paid in its pieces first: both amounts in one cell.
+    row('MOD_VOY_JOURNAL_RECEIPT_FARES', r.ap > 0 ? { text: state.clock?.priceText?.({ gp: r.gp, ap: r.ap }) ?? '', cls: 'vj-num vj-wraps' } : some(r.gp, gp), '');
     row('MOD_VOY_JOURNAL_RECEIPT_ENCOUNTERS', some(r.toll, gp), some(r.purse, gp));
     row('MOD_VOY_JOURNAL_RECEIPT_LOOT', '', some(r.loot, gp));
     row('MOD_VOY_JOURNAL_RECEIPT_PAY', '', some(r.pay, gp));
-    row('MOD_VOY_JOURNAL_RECEIPT_FOOD', some(r.food, food), some(r.foundFood, food));
-    row('MOD_VOY_JOURNAL_RECEIPT_FUEL', some(r.fuel, fuel), some(r.foundFuel, fuel));
+    row('MOD_VOY_JOURNAL_RECEIPT_FOOD', some(r.food, foodN), some(r.foundFood, foodN));
+    row('MOD_VOY_JOURNAL_RECEIPT_FUEL', some(r.fuel, fuelN), some(r.foundFuel, fuelN));
     const rot = [some(r.rotFood, food), some(r.rotFuel, fuel)].filter((x) => x !== '');
     row('MOD_VOY_JOURNAL_RECEIPT_SPOILED', rot.length === 0 ? '' : { html: rot.map((x) => `<span class="vj-nobr">${esc(x)}</span>`).join(getLangString('MOD_VOY_GATE_LIST_SEP')), cls: 'vj-num vj-wraps' }, '');
     const wearN = (n) => t('MOD_VOY_JOURNAL_RECEIPT_WEAR_N', { n: n < 1 ? '<1' : `${Math.round(n)}` });
     row('MOD_VOY_JOURNAL_RECEIPT_WEAR', some(r.wear, wearN), '');
     // Round 7: what the Cook and the galley stove kept in the stores, and the wear copper and a Bosun gave back.
-    row('MOD_VOY_JOURNAL_RECEIPT_SAVED', '', some(r.saved, food));
+    row('MOD_VOY_JOURNAL_RECEIPT_SAVED', '', some(r.saved, foodN));
     row('MOD_VOY_JOURNAL_RECEIPT_WEAR_BACK', '', some(r.wearBack, wearN));
     row('MOD_VOY_JOURNAL_RECEIPT_VOYAGE_XP', '', some(r.xp, xp), true);
+    row('MOD_VOY_CARGO_AXP', '', some(r.ax, xp), true);
     row('MOD_VOY_JOURNAL_RECEIPT_CARTO_XP', '', some(r.cx, xp), true);
     const g = model.receiptGp(r);
     rows.push([{ html: `<b>${esc(t('MOD_VOY_JOURNAL_RECEIPT_GP'))}</b>` }, { html: `<b>${esc(gp(g.spent))}</b>`, cls: 'vj-num' }, { html: `<b>${esc(gp(g.earned))}</b>`, cls: 'vj-num' }]);
@@ -1409,7 +1417,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     if (crewWork.length > 0) html += `<p class="vj-p">${esc(crewWork.reduce((a, b) => (/[。！？]$/.test(a) ? `${a}${b}` : `${a} ${b}`)))}</p>`;
     if (list.length > 1) {
       const signed = (n) => `${n > 0 ? '+' : n < 0 ? '\u2212' : ''}${shortNumber(Math.abs(n))}`;
-      const older = list.slice(1).map((x) => { const n = model.receiptGp(x).net; return [{ text: placeOf(x) }, { text: numberWithCommas(x.hexes), cls: 'vj-num' }, { text: signed(n), cls: `vj-num ${n > 0 ? 'text-success' : n < 0 ? 'text-danger' : ''}` }, { text: xp(x.xp), cls: 'vj-num' }]; });
+      const older = list.slice(1).map((x) => { const n = model.receiptGp(x).net; return [{ text: placeOf(x) }, { text: numberWithCommas(x.hexes), cls: 'vj-num' }, { text: signed(n), cls: `vj-num ${n > 0 ? 'text-success' : n < 0 ? 'text-danger' : ''}` }, { text: xp(x.xp > 0 ? x.xp : x.ax), cls: 'vj-num' }]; });
       older.numeric = [false, true, true, true];
       html += `<p class="vj-p"><b>${esc(t('MOD_VOY_JOURNAL_RECEIPTS_EARLIER'))}</b></p>`
         + ledger([t('MOD_VOY_JOURNAL_COL_RECEIPT_VOYAGE'), t('MOD_VOY_JOURNAL_COL_RECEIPT_HEXES'), t('MOD_VOY_JOURNAL_COL_RECEIPT_GP'), t('MOD_VOY_JOURNAL_COL_RECEIPT_XP')], older);
@@ -2654,33 +2662,14 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     state.mapMarks.clear();
     for (const h of here) state.mapMarks.add(terrainMod.hexKey(h.q, h.r, state.mOf(h)));
     try { state.openPage(game.pages.getObjectByID(CARTOGRAPHY_PAGE)); } catch (e) { log('journal map page failed', e); }
-    whenMapReady(() => {
+    state.ship.whenMapReady(() => {
       state.overlay?.refresh();
       try {
         const hex = liveHex(nearest.q, nearest.r, nearest.m);
-        if (hex !== undefined) {
-          const c = cartographyMap.viewport.center;
-          // A camera with no position yet can't be animated from (the game would put NaN in it): jump instead.
-          if (Number.isFinite(c?.x) && Number.isFinite(c?.y) && Number.isFinite(cartographyMap.viewport.scaled)) cartographyMap.animateMoveToHex(hex, 1);
-          else cartographyMap.moveToHex(hex, 1);
-        }
+        if (hex !== undefined) state.ship.centreNow(hex, 1);
       } catch (e) { log('journal map move failed', e); }
       notify(t('MOD_VOY_JOURNAL_MARKED', { name, at: at(nearest.q, nearest.r, nearest.m), where: fromHere(nearest) }));
     });
-  };
-  /**
-   * Runs `fn` once the map page has drawn the active map at its size. The first time after a load the game sets the
-   * map up asynchronously (spritesheets, then the viewport size); moving the camera before that left it at NaN, a black
-   * map (seen on build .111). Gives up after about 5 s and runs `fn` anyway.
-   */
-  const whenMapReady = (fn, tries = 50) => {
-    let ready = false;
-    try {
-      const vp = cartographyMap.viewport;
-      ready = cartographyMap._initialized === true && cartographyMap.lastDrawnMap === game.cartography?.activeMap
-        && vp?.screenWidth > 0 && vp?.screenHeight > 0;
-    } catch {}
-    if (ready || tries <= 0) fn(); else setTimeout(() => whenMapReady(fn, tries - 1), 100);
   };
   ctx.patch(WorldMap, 'setPlayerPosition').after(function () {
     try { if (game.cartography?.activeMap === this) clearMarks(); } catch {}

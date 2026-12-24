@@ -144,6 +144,21 @@ test('a wait keeps when it began over every look', () => {
   assert.equal(M.leaveStop(run, 6000).since, undefined);
 });
 
+test('the storms and a refusal without a reason are timed apart; the yard gives the storms their time anew', () => {
+  let run = M.reachStop(M.startRun(route(), { q: 0, r: 0 }, 0), { now: 0, started: true });
+  run = M.waitAt(run, 'storm', 100);
+  run = M.waitAt(run, 'busy', 500);
+  assert.deepEqual([run.since, run.tried], [100, 500]);
+  run = M.waitAt(run, 'busy', 900);
+  assert.equal(run.tried, 500);
+  assert.equal(M.cleanRun(run, cleanChoice).tried, 500);
+  run = M.waitAt(run, 'storm', 1000);
+  assert.deepEqual([run.since, run.tried], [100, undefined], 'the storms never start over for a refusal between them');
+  run = M.waitAt(M.waitAt(run, 'yard', 2000), 'storm', 9000);
+  assert.equal(run.since, 9000);
+  assert.deepEqual([M.setSail(M.waitAt(run, 'busy', 9500)).tried, M.setSail(run).since], [undefined, undefined]);
+});
+
 test('legs add to the totals, and an earlier look gives what came since', () => {
   const run = M.addLeg(M.startRun(route(), { q: 0, r: 0 }, 0), { hexes: 5, ms: 1000, gp: 300, xp: NaN });
   const more = M.addLeg(run, { hexes: 2, gp: 10 });
@@ -185,4 +200,12 @@ test('each stop keeps its own note until it works again', () => {
   assert.deepEqual(notes, [{ i: 1, wk: 'MOD_VOY_A', wl: 40 }, { i: 3, wk: 'MOD_VOY_B' }]);
   assert.deepEqual(M.noteStop(notes, 1), [{ i: 3, wk: 'MOD_VOY_B' }]);
   assert.deepEqual(M.noteStop(undefined, 0), []);
+});
+
+test('a lap sums the Abyssal Pieces of its fares, and an older save has none', () => {
+  const stop = { q: 0, r: 0, h: 1 };
+  assert.equal(M.lapSum([stop, stop], [{ ap: 75, gp: 0 }, { ap: 25, gp: 0 }]).ap, 100);
+  const old = { tot: { work: 1, sail: 1, hexes: 1, gp: 1, xp: 1, laps: 0, worked: 0, missed: 0 } };
+  const { tot } = M.addLeg(old, { hexes: 2, ap: 7, ax: 3 });
+  assert.deepEqual([tot.hexes, tot.gp, tot.ap, tot.ax], [3, 1, 7, 3]);
 });

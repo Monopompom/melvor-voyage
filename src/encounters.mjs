@@ -442,7 +442,10 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     const g = cairn?.guard;
     const e = enc();
     if (g === undefined || e === undefined || e.fight != null || E.BANDS[g.band] === undefined) return false;
-    return begin({ where: isSea(g.ground) ? 'sea' : 'land', tier: g.tier, ground: g.ground }, 0, g.band, { cairn: { id: cairn.id, name: cairn.name } });
+    // On a sea hex the fight is at sea only from aboard the big ship: from a small boat or the shore she may lie anywhere,
+    // and her hull, crates and cannons have no part in it.
+    const sea = isSea(g.ground) && state.ship?.inVessel?.() === 'ship';
+    return begin({ where: sea ? 'sea' : 'land', tier: g.tier, ground: g.ground }, 0, g.band, { cairn: { id: cairn.id, name: cairn.name } });
   };
   /**
    * A band meets a walking Folk (6c) at `p`: the Folk's own deck and Resolve (no charm, no ship, no Battered of yours),
@@ -1157,19 +1160,24 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     foldAt = undefined;
     return true;
   };
+  /** Game time gone by over an open question while away: nobody is at the screen then, so the clock on the wall says nothing. */
+  let metAway = 0;
   const leaveUnanswered = (e) => {
     const f = e.fight;
-    if (f === null || f.stage !== 'meet' || f.folk !== undefined || f.cairn !== undefined || offlineNow() || state.clock?.onLeg?.() !== true) { metAt = undefined; return; }
+    if (f === null || f.stage !== 'meet' || f.folk !== undefined || f.cairn !== undefined || state.clock?.onLeg?.() !== true) { metAt = undefined; metAway = 0; return; }
     metAt ??= performance.now();
-    if (performance.now() - Math.max(metAt, lastInput) < UNANSWERED_MS) return;
+    if (offlineNow()) metAway += 1000;
+    if (metAway < UNANSWERED_MS && (offlineNow() || performance.now() - Math.max(metAt, lastInput) < UNANSWERED_MS)) return;
     metAt = undefined;
+    metAway = 0;
     // The bands of a fold go back to wait as they were. The rival only meets you in person: he sails off.
     if (f.away !== undefined) e.away = f.away.parts;
     else if (f.opt.band !== 'rival') e.away = R.awayAdd(e.away, { band: f.opt.band, tier: f.opt.tier, where: f.opt.where, ground: f.ground, toll: f.opt.toll, purse: f.purse });
     e.fight = null;
     view = undefined;
     foldAt = performance.now();
-    try { Swal.close(); } catch {}
+    // Behind another popup (Welcome Back) the band's own has not come up yet: that one stays for the player to read.
+    try { if (F.isUp?.() === true) Swal.close(); } catch {}
     asking = false;
     log(`encounters: ${f.opt.band} unanswered, the route sails on; ${e.away.length} waiting`);
     try { state.clock?.encDone?.('away'); } catch (err) { log('encounters: voyage hold failed', err); }

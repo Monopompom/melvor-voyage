@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultSave, loadSave, serializeSave, emptyJournal, cleanJournal, JOURNAL_GUIDES, JOURNAL_LIMITS, FREE_CHART_LEVELS, GOLBIN_GIFT, SAVE_VERSION } from '../src/voyage-model.mjs';
 const upTo = (from) => Array.from({ length: SAVE_VERSION - from }, (_, i) => from + i);
-import { portAt, levelsMet, fold, boldLeads, addFound, addMiss, addPlace, placesOf, learn, byDistance, search, searchIndex, searchIn, parseHex, splitLinks, linkTargetExists, folksLines, chart, chartChance, freeChartsLeft, markUnread, markRead, unreadCount, CHART_ITEMS, JOURNAL_GUIDE_SECTIONS, JOURNAL_CHAPTERS, JOURNAL_WRITTEN } from '../src/journal-model.mjs';
+import { portAt, levelsMet, fold, boldLeads, addFound, addMiss, addPlace, placesOf, learn, byDistance, search, searchIndex, searchIn, parseHex, splitLinks, linkTargetExists, folksLines, folksTips, chart, chartChance, freeChartsLeft, markUnread, markRead, unreadCount, CHART_ITEMS, JOURNAL_GUIDE_SECTIONS, JOURNAL_CHAPTERS, JOURNAL_WRITTEN } from '../src/journal-model.mjs';
 
 test('v6 saves get an empty journal', () => {
   const v6 = { v: 6, landHexes: 3, waterHexes: 0, backfilled: true, ship: null, shipChecked: true, stores: { food: 10, fuel: 1 }, kitGiven: true, hold: [], unlockNotice: [] };
@@ -37,6 +37,9 @@ test('finds: first, more, repeats, and the nearest to the start kept', () => {
   assert.equal(addFound(j, 'x', 1, 0, start, 3), 'more');
   addFound(j, 'x', 9, 0, start, 3);
   addFound(j, 'x', 2, 0, start, 3);
+  assert.deepEqual(j.found.x, ['1,0', '2,0', '5,0']);
+  // One too far out to be kept is no news, however often it is worked.
+  assert.equal(addFound(j, 'x', 9, 0, start, 3), undefined);
   assert.deepEqual(j.found.x, ['1,0', '2,0', '5,0']);
 });
 
@@ -387,4 +390,11 @@ test('a chart asks for the abyssal level too', () => {
   assert.equal(levelsMet({ level: 1, abyssalLevel: 20 }, skill), false);
   assert.equal(levelsMet({ level: 1, abyssalLevel: 10 }, skill), true);
   assert.equal(levelsMet({ level: 1, abyssalLevel: 1 }, { level: 99 }), false);
+});
+
+test('folksTips: a tip takes its numbers, and one nobody fills is left out', () => {
+  const texts = { MOD_WF_TIP_1: 'Pay them.', MOD_WF_TIP_1_HEAD: 'Wages', MOD_WF_TIP_9: 'It costs ${severance} more, ${apology} to skip.', MOD_WF_TIP_12: 'What it holds:', MOD_WF_TIP_13: 'Paths.' };
+  const text = (k) => texts[k];
+  assert.deepEqual(folksTips(text, { severance: '25%', apology: '×2' }), [{ head: 'Wages', body: 'Pay them.' }, { head: '', body: 'It costs 25% more, ×2 to skip.' }, { head: '', body: 'Paths.' }]);
+  assert.deepEqual(folksTips(text).map((x) => x.body), ['Pay them.', 'Paths.'], 'without the numbers no raw ${…} is shown');
 });

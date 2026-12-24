@@ -534,9 +534,11 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     game.gp.add(gp);
     // Delivered on the Abyss, the run pays abyssal Voyage XP (the skill tree's points) at the job scale.
     let paid = { xp, abyssal: false };
+    const xpWas = skill()?.xp ?? 0;
+    const axWas = skill()?.abyssalXP ?? 0;
     if (xp > 0) try { paid = skill().payXP(xp, state.abyss?.here?.() === 'abyss' ? 'abyss' : undefined); } catch (e) { log('cargo XP failed', e); }
-    // On the receipt of the voyage that ended here (its XP line counts Voyage XP only).
-    try { state.clock?.paid?.(gp, paid.abyssal ? 0 : xp); } catch {}
+    // On the receipt of the voyage that ended here: the XP really gained, abyssal XP apart.
+    try { state.clock?.paid?.(gp, Math.max(0, (skill()?.xp ?? 0) - xpWas), Math.max(0, (skill()?.abyssalXP ?? 0) - axWas)); } catch {}
     const runDone = M.finished(run);
     if (runDone) c.runs = c.runs.filter((r) => r !== run);
     // Now and then the port's sea chart comes with the pay.
@@ -778,6 +780,8 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
       else if (el.dataset.task !== undefined) state.tasks?.onClick(el, openPoi);
       else if (el.dataset.contract !== undefined) state.contracts?.onClick(el, openPoi);
       else state.charts?.onClick(el, openPoi);
+      // The plan is on the Voyage page, behind the board.
+      if (el.dataset.task === 'plan') { close(); return; }
       redraw(top);
       return;
     }

@@ -209,16 +209,36 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
   const shownMiddle = () => {
     try {
       if (window.matchMedia?.('(max-width: 767.98px)').matches !== true) return 0;
-      const panel = document.getElementById('voyage-here');
       const mapEl = cartographyMap?.bottomLeftOverlay?.parentElement;
-      if (panel == null || mapEl == null || !panel.classList.contains('voyage-here-top')) return 0;
-      const p = panel.getBoundingClientRect();
+      if (mapEl == null) return 0;
       const m = mapEl.getBoundingClientRect();
-      if (p.width === 0 || p.height === 0 || p.width < m.width / 2) return 0;
-      const top = Math.max(m.top, Math.min(p.bottom, m.bottom));
-      const bottom = Math.min(m.bottom, window.innerHeight);
+      // Only a panel across the map counts: the Here panel at its top, a route editor docked at its foot.
+      // One kept but not shown (the Here panel while a route is edited: visibility hidden) covers nothing.
+      const across = (el) => {
+        const p = el?.getBoundingClientRect();
+        return p !== undefined && p.height > 0 && p.width >= m.width / 2 && window.getComputedStyle?.(el)?.visibility !== 'hidden' ? p : undefined;
+      };
+      const here = across(document.querySelector('#voyage-here.voyage-here-top'));
+      const dock = across(document.getElementById('voyage-route'));
+      if (here === undefined && dock === undefined) return 0;
+      const top = here === undefined ? m.top : Math.max(m.top, Math.min(here.bottom, m.bottom));
+      const bottom = Math.min(m.bottom, window.innerHeight, dock?.top ?? Infinity);
       return bottom - top < 80 ? 0 : (top + bottom) / 2 - (m.top + m.bottom) / 2;
     } catch { return 0; }
+  };
+  /**
+   * Runs `fn` once the map page has drawn the active map at its size. The first time after a load the game sets the
+   * map up asynchronously (spritesheets, then the viewport size) and centres it on the player; the camera moved before
+   * that is put back, or left at NaN, a black map (seen on build .111). Gives up after about 5 s and runs `fn` anyway.
+   */
+  const whenMapReady = (fn, tries = 50) => {
+    let ready = false;
+    try {
+      const vp = cartographyMap.viewport;
+      ready = cartographyMap._initialized === true && cartographyMap.lastDrawnMap === game.cartography?.activeMap
+        && vp?.screenWidth > 0 && vp?.screenHeight > 0;
+    } catch {}
+    if (ready || tries <= 0) fn(); else setTimeout(() => whenMapReady(fn, tries - 1), 100);
   };
   const isHop = (prev, next) => { try { return prev.canFastTravelTo(next) === true; } catch { return false; } };
   /**
@@ -517,8 +537,13 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
   const setCond = (value, kind = 'boat') => {
     const s = vessel(kind);
     if (s == null || !Number.isFinite(value)) return;
-    const next = Math.min(100, Math.max(0, Math.round(value)));
-    if (next !== shipModel.condOf(s)) setVessel(kind, { ...s, cond: next });
+    // The condition is whole points; wear of a part of one (a storm's, with the skill tree's Course) waits in `worn`
+    // until it makes a whole one, so hex by hex takes what the whole way was said to.
+    const { worn = 0, ...rest } = s;
+    const exact = value - (value < shipModel.condOf(s) ? worn : 0);
+    const next = Math.min(100, Math.max(0, value < shipModel.condOf(s) ? Math.ceil(exact - 1e-6) : Math.round(exact)));
+    const left = value < shipModel.condOf(s) ? Math.round(Math.max(0, next - exact) * 1000) / 1000 : 0;
+    if (next !== shipModel.condOf(s) || left !== worn) setVessel(kind, { ...rest, cond: next, ...(left > 0 && left < 1 ? { worn: left } : {}) });
   };
   /** Every log in the bank, cheapest first (by the Firemaking level it needs): timber for repairs. */
   const logStacks = () => {
@@ -618,9 +643,10 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
   const endCareen = (kind, stopped) => {
     const s = vessel(kind);
     if (s?.careen == null) return false;
-    const to = shipModel.careenDone(s.careen, now());
     const { careen, ...rest } = s;
-    setVessel(kind, { ...rest, cond: Math.max(shipModel.condOf(s), to) }, `careen ${stopped ? 'stopped' : 'done'} at ${to}%`);
+    // What the work gained, on the hull as it is now: a patch at sea doesn't undo the wear taken while it ran.
+    const to = Math.min(100, shipModel.condOf(s) + Math.max(0, shipModel.careenDone(s.careen, now()) - s.careen.from));
+    setVessel(kind, { ...rest, cond: to }, `careen ${stopped ? 'stopped' : 'done'} at ${to}%`);
     const key = stopped ? 'MOD_VOY_HULL_CAREEN_STOPPED' : 'MOD_VOY_HULL_REPAIRED';
     const text = t(key, { cond: `${to}`, hull: hullWord(HULLS[s.hull]) });
     try { game.notifications.createSuccessNotification('voyage:hull', text, ctx.getResourceUrl('assets/hull_condition.webp')); } catch {}
@@ -976,11 +1002,21 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
     /**
      * Centres the map on a hex the way the game's own location search does (animateMoveToHex). Not moveToHex: that
      * sets the view without the viewport's 'moved' event, so the game never loads the artwork tiles there and
-     * surveyed hexes show black. Keeps the current zoom.
+     * surveyed hexes show black. Keeps the current zoom. Waits for the map when it is still being set up.
      */
-    centreOn(hex) {
+    centreOn(hex) { whenMapReady(() => { try { api.centreNow(hex); } catch (e) { console.error('[Voyage] map centre failed', e); } }); },
+    whenMapReady,
+    /** The same at once, once the map is ready; `zoom` when it should not stay as it is. */
+    centreNow(hex, zoom = cartographyMap?.viewport?.scaled) {
       if (typeof cartographyMap === 'undefined' || cartographyMap === null) return;
-      const zoom = cartographyMap.viewport?.scaled;
+      const placed = () => { const c = cartographyMap.viewport?.center; return Number.isFinite(c?.x) && Number.isFinite(c?.y); };
+      // A camera with no position yet can't be animated from (the game would put NaN in it): jump instead, then clear
+      // the panels as below.
+      if (!placed()) {
+        cartographyMap.moveToHex(hex, 1);
+        if (shownMiddle() === 0 || !placed()) return;
+        zoom = 1;
+      }
       const scale = Number.isFinite(zoom) ? zoom : 1;
       // On a phone the Here panel lies across the top of the map: the hex goes to the middle of what is left under
       // it (the phone run, build .239): the game's own animation, its centre moved by the difference.

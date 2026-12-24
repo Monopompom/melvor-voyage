@@ -434,6 +434,8 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
       if (meal !== undefined) { found = meal.found; if (meal.fed) fed += 1; }
       if (meal !== undefined && !meal.fed) {
         const each = state.crewModel?.hungerDamage?.(f.maxHp) ?? 1;
+        // Where it is when it goes hungry: if that kills it, its cairn lies on this hex.
+        a.setPlace(id, onWalk(w.road[i], w));
         const r = a.hurt(id, each, { cause: 'hunger' });
         hp += each;
         dead = r?.dead === true;

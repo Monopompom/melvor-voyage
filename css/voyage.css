@@ -12,10 +12,10 @@ html:lang(ja) body { word-break: auto-phrase; }
   --voyage-band: rgba(0, 0, 0, .04); --voyage-tile: rgba(0, 0, 0, .035); --voyage-well: rgba(0, 0, 0, .05);
   --voyage-rule: rgba(0, 0, 0, .14); --voyage-rule-soft: rgba(0, 0, 0, .09); --voyage-track: rgba(0, 0, 0, .1); --voyage-thumb: rgba(0, 0, 0, .25);
   --voyage-press: rgba(0, 0, 0, .07); --voyage-press-on: rgba(0, 0, 0, .14); --voyage-dot: rgba(0, 0, 0, .4); --voyage-dot-gap: #f2f2f2;
-  --voyage-label: #56616d; --voyage-label-hover: #2b3138; --voyage-help: #4f6b88; --voyage-hover: #1b1f24;
+  --voyage-label: #4f5a66; --voyage-label-hover: #2b3138; --voyage-help: #4f6b88; --voyage-hover: #1b1f24;
   --voyage-dis-text: #6c757d; --voyage-dis-line: #b6bec7;
   --voyage-gold: #7a5c0e; --voyage-ring: rgba(122, 92, 14, .55); --voyage-ring-bg: rgba(0, 0, 0, .06); --voyage-pin: #7a5c0e;
-  --voyage-sea: #1f6a8f; --voyage-foot: #8a4b12; --voyage-tale: #6b4a1e; --voyage-ok: #1e7b2e; --voyage-warn: #8a5a00;
+  --voyage-sea: #1f6a8f; --voyage-foot: #8a4b12; --voyage-tale: #6b4a1e; --voyage-ok: #1a7029; --voyage-warn: #8a5a00;
   --voyage-hot: #b42318; --voyage-warm: #8a5a00; --voyage-cold: #1d5fa8; --voyage-freezing: #3a6d8f;
   --voyage-ok-tint: rgba(30, 123, 46, .1); --voyage-warn-tint: rgba(138, 90, 0, .12); --voyage-foot-tint: rgba(138, 75, 18, .12); --voyage-sea-tint: rgba(31, 106, 143, .12); --voyage-swatch-line: rgba(0, 0, 0, .4); /* .308: tints as tokens (scan A-26) */
   --voyage-crate: rgba(0, 0, 0, .08); --voyage-crate-line: rgba(0, 0, 0, .2); --voyage-crate-shade: rgba(0, 0, 0, .18); --voyage-crate-empty: #8a6a3e;
@@ -27,16 +27,16 @@ html:lang(ja) body { word-break: auto-phrase; }
   /* Encounters (4.33): the four suits, the cards, the band's Nerve and your Resolve. */
   --voyage-steel: #3d5d7d; --voyage-powder: #b0461a; --voyage-coin: #85650c; --voyage-wits: #6a4ea2; --voyage-curse: #59606b;
   --voyage-card: #fffdf8; --voyage-card-ink: #2b2620; --voyage-card-edge: #d9d1c2; --voyage-card-shadow: 0 1px 2px rgba(20, 30, 40, .12), 0 4px 10px rgba(20, 30, 40, .08);
-  --voyage-nerve: #b3261e; --voyage-resolve: #1f6a8f; --voyage-hot-tint: rgba(179, 38, 30, .09); --voyage-wits-tint: rgba(106, 78, 162, .12); --voyage-bar-text: #fff; --voyage-bar-halo: rgba(0, 0, 0, .75);
+  --voyage-nerve: #b3261e; --voyage-resolve: #1f6a8f; --voyage-hit-ink: #b3261e; --voyage-heal-ink: #1f6a8f; --voyage-hot-tint: rgba(179, 38, 30, .09); --voyage-wits-tint: rgba(106, 78, 162, .12); --voyage-bar-text: #fff; --voyage-bar-halo: rgba(0, 0, 0, .75);
 }
 body.darkMode {
   --voyage-band: rgba(255, 255, 255, .045); --voyage-tile: rgba(255, 255, 255, .06); --voyage-well: rgba(0, 0, 0, .22);
   --voyage-rule: rgba(255, 255, 255, .12); --voyage-rule-soft: rgba(255, 255, 255, .08); --voyage-track: rgba(255, 255, 255, .08); --voyage-thumb: rgba(255, 255, 255, .25);
   --voyage-press: rgba(255, 255, 255, .12); --voyage-press-on: rgba(255, 255, 255, .22); --voyage-dot: rgba(255, 255, 255, .45); --voyage-dot-gap: #1f2329;
-  --voyage-label: #a0a8b4; --voyage-label-hover: #d0d6de; --voyage-help: #8fa3b8; --voyage-hover: #fff;
+  --voyage-label: #a7afbb; --voyage-label-hover: #d0d6de; --voyage-help: #8fa3b8; --voyage-hover: #fff;
   --voyage-dis-text: #8a949e; --voyage-dis-line: #5c6873;
   --voyage-gold: #e8c766; --voyage-ring: rgba(232, 199, 102, .7); --voyage-ring-bg: rgba(0, 0, 0, .28); --voyage-pin: #d4a548;
-  --voyage-sea: #8fd0ef; --voyage-foot: #e2b47a; --voyage-tale: #e6d6b0; --voyage-ok: #6fdc9a; --voyage-warn: #ffc46b;
+  --voyage-sea: #8fd0ef; --voyage-foot: #ecc08b; --voyage-tale: #e6d6b0; --voyage-ok: #6fdc9a; --voyage-warn: #ffc46b;
   --voyage-hot: #ff8c70; --voyage-warm: #ffb347; --voyage-cold: #7fc8ff; --voyage-freezing: #cfe8ff; /* hot 4.8:1 on the band (.308, C2-05) */
   --voyage-ok-tint: rgba(70, 195, 123, .16); --voyage-warn-tint: rgba(255, 179, 71, .16); --voyage-foot-tint: rgba(214, 160, 92, .16); --voyage-sea-tint: rgba(95, 179, 217, .16); --voyage-swatch-line: rgba(255, 255, 255, .45);
   --voyage-crate: rgba(0, 0, 0, .3); --voyage-crate-line: rgba(0, 0, 0, .45); --voyage-crate-shade: rgba(0, 0, 0, .6); --voyage-crate-empty: #a07a4c;
@@ -46,7 +46,7 @@ body.darkMode {
   --voyage-storm: #f0b43c; --voyage-storm-bg: rgba(240, 180, 60, .1);
   --voyage-steel: #a3bfdc; --voyage-powder: #ff9e72; --voyage-coin: #e8c766; --voyage-wits: #c5abff; --voyage-curse: #a9b0ba;
   --voyage-card: #262c36; --voyage-card-ink: #e9e4da; --voyage-card-edge: #3d4552; --voyage-card-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 4px 10px rgba(0, 0, 0, .3);
-  --voyage-nerve: #d9473b; --voyage-resolve: #3c8dbc; --voyage-hot-tint: rgba(255, 138, 124, .12); --voyage-wits-tint: rgba(197, 171, 255, .14); --voyage-bar-text: #fff; --voyage-bar-halo: rgba(0, 0, 0, .7);
+  --voyage-nerve: #d9473b; --voyage-resolve: #3c8dbc; --voyage-hit-ink: #ff948a; --voyage-heal-ink: #63b3e0; /* the bars' hues, lifted to 4.5:1 for a card's small numbers */ --voyage-hot-tint: rgba(255, 138, 124, .12); --voyage-wits-tint: rgba(197, 171, 255, .14); --voyage-bar-text: #fff; --voyage-bar-halo: rgba(0, 0, 0, .7);
 }
 body.darkMode.superDark {
   --voyage-band: rgba(255, 255, 255, .055); --voyage-tile: rgba(255, 255, 255, .07); --voyage-well: rgba(255, 255, 255, .06);
@@ -64,10 +64,14 @@ body.darkMode.superDark {
 .voyage-section .progress, body.darkMode .voyage-section .progress { background-color: var(--voyage-track) !important; }
 /* Light: the game's bright text-* colours are near 2:1 on a white block, so inside Voyage's UI they take dark inks of
    the same hue; and the header blue is light enough for the game's dark header title (3a.7). */
-body:not(.darkMode) :is(#voyage-container, .voyage-ui) .text-success { color: #1e7b2e !important; }
+body:not(.darkMode) :is(#voyage-container, .voyage-ui) .text-success { color: var(--voyage-ok) !important; }
 body:not(.darkMode) :is(#voyage-container, .voyage-ui) .text-warning { color: #8a5a00 !important; }
 body:not(.darkMode) :is(#voyage-container, .voyage-ui) .text-danger { color: #b42318 !important; }
 body:not(.darkMode) :is(#voyage-container, .voyage-ui) .text-info { color: #1d5fa8 !important; }
+/* Dark: the game's red is under 4:1 on a dark block. */
+body.darkMode :is(#voyage-container, .voyage-ui) .text-danger, body.darkMode .voyage-stores-icons.text-danger { color: var(--voyage-hit-ink) !important; }
+/* And its blue is 3.8 to 4.2:1 on a tile or a warm band. */
+body.darkMode :is(#voyage-container, .voyage-ui) .text-info { color: #7bbcec !important; }
 body:not(.darkMode) .bg-voyage { background-color: #6fa8c8 !important; }
 .voyage-ui { font-size: 1rem; }
 #voyage-here { min-width: min(300px, 100%); max-width: 480px; pointer-events: auto; } /* 480: a full Locked row (12 icons, Astrology included) fits on one line */
@@ -141,6 +145,7 @@ label[for="voyage:strictness"] { display: block !important; flex: 0 0 100%; widt
 label[for="voyage:strictness"] > .ms__force-wrap { display: none; }
 label[for="voyage:strictness"] > small, label[for="voyage:strictness"] .voyage-setting-hint { display: block; margin: 0.75rem 0 1rem 0; font-size: .9rem; line-height: 1.5; }
 label[for="voyage:strictness"] > small .voyage-setting-hint { margin: 0; }
+body:not(.darkMode) .voyage-setting-abyss { color: #1d5fa8 !important; } /* the game's light blue is 2.5:1 on its white popup */
 div.form-inline:has(> .dropdown > [id="voyage:strictness"]) { display: flex; flex-direction: column-reverse; align-items: stretch; }
 div.form-inline:has(> .dropdown > [id="voyage:strictness"]) > .dropdown { width: 100%; margin: 0 0 1rem 0; }
 [id="voyage:strictness"] { display: flex; width: 100%; align-items: center; justify-content: space-between; text-align: left; padding: 0.6rem 1rem; margin: 0; }
@@ -238,7 +243,9 @@ div.form-inline:has(> .dropdown > [id="voyage:strictness"]) > .dropdown { width:
 .voyage-places-plan { flex: 0 0 auto; }
 .voyage-places-empty { max-width: 18rem; overflow-wrap: break-word; }
 @media (max-width: 575.98px), (pointer: coarse) { .voyage-places-show, .voyage-places-plan { min-height: 40px; } }
-.voyage-legend-card .voyage-legend { margin-top: 2px; grid-template-columns: repeat(2, max-content); }
+.voyage-legend-card .voyage-legend { margin-top: 2px; grid-template-columns: repeat(2, minmax(0, max-content)); }
+.voyage-legend-card .voyage-legend-item { display: flex; align-items: baseline; white-space: normal; line-height: 1.35; padding: 2px 0; }
+.voyage-legend-card .voyage-legend-item > .voyage-swatch { flex: none; } /* a long terrain name wraps inside the card */
 /* Locked here, at the panel's foot under a rule (build .296). */
 .voyage-locked-block { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--voyage-rule-soft); }
 /* Both panel toggles (Locked here, Legend) share one style. */
@@ -330,6 +337,7 @@ div:has(> .voyage-stores-note:not(.d-none)) { flex-wrap: wrap; }
 .voyage-stores-lead .voyage-stores-lead-img { width: 1.15em; height: 1.15em; vertical-align: 0; margin: 0; }
 .voyage-stores-lead-img, .voyage-stores-row .voyage-stores-icons img { width: 1.1em; height: 1.1em; vertical-align: -0.2em; margin-right: 2px; }
 .voyage-stores-icons { white-space: nowrap; }
+
 /* The game's Travel Cost block when the GP is in our rows (build .274): the title alone, centred, without its colon. */
 .voyage-cost-title { display: none; }
 .voyage-cost-own > h5 { flex: 0 0 100%; max-width: 100%; justify-content: center; }
@@ -342,6 +350,8 @@ div:has(> .voyage-stores-note:not(.d-none)) { flex-wrap: wrap; }
 .voyage-stores-pair { white-space: nowrap; }
 /* In a message line the pairs may part (a tent of 123M food at 375 px ran past the popup); each pair stays whole. */
 .voyage-msg .voyage-stores-icons { white-space: normal; }
+/* The Here panel's stores line too: with a full hold in French the fuel ran past the panel's edge on a phone. */
+.voyage-here-ship .voyage-stores-icons { white-space: normal; }
 .voyage-stores-pair + .voyage-stores-pair img:first-child { margin-left: 4px; }
 /* The forage row in the Travel Cost box (build .554): its numbers a little off their icons, as the cost rows' are. */
 .voyage-stores-row .voyage-stores-pair img { margin-right: 4px; }
@@ -526,7 +536,7 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
 /* The ringed cell: the name on one line, the time left under it (build .296, no wrap mid-phrase at phone width). */
 .voyage-season-cell { flex-direction: column; }
 .voyage-season-name, .voyage-season-left { white-space: nowrap; }
-.voyage-season-left { font-size: .9rem; font-weight: 600; opacity: .9; }
+.voyage-season-left { font-size: .9rem; font-weight: 600; }
 /* Build .360 (the user, an iPhone SE): on a phone each season is its picture, the name read out but not shown; wider,
    only the season now has its picture, before its name. */
 .voyage-season-name { display: inline-flex; align-items: center; }
@@ -742,7 +752,7 @@ body.vj-locked { overflow: hidden; scrollbar-gutter: stable; } /* no page-wide r
    the game's words bold, a badge per tier, the trophies as the bands' emblems, a round as three steps. */
 .vj-suit { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
 .vj-suit .fa { font-size: .82em; }
-.vj-suit-steel { color: #3d5d7d; } .vj-suit-powder { color: #b0461a; } .vj-suit-coin { color: #85650c; } .vj-suit-wits { color: #6a4ea2; }
+.vj-suit-steel { color: #3d5d7d; } .vj-suit-powder { color: #a63f14; } .vj-suit-coin { color: #7a5b08; } .vj-suit-wits { color: #6a4ea2; }
 .vj-suit-mixed { color: var(--vj-red); }
 .vj-term { font-weight: 600; }
 .vj-h3-icon { color: var(--vj-red); font-size: .72em; width: 1.4em; margin-right: 8px; text-align: center; vertical-align: 2px; }
@@ -874,6 +884,7 @@ body.vj-locked { overflow: hidden; scrollbar-gutter: stable; } /* no page-wide r
 .vj-scrawl-big { display: inline-block; font-size: 1.7em; letter-spacing: .04em; padding: 0 6px 2px;
   border-bottom: 3px solid rgba(64, 60, 56, .8); border-radius: 0 0 40% 30% / 0 0 6px 4px; }
 @media (max-width: 991.98px) { .vj-scrawl { top: 150px; left: 30%; right: 2%; font-size: 22px; } }
+@media (max-width: 575.98px) { :lang(ja) .vj-scrawl { left: 20%; font-size: 16px; } :lang(fr) .vj-scrawl { left: 24%; font-size: 19px; } } /* Japanese marks take twice the room, French has a longer first line */
 .vj-pinned > .vj-foot { margin-top: 0; flex: none; border-top: 1px solid var(--vj-rule); }
 .vj-turn { border: 0; background: none; color: var(--vj-red); font-family: 'Voyage Fell', Georgia, serif !important; font-size: 18px; min-height: 44px; padding: 8px 4px; cursor: pointer; }
 .vj-one-only { display: none !important; } /* the phone's one-page book only (see the 899px block) */
@@ -1031,7 +1042,7 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
   .voyage-manage-link > .fa { margin-right: 0 !important; }
   .voyage-here-head { flex-wrap: nowrap; }
   .voyage-here-head > .voyage-manage-link, .voyage-stacked .voyage-here-head > .voyage-manage-link:not(:last-child), .voyage-stacked .voyage-here-head > .btn { flex: 0 0 auto; flex-basis: auto; width: 40px; min-height: 32px; padding: .15rem; }
-  .voyage-here-head > .voyage-panel-toggle { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .voyage-here-head > .voyage-panel-toggle { min-width: 0; white-space: normal; line-height: 1.25; } /* a long clock line wraps: cut, all of it became "…" */
 }
 
 /* Build .116: unread marks, charts to use, the chart picker. */
@@ -1167,6 +1178,7 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
   .voyage-plan-label:first-child { margin-top: 0; }
 }
 .voyage-plan-label { color: var(--voyage-label); font-weight: 600; }
+#voyage-route .voyage-plan-label { color: var(--voyage-label-hover); } /* 4.5:1 on a section inside the panel */
 .voyage-plan-value { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; }
 .voyage-plan-value > ol { width: 100%; }
 /* The route choice: three buttons that wrap, the pressed one filled. */
@@ -1538,6 +1550,7 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 .voyage-clock-ground .voyage-swatch { width: 1.25em; height: 12px; margin-right: 6px; vertical-align: -1px; }
 .voyage-clock-bars { display: flex; flex-direction: column; gap: 4px; }
 .voyage-clock-bar-row { display: flex; justify-content: space-between; gap: 12px; font-size: 1rem; }
+[data-voyage="routes-block"] .voyage-clock-bar-row { flex-wrap: wrap; gap: 0 12px; } /* on a phone a long work's name takes the line, its time goes under it */
 .voyage-clock-bar { height: 10px; margin-bottom: 8px; }
 .voyage-clock-bar .progress-bar { transition: none; }
 .voyage-clock-leg { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
@@ -1606,7 +1619,8 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-fog-opt { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 44px; margin: 0 0 6px;
   padding: 8px 12px; border-radius: 6px; background: var(--voyage-tile); cursor: pointer; font-weight: 400; }
 .voyage-fog-opt input { width: 18px; height: 18px; margin: 0; accent-color: var(--voyage-pin); }
-.voyage-fog-opt-off { opacity: .55; cursor: default; }
+.voyage-fog-opt-off { color: var(--voyage-label); cursor: default; }
+.voyage-fog-opt-off input { opacity: .45; }
 .voyage-fog-opt-time { white-space: nowrap; }
 .voyage-fog-btn { margin-left: 4px; }
 /* On arrival: a numbered row per pick, the chosen action's icon by its select. */
@@ -1617,7 +1631,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 /* The arrival picks are the planner's dropdown (.voyage-plan-arrival), a little lower in a popup's row. */
 .voyage-clock-dd .dropdown-toggle { min-height: 40px; }
 .voyage-clock-dd .dropdown-menu { max-height: 40vh; }
-.voyage-clock-dd .dropdown-toggle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 8px; }
+.voyage-clock-dd .dropdown-toggle span { min-width: 0; white-space: normal; text-align: left; line-height: 1.25; margin-right: 8px; } /* a long pick wraps: its end is what tells two apart */
 /* No plain popup outgrows the screen either, whatever its title's lines or its picture take: title and buttons stay in
    view, the body is the one scroll area. The board, the fights and the popups with menus have rules of their own. */
 .voyage-ui.swal2-modal:not(.voyage-board-popup, .voyage-enc-popup, .voyage-walk-send, .voyage-popup-fit, [style*="display: none"]) { display: flex !important; flex-direction: column; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
@@ -1843,7 +1857,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-enc-hot { color: var(--voyage-nerve); }
 .voyage-enc-sea { color: var(--voyage-resolve); }
 .voyage-enc-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 10px; font-size: .78rem; font-weight: 600; background: var(--voyage-tile); border: 1px solid var(--voyage-rule); white-space: nowrap; }
-.voyage-enc-chip-tier { color: var(--voyage-hot); border-color: currentColor; background: var(--voyage-hot-tint); }
+.voyage-enc-chip-tier { color: var(--voyage-hot); border-color: currentColor; background: none; }
 .voyage-enc-chip-sea { color: var(--voyage-sea); }
 .voyage-enc-chip-land { color: var(--voyage-foot); }
 .voyage-enc-traits { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -1868,7 +1882,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-enc-bar > i { position: absolute; inset: 0 auto 0 0; transition: width .35s ease; }
 .voyage-enc-nerve > i { background: var(--voyage-nerve); } .voyage-enc-resolve > i { background: var(--voyage-resolve); }
 /* the number sits on a dark plate of its own: it reads the same on the fill and on an empty track, Light included */
-.voyage-enc-bar span { position: relative; display: block; width: fit-content; margin: 0 auto; padding: 0 6px; border-radius: 3px; background: rgba(0, 0, 0, .45); text-align: center; font-size: .75rem; font-weight: 600; line-height: 16px; color: var(--voyage-bar-text); text-shadow: 0 0 2px var(--voyage-bar-halo); font-variant-numeric: tabular-nums; }
+.voyage-enc-bar span { position: relative; display: block; width: fit-content; margin: 0 auto; padding: 0 6px; border-radius: 3px; background: rgba(0, 0, 0, .55); text-align: center; font-size: .75rem; font-weight: 600; line-height: 16px; color: var(--voyage-bar-text); text-shadow: 0 0 2px var(--voyage-bar-halo); font-variant-numeric: tabular-nums; }
 .voyage-enc-flash { animation: voyage-enc-flash .45s ease; }
 @keyframes voyage-enc-flash { 30% { transform: translateX(-3px); } 60% { transform: translateX(3px); } }
 @media (prefers-reduced-motion: reduce) { .voyage-enc-flash { animation: none; } .voyage-enc-bar > i { transition: none; } }
@@ -1876,6 +1890,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-enc-ico { font-size: 1.35rem; color: var(--voyage-nerve); width: 30px; text-align: center; flex: none; }
 .voyage-enc-move { font-weight: 700; font-size: 1.05rem; }
 .voyage-enc-sub { color: var(--voyage-label); font-size: .85rem; }
+.voyage-enc-intent .voyage-enc-sub { color: var(--voyage-label-hover); } /* 4.5:1 on its red wash */
 .voyage-enc-live { font-size: .85rem; font-weight: 600; margin-top: 2px; }
 .voyage-enc-live-good { color: var(--voyage-ok); } .voyage-enc-live-bad { color: var(--voyage-hot); }
 .voyage-enc-intent.voyage-enc-off { background: var(--voyage-tile); }
@@ -1956,7 +1971,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-enc-mark { font-weight: 600; white-space: nowrap; }
 .voyage-enc-mark > .fa { font-size: .85em; margin-right: 2px; }
 .voyage-enc-mark > .fa, .voyage-enc-mark > b { color: var(--c, inherit); }
-.voyage-enc-m-hit { --c: var(--voyage-nerve); } .voyage-enc-m-guard { --c: var(--voyage-steel); } .voyage-enc-m-heal { --c: var(--voyage-resolve); }
+.voyage-enc-m-hit { --c: var(--voyage-hit-ink); } .voyage-enc-m-guard { --c: var(--voyage-steel); } .voyage-enc-m-heal { --c: var(--voyage-heal-ink); }
 .voyage-enc-m-draw { --c: var(--voyage-wits); } .voyage-enc-m-edge { --c: var(--voyage-gold); }
 .voyage-enc-m-stop { color: var(--voyage-ok); } .voyage-enc-m-steel { color: var(--voyage-steel); } .voyage-enc-m-powder { color: var(--voyage-powder); }
 .voyage-enc-m-coin { color: var(--voyage-coin); } .voyage-enc-m-wits { color: var(--voyage-wits); }
@@ -2051,7 +2066,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-enc-tile-img { width: 40px; height: 40px; object-fit: contain; }
 .voyage-enc-tile-qty { position: absolute; right: -5px; bottom: -5px; min-width: 20px; padding: 0 4px; border-radius: 9px; font-size: .72rem; font-weight: 700; line-height: 16px; text-align: center; background: var(--voyage-card); color: var(--voyage-card-ink); border: 1px solid var(--voyage-rule); }
 .voyage-enc-tile-name { font-weight: 600; }
-.voyage-enc-tile-sub { font-size: .8rem; color: var(--voyage-label); }
+.voyage-enc-tile-sub { font-size: .8rem; color: var(--voyage-label-hover); } /* 4.5:1 on a tile inside a panel */
 .voyage-enc-tile-text { font-size: .85rem; }
 .voyage-enc-tile-mark { margin-right: 4px; color: var(--voyage-label); }
 .voyage-enc-tile-rare { border-color: var(--voyage-gold); background: var(--voyage-ring-bg); }
@@ -2081,7 +2096,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
   .voyage-enc-banner-ico { font-size: 1.8rem; }
   .voyage-enc-banner-head { font-size: 1.15rem; }
   .voyage-enc-dock { padding: .5rem .6rem; }
-  .voyage-enc-dock-row .voyage-enc-btn { min-width: 0; flex: 1 1 0; }
+  .voyage-enc-dock-row .voyage-enc-btn { min-width: min-content; flex: 1 1 0; } /* never narrower than its longest word: the last one takes the next line */
 }
 
 /* ---- The Deck block and the deck builder (encounters, slice 3). The builder is the encounter popup's frame with a
@@ -2130,7 +2145,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-tb-suit-coin { --tb: var(--voyage-coin); } .voyage-tb-suit-wits { --tb: var(--voyage-wits); }
 .voyage-tb-name { display: flex; align-items: center; gap: 7px; font-weight: 700; color: var(--voyage-wits); }
 .voyage-tb-run { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.voyage-tb-card { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid currentColor; border-radius: 4px; font-size: .85rem; font-weight: 600; white-space: nowrap; background: color-mix(in srgb, currentColor 16%, transparent); }
+.voyage-tb-card { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid currentColor; border-radius: 4px; font-size: .85rem; font-weight: 600; white-space: nowrap; background: var(--voyage-card); /* the card's own paper: on a tint of the suit its ink fell under 4.5:1 */ }
 .voyage-tb-arrow { opacity: .55; font-size: .8rem; }
 .voyage-tb-step { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 /* A narrow tile (two a row on a tablet) packs its run tighter, so a three-card run stays on one line (the user). */
@@ -2145,10 +2160,10 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-tb-turn { display: inline-flex; align-items: center; gap: 4px; font-size: .75rem; font-style: italic; opacity: .7; white-space: nowrap; }
 .voyage-tb-fx { display: flex; align-items: baseline; gap: 7px; font-size: .9rem; }
 .voyage-tb-fx .fa { color: var(--voyage-gold); }
-.voyage-tb-locked { --tb: var(--voyage-curse); background: transparent; box-shadow: none; border-style: dashed; border-left-style: solid; opacity: .6; }
+.voyage-tb-locked { --tb: var(--voyage-curse); background: transparent; box-shadow: none; border-style: dashed; border-left-style: solid; color: var(--voyage-label); }
 .voyage-tb-locked .voyage-tb-name { color: inherit; font-weight: 600; }
 .voyage-tb-locked .voyage-tb-fx { font-size: .8rem; font-style: italic; }
-.voyage-tb-blank { min-width: 2.2rem; justify-content: center; border-style: dashed; opacity: .8; }
+.voyage-tb-blank { min-width: 2.2rem; justify-content: center; border-style: dashed; background: none; }
 @media (max-width: 560px) { .voyage-tb-body { padding: .6rem; } }
 .voyage-deck-popup { --voyage-enc-rule: #c9a24a; --voyage-enc-frame: repeating-linear-gradient(45deg, #24364f 0 7px, #3d5d7d 7px 14px); }
 .voyage-enc-popup .voyage-enc.voyage-deck { flex: 1 1 auto; min-height: 0; }
@@ -2184,7 +2199,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-deck-recipe-part + .voyage-deck-recipe-part { border-left: 1px solid color-mix(in srgb, var(--voyage-label) 45%, transparent); }
 .voyage-deck-recipe-part img { width: 16px; height: 16px; }
 .voyage-deck-buy-btn[aria-disabled="true"] { cursor: not-allowed; opacity: .65; }
-.voyage-deck-count-ok { color: var(--voyage-good); border-color: currentColor; }
+.voyage-deck-count-ok { color: var(--voyage-ok); border-color: currentColor; }
 .voyage-deck-count-bad { color: var(--voyage-hot); border-color: currentColor; }
 
 /* The haul (Worker Folks' rooms): a Folk's room in the Here panel, a thin bar with the hours held. */
@@ -2246,14 +2261,15 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 /* Practice fights: the setup's pickers, the tip above the hand, the offer on the first band's board. */
 .voyage-enc-chip-practice { border-color: var(--voyage-sea); color: var(--voyage-sea); }
 .voyage-enc-picks { display: grid; gap: .5rem; margin-bottom: .6rem; }
-.voyage-enc-pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.voyage-enc-pick-label { flex: 0 0 5.5rem; color: var(--voyage-label); font-size: .85rem; }
+.voyage-enc-pick-row { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); align-items: baseline; gap: 6px; }
+.voyage-enc-pick-opts { display: flex; flex-wrap: wrap; gap: 6px; } /* a wrapped choice lines up with the others, not with the label */
+.voyage-enc-pick-label { color: var(--voyage-label); font-size: .85rem; }
 .voyage-enc-pick.voyage-enc-btn { flex: 0 0 auto; min-width: 2.6rem; }
 .voyage-enc-coach { display: flex; gap: 8px; align-items: baseline; margin-top: 10px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--voyage-sea); background: var(--voyage-sea-tint); font-size: .9rem; }
 .voyage-enc-coach > .fa { color: var(--voyage-sea); }
 .voyage-enc-first { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--voyage-sea); background: var(--voyage-sea-tint); }
 @media (max-width: 560px) {
-  .voyage-enc-pick-label { flex-basis: 100%; }
+  .voyage-enc-pick-row { grid-template-columns: minmax(0, 1fr); }
   /* The fight's buttons on a phone: the first row fills the width, the others keep one button at each edge. */
   .voyage-enc-act-row { display: flex; flex: 1 1 100%; flex-wrap: wrap; justify-content: space-between; gap: 8px; min-width: 0; }
   .voyage-enc-act-fill > .voyage-enc-btn { flex: 1 1 auto; }
@@ -2364,11 +2380,12 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .vj-trail-tick { flex: none; padding-top: 5px; color: #2f6b34; }
 .vj-trail-tag { flex: none; margin-top: 3px; padding: 0 7px; border: 1px solid var(--vj-red); border-radius: 999px; color: var(--vj-red); font-size: 13.5px; font-weight: 600; }
 .vj-pill { display: inline-block; padding: 0 9px; border: 1px solid var(--vj-rule); border-radius: 999px; font-size: 14.5px; font-weight: 600; line-height: 1.5; color: var(--vj-ink); }
-.vj-pill-on { border-color: rgba(47, 107, 52, .55); background: rgba(47, 107, 52, .11); color: #2f6b34; }
+.vj-pill-on { border-color: rgba(47, 107, 52, .55); background: rgba(47, 107, 52, .11); color: #2a622f; }
 .vj-pill-off { border-style: dashed; color: var(--vj-faint); }
 .vj-keycap { display: inline-block; min-width: 26px; padding: 1px 7px; border: 1px solid var(--vj-faint); border-bottom-width: 3px; border-radius: 4px; background: rgba(255, 255, 255, .35); color: var(--vj-ink); font-family: ui-monospace, Menlo, monospace; font-size: 13.5px; font-weight: 700; text-align: center; }
 .vj-trail-text span::first-letter { text-transform: uppercase; }
 @media (max-width: 575.98px) {
+  .vj-running { flex-wrap: wrap; row-gap: 0; } .vj-running span:last-child { margin-left: auto; } /* a long head takes a line of its own */
   .vj-ledger td.vj-figcell { min-width: 0; }
   .vj-ledger.vj-stack, .vj-stack tbody, .vj-stack tr { display: block; width: 100%; }
   .vj-stack thead { display: none; }
@@ -2382,10 +2399,19 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
   .vj-stack td[data-th=""]::before { content: none; }
   .vj-stack td .vj-fig { flex: 0 1 58%; }
   .vj-stack td .vj-costs { align-items: flex-end; text-align: right; }
+  :lang(ja) .vj-hull { display: block; } /* whole phrases take more room: the ship's picture goes above its name */
+  :lang(ja) .vj-hull img { display: block; }
 }
 @media (max-width: 575.98px) {
   .vj-ledger.vj-stack-words td, .vj-ledger.vj-stack-words tbody tr:last-child td { display: block; text-align: left; }
   .vj-stack-words td::before { display: block; }
+}
+/* The narrowest phones (360 px): tables a little tighter, place names may break. */
+@media (max-width: 374.98px) {
+  .vj-ledger th, .vj-ledger td { padding-left: 4px; padding-right: 4px; }
+  .vj-ledger th:last-child, .vj-ledger td:last-child { padding-right: 0; }
+  .vj-place { white-space: normal !important; }
+  .vj-scrawl, :lang(fr) .vj-scrawl { left: 22%; font-size: 17px; }
 }
 /* Room after an icon that leads a line of text. */
 .vj-pilot-next { gap: 9px; }
@@ -2440,6 +2466,9 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 /* A standing route's stops: the work under the name, the leg on under it. */
 .voyage-route-loop { gap: 12px; }
 .voyage-route-work { display: flex; align-items: center; width: calc(100% - 2rem); min-height: 32px; margin: 4px 0 0 2rem; text-align: left; white-space: normal; font-size: 1rem; }
+/* These buttons carry what is set (a stop's work, a place to add), so they read as text does: the game's blue is 1.9:1 in Light, 3.9:1 in Dark. */
+body:not(.darkMode) :is(.voyage-route-work, .voyage-route-chips .btn).btn-outline-info:not(:hover) { color: var(--voyage-sea); border-color: var(--voyage-sea); }
+body.darkMode :is(.voyage-route-work, .voyage-route-chips .btn).btn-outline-info:not(:hover) { color: #7bbcec; }
 .voyage-route-of { margin-left: 8px; }
 #voyage-route .voyage-route-sum, #voyage-container .voyage-route-sum { grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; align-items: baseline; } /* two short columns: it never needs the ledger's phone stack */
 /* A saved route's Edit and Start share one row, so five cards stay short. */
@@ -2554,7 +2583,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 /* Costs as cells (the UI/UX scan): the amount green when you have it, red when short; what you have is the tooltip. */
 .voyage-cost-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 6px; }
 .voyage-cost-cells .voyage-cost-cell { margin: 0; padding: 4px 8px; border-radius: 4px; background: var(--voyage-well); flex-wrap: nowrap; gap: 6px; min-width: 0; }
-.voyage-cost-cell .voyage-cost-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--voyage-label); }
+.voyage-cost-cell .voyage-cost-name { min-width: 0; white-space: normal; overflow-wrap: break-word; line-height: 1.25; color: var(--voyage-label); } /* a long material name wraps */
 .voyage-cost-ok { color: var(--voyage-ok); }
 .voyage-cost-cell img { flex: none; }
 /* A hull's traits as chips (the UI/UX scan); the sentence is the tooltip. */
@@ -2571,6 +2600,11 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 /* Errands: title and pay on one line, then one bar segment per sack or crate (delivered green, aboard hatched). */
 .voyage-errand-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .voyage-errand-pay { flex: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+/* On a phone the pay goes under the title when the two don't fit side by side (German: coins and Abyssal XP). */
+@media (max-width: 575.98px) {
+  .voyage-errand-top { flex-wrap: wrap; gap: 2px 8px; }
+  .voyage-errand-pay { flex: 0 1 auto; flex-wrap: wrap; }
+}
 .voyage-errand-bar { display: flex; gap: 2px; height: 6px; margin: 4px 0; max-width: 14rem; }
 .voyage-errand-bar > i { flex: 1; border-radius: 2px; background: var(--voyage-track); }
 .voyage-errand-bar > i.on { background: var(--voyage-ok); }

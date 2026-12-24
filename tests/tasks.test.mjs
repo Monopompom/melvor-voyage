@@ -129,3 +129,16 @@ test('a place found leaves every board and cannot be taken; the task already tak
   assert.equal(reachAt('BustlingPort'), undefined);
   assert.equal(g.gp, paid);
 });
+
+test('a route can settle a passenger at once, before the moves are over, and she pays only once', async () => {
+  const g = setup();
+  g.take(pass());
+  const p = at('BeginningPort');
+  g.move(p.q, p.r);
+  assert.equal(g.api.passenger()?.name, 'Cora');
+  g.api.settle();
+  assert.equal(g.api.passenger(), undefined);
+  await wait();
+  g.api.settle();
+  assert.equal(g.gp, 11500);
+});

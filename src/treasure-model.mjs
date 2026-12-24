@@ -293,7 +293,7 @@ export function ownGuards(left, held) {
 }
 /**
  * `record.maps` from the save: { n (maps read), held: [{ id, grade, q, r, m?, facts, dug, at }], left: [{ id? (the map
- * it guards), q, r, m?, grade, band }], found, lost (counts for the Journal), dig?: { id, q, r, m?, start, end } (the one dig running) }. `m` is
+ * it guards), q, r, m?, grade, band }], found, lost (counts for the Journal), dig?: { id, q, r, m?, start, end, done? } (the one dig running; `done` when its time is up and it waits to be read) }. `m` is
  * 'abyss' for a map read on the Abyss (its treasure, its dug hexes and its dig are there) and absent for the world map.
  */
 export function cleanMaps(raw) {
@@ -321,7 +321,7 @@ export function cleanMaps(raw) {
   }
   const d = src.dig;
   const dig = d !== null && typeof d === 'object' && typeof d.id === 'string' && held.some((m) => m.id === d.id) && coord(d.q) && coord(d.r) && Number.isFinite(d.start) && Number.isFinite(d.end) && d.end >= d.start
-    ? { id: d.id, q: d.q, r: d.r, ...onMap(d), start: d.start, end: d.end } : undefined;
+    ? { id: d.id, q: d.q, r: d.r, ...onMap(d), start: d.start, end: d.end, ...(d.done === true ? { done: true } : {}) } : undefined;
   const out = { n: int(src.n, 0, 1e9) ? src.n : 0, held, left: ownGuards(left, held), found: int(src.found, 0, 1e9) ? src.found : 0, lost: int(src.lost, 0, 1e9) ? src.lost : 0 };
   if (dig !== undefined) out.dig = dig;
   return out;

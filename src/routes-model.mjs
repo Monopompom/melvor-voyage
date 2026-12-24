@@ -65,7 +65,7 @@ export function cleanRoute(raw, cleanChoice) {
   return { id: raw.id, ...mapPart(mapOf(raw)), stops, laps: cleanLaps(raw.laps), mend: raw.mend !== false };
 }
 
-const emptyTotals = () => ({ work: 0, sail: 0, hexes: 0, gp: 0, xp: 0, laps: 0, worked: 0, missed: 0 });
+const emptyTotals = () => ({ work: 0, sail: 0, hexes: 0, gp: 0, ap: 0, xp: 0, ax: 0, laps: 0, worked: 0, missed: 0 });
 const cleanTotals = (raw) => { const out = emptyTotals(); for (const k of Object.keys(out)) out[k] = nonNeg(raw?.[k]); return out; };
 
 /** The stops whose work could not start when last reached, each with its reason: a language key and, for a level, its number. */
@@ -96,6 +96,7 @@ export function cleanRun(raw, cleanChoice) {
     ...(raw.on === true ? { on: true } : {}),
     ...(raw.here === true ? { here: true } : {}),
     ...(nonNeg(raw.since) > 0 ? { since: raw.since } : {}),
+    ...(nonNeg(raw.tried) > 0 ? { tried: raw.tried } : {}),
     notes: cleanNotes(raw.notes, base.stops.length),
     idle: int(raw.idle) && raw.idle > 0 ? raw.idle : 0,
     tot: cleanTotals(raw.tot),
@@ -162,7 +163,7 @@ const without = (run, ...keys) => { const out = { ...run }; for (const k of keys
 export function reachStop(run, { now, started = false, missed = false }) {
   const stop = run.stops[run.i];
   return {
-    ...without(run, 'why', 'since', 'on', 'here'),
+    ...without(run, 'why', 'since', 'tried', 'on', 'here'),
     st: 'work',
     here: true,
     at: now,
@@ -195,18 +196,26 @@ export function leaveStop(run, now) {
   const n = nextStop(run);
   const worked = run.on === true ? Math.max(0, now - run.at) : 0;
   return {
-    ...without(run, 'why', 'since', 'on', 'here'), i: n.i, lap: n.lap, st: 'go', at: now, until: 0,
+    ...without(run, 'why', 'since', 'tried', 'on', 'here'), i: n.i, lap: n.lap, st: 'go', at: now, until: 0,
     tot: { ...run.tot, work: run.tot.work + worked, laps: run.tot.laps + (n.lap > run.lap ? 1 : 0) },
   };
 }
 /** The work ended while the route is still at the stop: its time is counted, nothing runs. */
 export const restStop = (run, now) => ({ ...without(run, 'on'), tot: { ...run.tot, work: run.tot.work + (run.on === true ? Math.max(0, now - run.at) : 0) } });
-/** Waiting at the stop to sail (`why`, a WAITS); `since` is when the wait for this leg began. */
-export const waitAt = (run, why, now, until) => ({ ...run, st: 'wait', why, since: run.since ?? now, until: Math.max(now, until ?? now + RETRY_MS) });
+/**
+ * Waiting at the stop to sail (`why`, a WAITS). The two waits with an end are timed apart: `since` is when the storms of
+ * this leg were first waited for, `tried` when it was first refused without a reason. The yard and a band start the
+ * storms' time anew: hours in the yard are no hours of waiting for the weather.
+ */
+export const waitAt = (run, why, now, until) => ({
+  ...without(run, 'since', 'tried'), st: 'wait', why,
+  ...(why === 'storm' ? { since: run.since ?? now } : why === 'busy' ? { ...(run.since === undefined ? {} : { since: run.since }), tried: run.tried ?? now } : {}),
+  until: Math.max(now, until ?? now + RETRY_MS),
+});
 /** The leg to stop `i` begins: whatever it waited for is over. */
-export const setSail = (run) => ({ ...without(run, 'why', 'since', 'on', 'here'), st: 'go', until: 0 });
+export const setSail = (run) => ({ ...without(run, 'why', 'since', 'tried', 'on', 'here'), st: 'go', until: 0 });
 /** Held where it stands, until the player resumes it. */
-export const hold = (run, why, now) => ({ ...without(run, 'since', 'on', 'here'), st: 'held', why, at: now, until: 0, tot: { ...run.tot, work: run.tot.work + (run.on === true ? Math.max(0, now - run.at) : 0) } });
+export const hold = (run, why, now) => ({ ...without(run, 'since', 'tried', 'on', 'here'), st: 'held', why, at: now, until: 0, tot: { ...run.tot, work: run.tot.work + (run.on === true ? Math.max(0, now - run.at) : 0) } });
 /**
  * Under way again: to the stop it was bound for, or from the stop you stand on when that is another one (not the one
  * just done, whose stay is over).
@@ -215,10 +224,17 @@ export function resumeRun(run, here, now) {
   const found = run.stops.findIndex((s, i) => i >= run.i && sameHex(s, here));
   const done = run.stops[(run.i + run.stops.length - 1) % run.stops.length];
   const any = sameHex(done, here) && !sameHex(run.stops[run.i], here) ? run.i : found >= 0 ? found : run.stops.findIndex((s) => sameHex(s, here));
-  return { ...without(run, 'why', 'since', 'on', 'here'), i: any >= 0 ? any : run.i, st: 'go', at: now, until: 0, idle: 0 };
+  return { ...without(run, 'why', 'since', 'tried', 'on', 'here'), i: any >= 0 ? any : run.i, st: 'go', at: now, until: 0, idle: 0 };
 }
-/** A leg sailed (or as much of it as was): its hexes, time, fares and Voyage XP added to the route's totals. */
-export const addLeg = (run, { hexes = 0, ms = 0, gp = 0, xp = 0 }) => ({ ...run, tot: { ...run.tot, hexes: run.tot.hexes + nonNeg(hexes), sail: run.tot.sail + nonNeg(ms), gp: run.tot.gp + nonNeg(gp), xp: run.tot.xp + nonNeg(xp) } });
+/**
+ * A leg sailed (or as much of it as was): its hexes, time, fares and Voyage XP added to the route's totals; on the Abyss
+ * the fares in Abyssal Pieces (`ap`) and the abyssal XP (`ax`) too.
+ */
+export const addLeg = (run, { hexes, ms, gp, ap, xp, ax }) => {
+  const tot = { ...run.tot };
+  for (const [k, n] of Object.entries({ hexes, sail: ms, gp, ap, xp, ax })) tot[k] = nonNeg(tot[k]) + nonNeg(n);
+  return { ...run, tot };
+};
 /** The share of a step's Voyage XP the route pays now. The way back to the first stop still belongs to the lap it closes. */
 export const xpShare = (run) => (run != null && run.st === 'go' && run.lap - (run.i === 0 ? 1 : 0) > 1 ? LAP_XP_SHARE : 1);
 
@@ -230,13 +246,13 @@ export function totalsSince(run, before) {
 }
 
 /**
- * A lap in figures from its legs ([{ ms, gp, food, fuel, wear }], one per stop, undefined where there is no way) and
- * the stays: { sail, stay, ms, gp, food, fuel, wear, day (GP of fares a day), whole (every leg known) }.
+ * A lap in figures from its legs ([{ ms, gp, ap, food, fuel, wear }], one per stop, undefined where there is no way) and
+ * the stays: { sail, stay, ms, gp, ap, food, fuel, wear, day (GP of fares a day), whole (every leg known) }.
  */
 export function lapSum(stops, legs) {
-  const out = { sail: 0, stay: 0, ms: 0, gp: 0, food: 0, fuel: 0, wear: 0, day: 0, whole: legs.length === stops.length && legs.every((l) => l !== undefined) };
+  const out = { sail: 0, stay: 0, ms: 0, gp: 0, ap: 0, food: 0, fuel: 0, wear: 0, day: 0, whole: legs.length === stops.length && legs.every((l) => l !== undefined) };
   for (const s of stops) if (s.c !== undefined) out.stay += s.h * HOUR_MS;
-  for (const l of legs) { if (l === undefined) continue; out.sail += nonNeg(l.ms); for (const k of ['gp', 'food', 'fuel', 'wear']) out[k] += nonNeg(l[k]); }
+  for (const l of legs) { if (l === undefined) continue; out.sail += nonNeg(l.ms); for (const k of ['gp', 'ap', 'food', 'fuel', 'wear']) out[k] += nonNeg(l[k]); }
   out.ms = out.sail + out.stay;
   out.day = out.ms > 0 ? out.gp * (24 * HOUR_MS / out.ms) : 0;
   return out;

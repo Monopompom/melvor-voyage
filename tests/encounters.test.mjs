@@ -16,7 +16,7 @@ const deck = [...E.STARTER, 'keg', 'keg'];
 const strength = 0.7896447329490649; // these fights end in a win at it
 const optOf = (band, over = {}) => ({ tier: 1, where: 'land', deck, tilt: {}, charms: [], cannons: 0, hull: false, band, seed: 1, learn: true, strength, gp: 200000, toll: 10000, ...over });
 
-function setup() {
+function setup({ clock = {}, routes, isUp, ship } = {}) {
   const banked = [];
   const receipt = [];
   globalThis.getLangString = (key) => key;
@@ -37,8 +37,8 @@ function setup() {
   };
   const skill = { record: {}, renderQueue: {} };
   const load = () => {
-    const state = { voyageSkill: () => skill, onSettingsChange() {}, clock: { tally: (part) => receipt.push(part) } };
-    return install({ onCharacterLoaded() {}, getResourceUrl: (x) => x }, { state, E, R, D, L, V, F: { popup() {}, render() {} }, EM: {}, S: {}, terrainMod: {}, shortNumber: String, log() {} });
+    const state = { voyageSkill: () => skill, onSettingsChange() {}, clock: { tally: (part) => receipt.push(part), ...clock }, routes, ship };
+    return install({ onCharacterLoaded() {}, getResourceUrl: (x) => x }, { state, E, R, D, L, V, F: { popup() {}, render() {}, isUp }, EM: {}, S: {}, terrainMod: {}, shortNumber: String, log() {} });
   };
   const begin = (opt) => {
     const api = load();
@@ -149,4 +149,55 @@ test('a practice fight too ends when a keg breaks the captain as Press on starts
   assert.equal(api.fight().s.over, 'presswin');
   assert.equal(api.fight().f.stage, 'result');
   assert.equal(api.fight().f.res.banked, true);
+});
+
+test('a band nobody answers on a route\'s leg goes to wait; only its own popup is closed, never one before it', () => {
+  const real = performance.now;
+  try {
+    for (const up of [false, true]) {
+      let at = 0;
+      performance.now = () => at + real.call(performance);
+      const done = [];
+      const { begin } = setup({ clock: { onLeg: () => true, encDone: (how) => done.push(how) }, routes: { running: () => true }, isUp: () => up });
+      let closed = 0;
+      globalThis.Swal = { close() { closed += 1; } };
+      const api = begin(optOf('cultists'));
+      api.enc().fight.stage = 'meet';
+      const second = () => { for (let i = 0; i < 20; i++) api.tick(); };
+      second();
+      at += 4 * 60000;
+      second();
+      assert.notEqual(api.enc().fight, null);
+      at += 2 * 60000;
+      second();
+      assert.deepEqual([api.enc().fight, api.enc().away.length, done, closed], [null, 1, ['away'], up ? 1 : 0]);
+    }
+  } finally { performance.now = real; }
+});
+
+test('a band left unanswered as the game goes away: the route sails on after five minutes of the time replayed', () => {
+  const done = [];
+  const { begin } = setup({ clock: { onLeg: () => true, encDone: (how) => done.push(how) }, routes: { running: () => true }, isUp: () => false });
+  const api = begin(optOf('cultists'));
+  api.enc().fight.stage = 'meet';
+  game._isInOnlineLoop = false;
+  const seconds = (n) => { for (let i = 0; i < n * 20; i++) api.tick(); };
+  seconds(299);
+  assert.notEqual(api.enc().fight, null);
+  seconds(2);
+  assert.deepEqual([api.enc().fight, api.enc().away.length, done], [null, 1, ['away']]);
+  // A fight already under way is the player's to finish.
+  const mid = setup({ clock: { onLeg: () => true, encDone: () => done.push('mid') }, routes: { running: () => true } }).begin(optOf('cultists'));
+  game._isInOnlineLoop = false;
+  for (let i = 0; i < 20 * 400; i++) mid.tick();
+  assert.notEqual(mid.enc().fight, null);
+});
+
+test('a guard on a sea hex is fought at sea only from aboard the big ship', () => {
+  const sea = Object.keys(R.SEA_TIER)[0];
+  for (const [inVessel, where] of [['ship', 'sea'], ['boat', 'land'], [undefined, 'land']]) {
+    const api = setup({ ship: { inVessel: () => inVessel } }).reload();
+    assert.equal(api.guardFight({ id: 'treasure:m1', name: 'x', guard: { band: E.bandsOf('sea')[0], tier: 2, ground: sea } }), true);
+    assert.equal(api.enc().fight.opt.where, where, `${inVessel}`);
+  }
 });

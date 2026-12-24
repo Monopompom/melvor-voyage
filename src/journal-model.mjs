@@ -139,8 +139,23 @@ export const CREW_LICENCES = [
   { tier: 'Senior', level: 60, gp: 4e8, dungeon: 'melvorF:Fire_God_Dungeon' },
   { tier: 'Expert', level: 80, gp: 1e9, dungeon: 'melvorF:Into_the_Mist' },
 ];
-/** Worker Folks' own tips, MOD_WF_TIP_<n>_HEAD / MOD_WF_TIP_<n>, n = 1..12; the crew page lists the ones it finds. */
-export const CREW_TIPS = 12;
+/** Worker Folks' own tips, MOD_WF_TIP_<n>_HEAD / MOD_WF_TIP_<n>, n from 1; the crew page lists the ones it finds. */
+export const CREW_TIPS = 20;
+/**
+ * Those tips as { head, body }, `text(key)` its text or undefined. A tip's `${name}` takes `vars[name]`; a tip with one
+ * that nobody fills is left out, and so is one ending in a colon (it leads into a table only Worker Folks draws).
+ */
+export const folksTips = (text, vars = {}) => {
+  const tips = [];
+  for (let n = 1; n <= CREW_TIPS; n++) {
+    const raw = text(`MOD_WF_TIP_${n}`);
+    if (raw === undefined) continue;
+    const body = raw.replace(/\$\{(\w+)\}/g, (all, name) => `${vars[name] ?? all}`);
+    if (/[:：]\s*$/.test(body) || body.includes('${')) continue;
+    tips.push({ head: text(`MOD_WF_TIP_${n}_HEAD`) ?? '', body });
+  }
+  return tips;
+};
 
 /**
  * Crosslinks in the book's own texts (build .113, the user's ask): `[[ch:stores|Victuals and fuel]]` opens a chapter,
@@ -226,7 +241,8 @@ export const hexDistance = (a, b) => (mapOf(a) !== mapOf(b) ? Infinity : (Math.a
 /**
  * Notes that `actionId` worked on (q, r). Returns 'new' for the action's first hex, 'more' for another one, undefined
  * when the hex was already there. Past `limit` hexes the ones nearest to `start` stay, so a long run
- * of finds far away never pushes out the places near home. A found hex is no longer a miss.
+ * of finds far away never pushes out the places near home; a hex too far out to be kept is no news (undefined). A found
+ * hex is no longer a miss.
  */
 export function addFound(journal, actionId, q, r, start, limit, m) {
   const key = hexStr(q, r, m);
@@ -242,13 +258,14 @@ export function addFound(journal, actionId, q, r, start, limit, m) {
     list.length = limit;
   }
   journal.found[actionId] = list;
+  const kept = list.includes(key);
   const missed = journal.missed[actionId];
   if (missed !== undefined) {
     const i = missed.indexOf(key);
     if (i >= 0) missed.splice(i, 1);
     if (missed.length === 0) delete journal.missed[actionId];
   }
-  return first ? 'new' : 'more';
+  return first ? 'new' : kept ? 'more' : undefined;
 }
 
 /** Notes that the zone of `actionId` refused (q, r) on map `m`. The oldest miss goes past `limit`. True when it is new. */

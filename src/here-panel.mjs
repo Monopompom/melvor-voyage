@@ -1071,8 +1071,10 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     const html = `<button type="button" class="btn btn-primary border border-2x border-dark btn-sm-mobile voyage-legend-btn${legendOpen ? ' active' : ''}" aria-expanded="${legendOpen}" aria-label="${esc(label)}" title="${esc(label)}"><i class="fa fa-palette" aria-hidden="true"></i></button>`
       + (legendOpen ? `<div class="voyage-legend-card voyage-ui block block-rounded bg-combat-inner-dark p-2 mb-0"><div class="voyage-legend-card-title">${esc(label)}</div>${tintSwitch}${tint ? `<div class="voyage-legend">${legend()}</div>` : ''}</div>` : '');
     if (wrap.dataset.html !== html) {
+      const refocus = helpLayout.keepFocus?.(wrap);
       wrap.dataset.html = html;
       wrap.innerHTML = html;
+      refocus?.();
       try { state.tips?.apply(wrap); } catch {}
     }
     if (legendOpen) fitCard(wrap);
@@ -1639,6 +1641,8 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     try { game.cartography?.on('travel', renderSoon); } catch (e) { log('travel hook failed', e); }
   });
   state.listeners.push(renderSoon);
+  // A language switch on the open map: the panel is drawn again in the new words, not at the next hex.
+  state.onLanguage?.(renderSoon);
   // runLines: the haul's popup runs its long names as the panel does.
   return { render, runLines };
 }

@@ -76,6 +76,9 @@ export function install(ctx, { state, M, C, helpLayout, shortNumber, log }) {
   const nameAt = (route, i) => stopName({ ...route.stops[i], m: M.mapOf(route) });
   /** "Old Mine → Port Avern → …", in the player's language. */
   const routeName = (route) => route.stops.map((_, i) => nameAt(route, i)).join(' → ');
+  /** A fare in icons and figures: GP, and on the Abyss its pieces first. */
+  const fareHtml = ({ gp = 0, ap = 0 }) => [[ap, state.apCurrency?.()], [gp, game.gp]].filter(([n, coin]) => n > 0 && coin !== undefined)
+    .map(([n, coin]) => `<span class="text-nowrap"><img class="skill-icon-xxs" src="${esc(coin.media)}" alt="${esc(coin.name)}"> ${esc(shortNumber(n))}</span>`).join(' ');
   const heldText = (why) => t(`MOD_VOY_ROUTE_HELD_${String(why).toUpperCase()}`);
   /** Why the stops passed by could not work, a line each. */
   const noteTexts = (r) => (r?.notes ?? []).filter((n) => r.stops[n.i]?.c !== undefined)
@@ -101,6 +104,8 @@ export function install(ctx, { state, M, C, helpLayout, shortNumber, log }) {
   };
   const atStop = (r) => {
     const stop = r.stops[r.i];
+    // A passenger bound for here pays and leaves its berth first: the next leg may need both.
+    try { state.tasks?.settle?.(); } catch (e) { log('routes: passenger not settled', e); }
     try { clock().loadHere(); } catch (e) { log('routes: loading failed', e); }
     if (r.mend) mend();
     stoppedByPlayer = false;
@@ -123,31 +128,35 @@ export function install(ctx, { state, M, C, helpLayout, shortNumber, log }) {
     notify(t('MOD_VOY_ROUTE_DONE_TOAST', { laps: lapsText(last.tot.laps) }));
   };
 
+  /** What runs while the route waits without work of its own: something else begun meanwhile is the player's. */
+  let waitSeen;
+
   // ---- to the next stop ----------------------------------------------------------------------------------------------
+  /** Waits to sail; what runs as the wait begins is known, so anything begun after it is the player's. */
+  const waitFor = (r, why, at, until) => { waitSeen ??= game.activeAction?.id ?? ''; setRun(M.waitAt(r, why, at, until)); };
   /** Sails for the next stop, or waits, or is held. `r` is at a stop (here) or on the way to one. */
   const depart = (r) => {
     const at = now();
     const bound = r.here === true ? M.leaveStop(r, at) : r;
     const c = clock();
-    if (state.encounters?.fightOpen?.() === true) { setRun(M.waitAt(r, 'band', at)); return; }
+    if (state.encounters?.fightOpen?.() === true) { waitFor(r, 'band', at); return; }
     if (state.adrift?.isAdrift?.() === true) { hold('adrift', bound); return; }
     const dest = hexAt(bound.stops[bound.i]);
     const plan = state.planner?.legTo?.(dest) ?? { why: 'noway' };
     if (plan.why === 'here') { atStop(bound); return; }
-    if (plan.wait !== undefined) { setRun(M.waitAt(r, 'yard', at, at + Math.min(M.RETRY_MS, Math.max(1000, plan.ms ?? 0)))); return; }
+    if (plan.wait !== undefined) { waitFor(r, 'yard', at, at + Math.min(M.RETRY_MS, Math.max(1000, plan.ms ?? 0))); return; }
     if (plan.why !== undefined) { hold(plan.why, bound); return; }
-    const waited = r.since === undefined ? 0 : at - r.since;
-    if (waited < M.STORM_PATIENCE_MS) {
+    if (at - (r.since ?? at) < M.STORM_PATIENCE_MS) {
       const info = c.routeInfo(plan.path);
       const storm = (info?.storms?.length ?? 0) > 0 ? c.stormWait(plan.path, info) : undefined;
-      if (storm !== undefined) { setRun(M.waitAt(r, 'storm', at, Math.min(storm.at, (r.since ?? at) + M.STORM_PATIENCE_MS))); return; }
+      if (storm !== undefined) { waitFor(r, 'storm', at, Math.min(storm.at, (r.since ?? at) + M.STORM_PATIENCE_MS)); return; }
     }
     if (plan.depart) c.loadHere();
     const work = bound.stops[bound.i].c;
     const ok = c.canLeave(plan.path, plan.loads) && mine(() => c.setOff({ path: plan.path, name: c.nameOfHex(dest), chain: work === undefined ? [] : [work], loads: plan.loads, rt: true }));
     if (ok) { legEnd = undefined; setRun(M.setSail(bound)); return; }
-    if (waited >= BUSY_PATIENCE_MS) hold('refused', bound);
-    else setRun(M.waitAt(r, 'busy', at));
+    if (at - (r.tried ?? at) >= BUSY_PATIENCE_MS) hold('refused', bound);
+    else waitFor(r, 'busy', at);
   };
   /** The leg under way ended (voyage-clock.mjs): read on the next tick. */
   let legEnd;
@@ -160,8 +169,6 @@ export function install(ctx, { state, M, C, helpLayout, shortNumber, log }) {
 
   // ---- the tick ------------------------------------------------------------------------------------------------------
   let ticks = 0;
-  /** What runs while the route waits without work of its own: something else begun meanwhile is the player's. */
-  let waitSeen;
   const tick = () => {
     const r = run();
     if (offlineNow() && away === undefined) away = { tot: r === null ? undefined : { ...r.tot }, had: r !== null && r.st !== 'held', idle: new Set() };
@@ -174,7 +181,8 @@ export function install(ctx, { state, M, C, helpLayout, shortNumber, log }) {
     ticks = 0;
     if (c.on() !== true) { hold('untimed'); return; }
     if (M.mapOf(r) !== shownM()) { hold('map'); return; }
-    if (c.running()) { hold('course'); return; }
+    // Another voyage of the player's, or one set to leave once a storm has passed.
+    if (c.running() || c.waitingStorm?.() !== undefined) { hold('course'); return; }
     if (r.st === 'go') {
       const e = legEnd;
       legEnd = undefined;
@@ -331,7 +339,7 @@ export function install(ctx, { state, M, C, helpLayout, shortNumber, log }) {
   } catch (e) { log('routes: Welcome Back not patched', e); }
 
   const api = {
-    M, tick, legEnded, start, resume, stop, save, remove, owned, buy, bookBlocker, startBlocker, routeName, nameAt, heldText, noteTexts, whereText, lapsText, hexOnMap,
+    M, tick, legEnded, start, resume, stop, save, remove, owned, buy, bookBlocker, startBlocker, routeName, nameAt, heldText, fareHtml, noteTexts, whereText, lapsText, hexOnMap,
     run, list: () => rec()?.list ?? [],
     /** A route is set going and not held. */
     running: () => { const r = run(); return r !== null && r.st !== 'held'; },

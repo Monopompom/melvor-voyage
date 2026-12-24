@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-24.894';
+export const BUILD = '2026-12-24.915';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -324,7 +324,7 @@ export async function setup(ctx) {
   // setting that works on the Abyss map too says so on a line of its own; Weather says it is the Melvor map's only, and
   // "Abyss weather" is offered. Without the expansion none of it shows.
   const ITA = abyssMap !== undefined;
-  const abyssLine = (key) => { const a = document.createElement('span'); a.className = 'text-info'; a.textContent = settingText(key); return a; };
+  const abyssLine = (key) => { const a = document.createElement('span'); a.className = 'text-info voyage-setting-abyss'; a.textContent = settingText(key); return a; };
   const hintOf = (key, abyssKey = 'MOD_VOY_SETTING_ABYSS_TOO') => {
     if (!ITA) return settingText(key);
     const h = document.createElement('span');
@@ -551,6 +551,7 @@ export async function setup(ctx) {
   try { state.tips = (await ctx.loadModule('src/tips.mjs')).install(ctx, { log }); } catch (e) { console.error('[Voyage] tooltips failed', e); }
   try { (await ctx.loadModule('src/map-keys.mjs')).install(ctx, { key: () => value('centreKey'), journalKey: () => value('journalKey'), mapKey: () => value('mapKey'), quayKey: () => value('quayKey'), quay: () => state.cargo, placesKey: () => value('placesKey'), places: () => state.places, openPage: (p) => state.openPage(p), journal: () => state.journal, log }); } catch (e) { console.error('[Voyage] map keys failed', e); }
   const helpLayout = await ctx.loadModule('src/help-layout.mjs');
+  state.keepFocus = helpLayout.keepFocus;
   // Big GP, XP and bank counts in a short form (12.3K, 2.5M), rounded down, so a "You have" never reads as more;
   // fractions in the player's decimal mark.
   const { shortNumber, decimal, wideCount } = await ctx.loadModule('src/number-format.mjs');
@@ -944,6 +945,8 @@ export async function setup(ctx) {
       if (careen !== undefined) { ship.refuseCareen(careen); return; }
       if (planned !== undefined && !planned.plan.ok) { stores.refuse(planned, path); return; }
       const gpBefore = game.gp.amount;
+      const piecesNow = () => state.apCurrency?.()?.amount ?? 0;
+      const apBefore = piecesNow();
       // The move's price step by step, read before the game takes it: on the Abyss Abyssal Pieces pay first, so a price
       // read after the move would count as GP what the pieces already paid.
       let priceBefore;
@@ -981,6 +984,7 @@ export async function setup(ctx) {
           // What the move cost in GP, for a voyage's receipt (voyage-clock.mjs afterStep): read before the haul below
           // can bring a Folk's GP in. Travel that is no voyage step leaves the last receipt's port.
           state.moveGp = Math.max(0, gpBefore - game.gp.amount);
+          state.moveAp = Math.max(0, apBefore - piecesNow());
           try { if (state.clock?.stepping?.() !== true) state.clock?.shutPay?.(); } catch (e) { log('receipt shut failed', e); }
           // Hunger on the road (phase 6c): the hungry steps the stores just marked hurt the crew too.
           try { if (!ignoreCosts) crew?.afterMove(steps); } catch (e) { log('crew hunger failed', e); }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { termMatches, zoneAllows, zoneAllowsWithGrace, zoneFor, zoneTerms, rowOf } from '../src/zones.mjs';
+import { termMatches, zoneAllows, zoneAllowsWithGrace, zoneFor, zoneTerms, seaWords, rowOf } from '../src/zones.mjs';
 import * as terrainMod from '../src/terrain.mjs';
 import * as rules from '../src/rules.mjs';
 import * as shipModel from '../src/ship-model.mjs';
@@ -171,4 +171,15 @@ test('zones: a latitude term never takes an Abyss hex', () => {
   const zone = { terms: [{ lat: [0, 40] }] };
   assert.ok(zoneAllows(zone, { q: 3, r: 0, t: 'grasslands' }));
   assert.ok(!zoneAllows(zone, { q: 3, r: 0, t: 'grasslands', m: 'abyss' }));
+});
+
+test('the sea in words says how far from land: beside it, at a distance, or up to one', () => {
+  const table = JSON.parse(readFileSync(new URL('../data/zones.json', import.meta.url), 'utf8'));
+  const words = (id) => seaWords(zoneFor(table, id).terms);
+  assert.deepEqual(words('melvorD:Raw_Shrimp'), { key: 'MOD_VOY_ZONE_SEA_BESIDE' });
+  assert.deepEqual(words('melvorD:Raw_Sardine'), { key: 'MOD_VOY_ZONE_SEA_WITHIN', n: 2 });
+  assert.deepEqual(words('melvorD:Raw_Swordfish'), { key: 'MOD_VOY_ZONE_SEA_AT', n: 2 });
+  assert.deepEqual(words('melvorAoD:Raw_Mackerel'), { key: 'MOD_VOY_ZONE_SEA_WITHIN', n: 2 }, 'two ranges are told as one');
+  assert.deepEqual(seaWords([{ shore: [1] }]), { key: 'MOD_VOY_ZONE_SEA' }, 'no far limit: just the sea');
+  assert.equal(seaWords([{ coast: true }]), undefined);
 });

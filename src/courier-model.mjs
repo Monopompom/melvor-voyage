@@ -841,9 +841,17 @@ export function previewRoute(stops, { stopHex, standOn, road, packet }) {
   const lines = [];
   let total = 0;
   let fares = 0;
+  // The stop to leave from has no land by it: no way on from there, never one measured from the stop before it.
+  let cut = first !== undefined && at === undefined;
   for (let from = 0; from < n; from++) {
     const to = (from + 1) % n;
     const hex = stopHex(stops[to]);
+    if (cut && hex !== undefined) {
+      legs.push({ from, to, state: 'noRoad', ms: 0, hexes: 0 });
+      at = standOn(hex);
+      cut = at === undefined;
+      continue;
+    }
     if (hex === undefined || at === undefined) {
       legs.push({ from, to, state: 'away', ms: 0, hexes: 0 });
       if (hex !== undefined) at = standOn(hex);
@@ -861,7 +869,8 @@ export function previewRoute(stops, { stopHex, standOn, road, packet }) {
         continue;
       }
       legs.push({ from, to, state: 'noRoad', ms: 0, hexes: 0 });
-      at = standOn(hex) ?? at;
+      at = standOn(hex);
+      cut = at === undefined;
       continue;
     }
     const ms = leg.reduce((sum, s) => sum + s.ms, 0);

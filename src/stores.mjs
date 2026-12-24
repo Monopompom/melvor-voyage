@@ -164,6 +164,8 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
     const plan = S.planMove(have, steps, opts);
     return night() ? S.planLight(plan, steps, { fmLevel: fmLevel(), astroLevel: astroLevel(), hold: state.lightHold ?? 0, mods: mods() }) : plan;
   };
+  /** The food and fuel `steps` take from you now: { food, fuel }, whatever the stores hold. */
+  const needOf = (steps) => S.pathCost(steps, fmLevel(), crew(), mods(), night());
   /** { steps, plan } for a game path (destination first), or undefined when provisions are off. */
   const planFor = (path) => {
     if (!enabled() || !Array.isArray(path) || path.length < 2 || state.ship?.stepsOf === undefined) return undefined;
@@ -299,7 +301,7 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
       const have = stores();
       // The whole trip against the stores, and where it runs out (user report, build .58: "needs 20 HP, your stores
       // hold 160" named only the step that failed, after the stores had gone on the steps before it).
-      const total = S.pathCost(planned.steps, fmLevel(), crew(), mods());
+      const total = needOf(planned.steps);
       const along = hexes(p.at + 1);
       const lines = [];
       // Message popup marks (build .259): the names and the amounts bold, what you are short of in red.
@@ -404,8 +406,10 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
         note.className = 'voyage-stores-note mb-1';
         this.travelBtn?.before(note);
       }
-      const cost = S.pathCost(planned.steps, fmLevel(), crew(), mods());
       const p = planned.plan;
+      // What the stores pay when they can: a stove they have no fuel for stays out.
+      // The night's light is added to the fuel row below.
+      const cost = p.ok && p.hungry.length === 0 ? { food: p.spent.food, fuel: S.roundFuel(p.spent.fuel - (p.light ?? 0)) } : needOf(planned.steps);
       // One line each: provisions, each hull's wear, the night (the user, 19 Oct 2026: "put each on new line").
       // One row each, its first words an icon with them as its tooltip (the user, 19 Oct 2026: "put each on new line";
       // "replace first words with icons/tooltips, this will shorten each row").
@@ -860,7 +864,7 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
       let elapsed = 0;
       const legs = steps.map((step, i) => {
         const ms = Number.isFinite(stepMs[i]) ? stepMs[i] : 0;
-        const leg = { ms, f: spoilFactors('stores', walk[i], elapsed < cure), cost: S.pathCost([step], fmLevel(), crew(), mods()), set: sets.get(i) };
+        const leg = { ms, f: spoilFactors('stores', walk[i], elapsed < cure), cost: needOf([step]), set: sets.get(i) };
         elapsed += ms;
         return leg;
       });
@@ -1092,7 +1096,7 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
   /** A fuel tooltip with the night's light named in it: `tip` alone when nothing is lit. */
   const lightTip = (tip, light) => (light >= 0.005 ? t('MOD_VOY_STORES_PATH_FUEL_LIGHT', { tip, fuel: fuelText(light), bonus: `${Math.round(model.STAR_XP * 100)}` }) : tip);
   const api = {
-    enabled, stores, planFor, forage, forageAhead, forageFood, forageFlush, foundWords, forageIcons, amountIcons: forageIcons, forageTip, forageModel: FM, lightTip, priceSteps, loadingAtHex, afterMove, refuse, rescue,
+    enabled, stores, planFor, needOf, forage, forageAhead, forageFood, forageFlush, foundWords, forageIcons, amountIcons: forageIcons, forageTip, forageModel: FM, lightTip, priceSteps, loadingAtHex, afterMove, refuse, rescue,
     supplyOn, sourcesAt, supplyAt, supplyHere, fullStockAt, roadShort, placeSupply, loadPlan, supplyVersion: () => supplyVersion,
     spoilOn, spoilTick, settleSpoil, spoilRate, spoilFactors, spoilAhead, tentRate, spoilText, packWith, packRoad, packAfter, casks, cureLeft, spoilModel: P,
     /** Offers the trader's share when the stores can't reach safe ground (the panel's Stranded? button). */

@@ -70,6 +70,7 @@ export function install(ctx, { state, decimal, log }) {
     ['MOD_VOY_ENC_MARK_STOP', '', 'voyage-enc-m-stop', false],
   ];
   let marker;
+  state.onLanguage?.(() => { marker = undefined; }); // the words of the new language
   const markerOf = (E) => {
     if (marker === undefined) {
       const words = (s) => String(s).split('|').map((w) => w.trim().replace(/[.*+?^${}()[\]\\]/g, '\\$&')).filter((w) => w !== '');
@@ -143,7 +144,8 @@ export function install(ctx, { state, decimal, log }) {
       + (more.length > 0 ? `<div class="voyage-enc-card-more">${more.join(' ')}</div>` : '')
       + `<div class="voyage-enc-card-foot">${tags.join('')}</div></div>`;
   };
-  const btn = (act, label, { cls = 'btn-outline-secondary', icon, sub, disabled = false, title, pressed } = {}) =>
+  // Grey is for what can't be used now; a switch that is on is filled.
+  const btn = (act, label, { disabled = false, pressed, cls = disabled ? 'btn-outline-secondary' : pressed === true ? 'btn-info' : 'btn-outline-info', icon, sub, title } = {}) =>
     `<button type="button" class="btn btn-sm ${cls} voyage-enc-btn" data-act="${act}"${disabled ? ' disabled' : ''}${title ? ` title="${esc(title)}"` : ''}${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}>`
     + `<span>${icon ? `${fa(icon)} ` : ''}${esc(label)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
 
@@ -285,7 +287,7 @@ export function install(ctx, { state, decimal, log }) {
       + '</div></div></div>'
       + `<div class="voyage-enc-dock"><div class="voyage-enc-choices${away !== undefined ? ' voyage-enc-choices-3' : ''}">`
       + btn('fight', t('MOD_VOY_ENC_BTN_FIGHT'), { cls: 'btn-primary', icon: 'fa-khanda', sub: t('MOD_VOY_ENC_BTN_FIGHT_SUB', { n: `${deckN}` }) })
-      + btn('auto', t('MOD_VOY_ENC_BTN_AUTO'), { cls: 'btn-info', icon: 'fa-dice', sub: t('MOD_VOY_ENC_BTN_AUTO_SUB', { pct: pct(o.win + o.fled) }) })
+      + btn('auto', t('MOD_VOY_ENC_BTN_AUTO'), { cls: 'btn-info', icon: 'fa-dice', sub: t('MOD_VOY_ENC_BTN_AUTO_SUB', { pct: pct(o.win) }) })
       + btn('pay', t('MOD_VOY_ENC_BTN_PAY'), { cls: 'btn-warning', icon: 'fa-coins', sub: courier ? (courierShort > 0 ? t('MOD_VOY_ENC_BTN_PAY_SHORT', { gp: api.text(gpNow), owed: api.text(courierShort) }) : t('MOD_VOY_ENC_GP', { gp: api.text(folk.claim) })) : folk !== undefined ? t('MOD_VOY_ENC_BTN_PAY_FOLK', { pct: tollPct }) : noGp ? t('MOD_VOY_ENC_BTN_PAY_FOLKS') : short > 0 ? t('MOD_VOY_ENC_BTN_PAY_SHORT', { gp: api.text(f.opt.gp), owed: api.text(short) }) : t('MOD_VOY_ENC_GP', { gp: api.text(f.opt.toll) }) })
       + (away !== undefined ? '' : btn('run', t('MOD_VOY_ENC_BTN_RUN'), { cls: 'btn-danger', icon: 'fa-running', sub: t(folk !== undefined ? (lastHex ? 'MOD_VOY_ENC_BTN_RUN_SUB_FOLK_LAST' : 'MOD_VOY_ENC_BTN_RUN_SUB_FOLK') : sea ? 'MOD_VOY_ENC_BTN_RUN_SUB_SEA' : 'MOD_VOY_ENC_BTN_RUN_SUB_LAND') }))
       + '</div></div>';
@@ -298,8 +300,8 @@ export function install(ctx, { state, decimal, log }) {
     const p = api.pick();
     const c = api.cost();
     const def = E.BANDS[p.band];
-    const choice = (act, v, label, on, icon) => `<button type="button" class="btn btn-sm ${on ? 'btn-primary' : 'btn-outline-secondary'} voyage-enc-btn voyage-enc-pick" data-act="${act}" data-v="${esc(v)}" aria-pressed="${on}"><span>${icon ? `${fa(icon)} ` : ''}${esc(label)}</span></button>`;
-    const row = (key, inner) => `<div class="voyage-enc-pick-row" role="group" aria-label="${esc(t(key))}"><span class="voyage-enc-pick-label" aria-hidden="true">${esc(t(key))}</span>${inner}</div>`;
+    const choice = (act, v, label, on, icon) => `<button type="button" class="btn btn-sm ${on ? 'btn-info' : 'btn-outline-info'} voyage-enc-btn voyage-enc-pick" data-act="${act}" data-v="${esc(v)}" aria-pressed="${on}"><span>${icon ? `${fa(icon)} ` : ''}${esc(label)}</span></button>`;
+    const row = (key, inner) => `<div class="voyage-enc-pick-row" role="group" aria-label="${esc(t(key))}"><span class="voyage-enc-pick-label" aria-hidden="true">${esc(t(key))}</span><span class="voyage-enc-pick-opts">${inner}</span></div>`;
     const picks = row('MOD_VOY_ENC_PRACTICE_WHERE', choice('pr-where', 'land', t('MOD_VOY_ENC_ON_LAND'), p.where === 'land', 'fa-mountain') + choice('pr-where', 'sea', t('MOD_VOY_ENC_AT_SEA'), p.where === 'sea', 'fa-ship'))
       + row('MOD_VOY_ENC_PRACTICE_TIER', [1, 2, 3, 4].map((n) => choice('pr-tier', n, `${n}`, p.tier === n)).join(''))
       + row('MOD_VOY_ENC_PRACTICE_BAND', E.bandsOf(p.where).map((id) => choice('pr-band', id, api.bandName(id), p.band === id)).join(''));
@@ -421,7 +423,7 @@ export function install(ctx, { state, decimal, log }) {
       + btn('hint', ui.hint ? t('MOD_VOY_ENC_HINT_HIDE') : t('MOD_VOY_ENC_HINT'), { icon: 'fa-lightbulb', pressed: ui.hint })
       + '</div><div class="voyage-enc-act-row">'
       + btn('autoround', t('MOD_VOY_ENC_AUTO_ROUND'), { icon: 'fa-robot', title: t('MOD_VOY_ENC_AUTO_ROUND_TIP') })
-      + btn('tricks', t('MOD_VOY_DECK_TRICKS'), { icon: 'fa-book-open', cls: 'btn-outline-secondary voyage-enc-tricks-btn' })
+      + btn('tricks', t('MOD_VOY_DECK_TRICKS'), { icon: 'fa-book-open', cls: 'btn-outline-info voyage-enc-tricks-btn' })
       + '</div>'
       + (api.practice ? `<div class="voyage-enc-act-row">${tipsBtn(api)}${btn('pr-leave', t(api.leaveKey()), { icon: 'fa-sign-out-alt' })}</div>` : '')
       + `<span class="voyage-enc-piles voyage-enc-num"><span title="${esc(t('MOD_VOY_ENC_PILE_DRAW'))}">${fa('fa-layer-group')} ${s.drawPile.length}</span><span title="${esc(t('MOD_VOY_ENC_PILE_DISCARD'))}">${fa('fa-recycle')} ${s.discard.length}</span><span title="${esc(t('MOD_VOY_ENC_PILE_GONE'))}">${fa('fa-times-circle')} ${s.gone.length}</span></span>`
@@ -523,8 +525,10 @@ export function install(ctx, { state, decimal, log }) {
     const pop = el.closest('.voyage-enc-popup');
     if (pop !== null) pop.dataset.band = f.opt.band;
     el.dataset.stage = f.stage === 'setup' ? 'meet' : f.stage; // the setup is laid out as the meet is
+    const refocus = state.keepFocus?.(el);
     el.innerHTML = f.stage === 'setup' ? setupHtml(api, f) : f.stage === 'meet' ? meetHtml(api, f) : f.stage === 'fight' ? fightHtml(api, f, s) : resultHtml(api, f, s);
     balanceHand(el);
+    refocus?.();
   };
   // Spread a hand that needs more than one row evenly over its rows: 6 cards as 3 + 3, not 5 + 1.
   const balanceHand = (el) => {
@@ -599,5 +603,7 @@ export function install(ctx, { state, decimal, log }) {
   window.addEventListener('resize', onResize);
   /** Swaps what the open popup shows: from a band's board to a practice fight and back. */
   const show = (api) => { shown = api; render(api); };
-  return { popup, render, show, cardFace, seqHtml, POPUP_WIDTH };
+  /** The fight popup is the one on the screen. */
+  const isUp = () => root() !== null;
+  return { popup, render, show, isUp, cardFace, seqHtml, POPUP_WIDTH };
 }
