@@ -6,7 +6,7 @@ import {
   PACKET_HEX_MS, packetFare, land, sail, crossingAt, crossingAhead, stretchSteps,
   routeOf, routeServes, couriersServing, carrierOf, carriersOf, LICENCE_ID, CONTRACTS_ID, ABYSS_LICENCE_ID, ABYSS_CONTRACTS_ID, licencesFor, contractsFor, inputStops, loadFull, INPUT_BANK_SHARE, capInputs,
   folkKey, depotKey, noteStop, roundTime, roundFare, routeParts, folkPart, faresPerHour, SHEET_SWIPE_MIN, sheetSwipe,
-  BANK_HEAL, ROAD_HEAL, ROAD_HEAL_FOOD, bankHeal, roadHealHexes, roadHeal, stretchParts, stretchFits,
+  BANK_HEAL, ROAD_HEAL, ROAD_HEAL_FOOD, bankHeal, roadHealHexes, roadHeal, stretchParts, stretchFits, sumTallies,
 } from '../src/courier-model.mjs';
 import { NEIGHBOURS, findRoadToAny } from '../src/walk-model.mjs';
 import { SAVE_VERSION, defaultSave, loadSave, serializeSave } from '../src/voyage-model.mjs';
@@ -966,4 +966,8 @@ test('healing on the road leaves the food the rest of the way needs', () => {
   assert.equal(roadHeal({ food: 100 }, { food: 20, fuel: 0 }, 50, 100, 61).heal, 0);
   assert.equal(roadHeal({ food: 100 }, { food: 20, fuel: 0 }, 50, 100, 60).heal, 3);
   assert.equal(roadHeal({ food: 40 }, { food: 20, fuel: 0 }, 50, 100).heal, 3, 'with nothing to keep, as before');
+});
+
+test('several couriers are summed into one line of the summary', () => {
+  assert.deepEqual(sumTallies([{ trips: 2, items: 30, fares: 0 }, { trips: 3, items: 12, fares: 7 }]), { trips: 5, items: 42, fares: 7 });
 });

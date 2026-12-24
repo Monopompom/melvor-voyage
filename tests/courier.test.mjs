@@ -61,6 +61,14 @@ function setup({ m, hp = 100, stops = [0, 6], at = 0, load = [0], bankFood = Inf
   return s;
 }
 
+test('a deleted route on the other map does not bind the courier: its next route is where it stands', () => {
+  const s = setup();
+  s.record.couriers.c = { ...M.newCourier([{ kind: 'bank', q: 4, r: 0, m: 'abyss' }, { kind: 'bank', q: 6, r: 0, m: 'abyss' }], { q: 4, r: 0 }, 'abyss'), retired: true };
+  assert.equal(s.courier.courierMap('c'), undefined);
+  s.record.couriers.c.retired = undefined;
+  assert.equal(s.courier.courierMap('c'), 'abyss');
+});
+
 test('healing on the road never eats the food the rest of the way needs', () => {
   const s = setup({ hp: 50, stops: [-1, 9], load: [] });
   // Seven hexes to walk (the stop is done from a hex away), with food for eight.

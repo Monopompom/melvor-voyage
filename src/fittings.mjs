@@ -17,7 +17,8 @@ export function install(ctx, { state, F, log }) {
   const hullName = (v) => state.ship?.hullName?.(v) ?? '';
   const itemOf = (id) => { try { return game.items.getObjectByID(F.itemIdOf(id)); } catch { return undefined; } };
   const owned = (id) => { const it = itemOf(id); try { return it === undefined ? 0 : game.bank.getQty(it); } catch { return 0; } };
-  const duration = (ms) => state.clock?.duration?.(ms) ?? `${Math.ceil(ms / 60000)} min`;
+  /** A time inside a sentence stays whole ("8h" / "58m left" broke over two lines on a phone, .884). */
+  const duration = (ms) => `${state.clock?.duration?.(ms) ?? `${Math.ceil(ms / 60000)} min`}`.replace(/ /g, '\u00a0');
   const notify = (text, kind = 'info', media) => {
     try {
       if (kind === 'danger') game.notifications.createErrorNotification('voyage:fit', text);

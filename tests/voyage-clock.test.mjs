@@ -249,6 +249,31 @@ test('held back past the clear moment, the wait goes on to the next one', () => 
   assert.match(seen.notes.at(-1), /STORM_WAITING/);
 });
 
+test('back from away a leg of a standing route has no line of its own: the route has one', () => {
+  const { clock, run, path } = rig();
+  game._offlineInfo = { startTime: 0 };
+  assert.ok(clock.setOff({ path: path(3, 2, 1, 0), name: 'x' }));
+  run(1);
+  assert.match(clock.offlineMessages().join('\n'), /OFFLINE_UNDERWAY/);
+  const leg = rig();
+  assert.ok(leg.clock.setOff({ path: leg.path(3, 2, 1, 0), name: 'x', rt: true }));
+  leg.run(1);
+  assert.equal(leg.clock.running(), true);
+  assert.deepEqual(leg.clock.offlineMessages(), []);
+});
+
+test('a run from port to port counts its whole length, not one hex', () => {
+  const { clock, state, skill, run, path } = rig();
+  // From hex 0 to hex 4 in one fast-travel step, then a hex on foot.
+  state.ship.stepsOf = (p) => p.slice(0, -1).map((h, i) => (Math.abs(h.q - p[i + 1].q) > 1 ? { sea: true, vessel: 'ship', fastTravel: true, hop: 4 } : { cls: 'grasslands' })).reverse();
+  const way = path(5, 4, 0);
+  assert.equal(clock.routeInfo(way).hexes, 5);
+  assert.ok(clock.setOff({ path: way, name: 'x' }));
+  for (let i = 0; i < 60000 && clock.running(); i++) run(1);
+  assert.equal(skill.record.ending.hexes, 5);
+  assert.equal(skill.record.receipts[0].hexes, 5);
+});
+
 test("the last voyage's ending is said again in the language of now", () => {
   const { clock, state, skill } = rig();
   const oak = { id: 'g:Oak', name: 'Oak', level: 50 };

@@ -80,7 +80,7 @@ export function install(ctx, { state, C, log }) {
       if (now - readAt >= READ_MS) {
         readAt = now;
         listRead = [...(state.walks?.routes?.() ?? []), ...(state.couriers?.routes?.() ?? [])];
-        editRead = state.routeEditor?.line?.();
+        editRead = state.routeEditor?.line?.() ?? state.routesEditor?.line?.();
       }
       const map = game.cartography?.activeMap;
       // Only what stands on the drawn map: each walk's and courier's hex carries its map (none: the world map), so a

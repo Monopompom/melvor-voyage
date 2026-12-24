@@ -307,20 +307,17 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
   };
 
   // ---- Welcome Back ---------------------------------------------------------------------------------------------------
-  // What the walks did while away, under the game's own lines (as Adrift's): each arrival, then each Folk still on the
-  // road. Not saved: the box comes in the same session as the catch-up.
+  // Who arrived while away, under the game's own lines (as Adrift's); who is still on the road is on the map and the page
+  // (the user, 24 Dec 2026: the summary stays as small as it can). Not saved: the box comes in the same session.
   let away = [];
-  let walkedAway = false;
   const awayLine = (text, kind) => `<img class="skill-icon-xs mr-1" src="${esc(ctx.getResourceUrl('assets/walking_orders.webp'))}" alt="">`
     + `<span class="${kind === 'danger' ? 'text-warning' : ''}">${esc(text)}</span>`;
   function tellAway(text, kind) { if (away.length < 12) away.push(awayLine(text, kind)); }
   try {
     ctx.patch(OfflineProgressElement, 'setMessages').after(function () {
       try {
-        const lines = [...away];
-        if (walkedAway) for (const { folk, walk } of walking()) lines.push(awayLine(t('MOD_VOY_WALK_OFFLINE_STILL', { name: folk.name, to: walk.to, left: walk.leftText }), 'info'));
+        const lines = away;
         away = [];
-        walkedAway = false;
         if (lines.length === 0 || this.messageContainer == null) return;
         for (const html of lines) { const h = document.createElement('h5'); h.className = 'font-w600 mb-1'; h.innerHTML = html; this.messageContainer.append(h); }
       } catch (e) { log('walk offline lines failed', e); }
@@ -510,7 +507,6 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     let any = false;
     for (const id in raw) { any = true; break; }
     if (!any || api() === undefined) return;
-    if (offline()) walkedAway = true;
     const at = now();
     if (due === undefined || at >= due) {
       // A walk held for a band that is no longer open (its fight dropped from the save, the bands module gone) goes on.

@@ -44,3 +44,18 @@ test('Set off, Aboard: on a phone the icons right after the name of the vessel, 
 test('Set off, Aboard: nothing fitted, no band', () => {
   assert.equal(band([null, null]), '');
 });
+
+test('The Fittings help says which hulls a fitting fits only when it does not fit every one', () => {
+  globalThis.getLangString = (key) => key;
+  globalThis.templateLangString = (key) => key;
+  globalThis.game = { skills: { getObjectByID: (id) => ({ name: id }) } };
+  const state = {
+    fittings: { liveTerms: () => ({}), itemOf: (id) => ({ name: id, media: '' }) },
+    clock: { duration: () => '1 min' },
+  };
+  const ui = install({ getResourceUrl: (s) => s }, { state, F, D, shipModel, helpLayout, menuPlace: undefined, decimal: (x) => `${x}`, log: () => {} });
+  const rows = JSON.stringify(ui.helpFit()).split('"cells":').filter((r) => F.FITTING_IDS.some((id) => r.startsWith(`["${id}"`)));
+  assert.equal(rows.length, F.FITTING_IDS.length);
+  const where = Object.fromEntries(F.FITTING_IDS.map((id, i) => [id, /BIG_ONLY/.test(rows[i]) ? 'big' : /SMALL_ONLY/.test(rows[i]) ? 'small' : 'all']));
+  assert.deepEqual(where, { stove: 'all', sweeps: 'small', copper: 'all', cannons: 'big', locker: 'big', smuggler: 'big' });
+});

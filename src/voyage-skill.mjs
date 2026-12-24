@@ -73,6 +73,7 @@ export function createVoyageClass({ model, log }) {
       try { this.spoilTick?.(); } catch (e) { log('spoilage tick failed', e); }
       try { this.shipTick?.(); } catch (e) { log('careen tick failed', e); }
       try { this.clock?.waitTick?.(); } catch (e) { log('storm wait tick failed', e); }
+      try { this.routesTick?.(); } catch (e) { log('standing route tick failed', e); }
       try { this.events?.tick?.(); } catch (e) { log('events tick failed', e); }
       try { this.encounters?.tick?.(); } catch (e) { log('encounters tick failed', e); }
       try { this.raidTick?.(); } catch (e) { log('raids tick failed', e); }
@@ -149,8 +150,10 @@ export function createVoyageClass({ model, log }) {
      * Counts a completed move and pays its XP. `steps` as model.xpForSteps; `entered` the hexes stepped onto ({ q, r },
      * cloud left out by the caller): each one never entered before pays model.DISCOVERY_XP (the balance pass), free and hungry steps included. Returns what it paid, for the dev pace counter.
      */
-    onTravelled(steps, entered = [], m = undefined) {
-      const r = model.xpForSteps(steps);
+    /** `share`: the part of the steps' XP paid (a standing route's later laps); a new hex's discovery XP is paid in full. */
+    onTravelled(steps, entered = [], m = undefined, share = 1) {
+      const full = model.xpForSteps(steps);
+      const r = share === 1 ? full : { ...full, xp: full.xp * share };
       let discovered = 0;
       if (this.futureRaw === undefined) {
         this.record.landHexes += r.land;

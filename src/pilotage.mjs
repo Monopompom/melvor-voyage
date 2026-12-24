@@ -94,15 +94,18 @@ export function install(ctx, { state, P, CM, hexes, terrainMod, log }) {
     if (P.SPEED_LEVELS.includes(level)) return t('MOD_VOY_PILOT_UNLOCK_SPEED', { ...vars, pct: `${Math.round((1 - P.speedFactor(level)) * 100)}` });
     return t('MOD_VOY_PILOT_LEVEL', vars);
   };
-  const away = [];
-  const say = (text) => {
-    if (offlineNow()) { away.push(text); return; }
+  // Offline, one short line for each area, its last level (a loop sailed all day passes many); the bonuses are in the Journal.
+  const away = new Map();
+  const say = (area, level) => {
+    if (offlineNow()) { away.set(area, t('MOD_VOY_PILOT_LEVEL', { area: nameOf(area), level: `${level}` })); return; }
+    const text = lineFor(area, level);
     try { notifyPlayer(skill() ?? game.attack, text, 'success'); } catch {}
   };
   try {
     ctx.patch(OfflineProgressElement, 'setMessages').after(function () {
       try {
-        const lines = away.splice(0);
+        const lines = [...away.values()];
+        away.clear();
         if (lines.length === 0 || this.messageContainer == null) return;
         for (const text of lines) {
           const h = document.createElement('h5');
@@ -132,7 +135,7 @@ export function install(ctx, { state, P, CM, hexes, terrainMod, log }) {
       const d = P.addHexes(r, area, n, cut());
       if (d === undefined) continue;
       if (d.after !== d.before) changed = true;
-      for (const level of P.noticeLevels(d.before, d.after)) say(lineFor(area, level));
+      for (const level of P.noticeLevels(d.before, d.after)) say(area, level);
       if (d.after !== d.before) log(`pilotage ${area}: ${d.before} → ${d.after} (${r[area]} hexes)`);
     }
     if (changed) { stamp += 1; const s = skill(); if (s !== undefined) s.renderQueue.page = true; try { state.herePanel?.render?.(); } catch {} }
@@ -148,7 +151,7 @@ export function install(ctx, { state, P, CM, hexes, terrainMod, log }) {
       const r = rec();
       const d = r === undefined ? undefined : P.addHexes(r, area, n, cut());
       if (d === undefined) return undefined;
-      for (const level of P.noticeLevels(d.before, d.after)) say(lineFor(area, level));
+      for (const level of P.noticeLevels(d.before, d.after)) say(area, level);
       if (d.after !== d.before) { stamp += 1; const s = skill(); if (s !== undefined) s.renderQueue.page = true; }
       return d;
     },

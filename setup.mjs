@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-22.871';
+export const BUILD = '2026-12-24.894';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -691,10 +691,12 @@ export async function setup(ctx) {
     const s = voyageSkill();
     if (s !== undefined) s.walks = state.walks;
   } catch (e) { console.error('[Voyage] walking failed to load; Folks stay put', e); state.walks = undefined; }
+  // The panel routes are set in on the map, a courier's and a standing route's alike.
+  try { (await ctx.loadModule('src/route-panel.mjs')).install(ctx, { state, sheetSwipe: (await ctx.loadModule('src/courier-model.mjs')).sheetSwipe, menuPlace: (await ctx.loadModule('src/walk-model.mjs')).menuPlace, log }); } catch (e) { console.error('[Voyage] the route panel failed to load; no route can be set', e); }
   // Couriers (round 4): the job that carries between Folks and the bank. A failure: no such job.
   try {
     state.couriers = (await ctx.loadModule('src/courier.mjs')).install(ctx, { state, M: await ctx.loadModule('src/courier-model.mjs'), W: await ctx.loadModule('src/walk-model.mjs'), H: await ctx.loadModule('src/haul-model.mjs'), N: await ctx.loadModule('src/number-format.mjs'), rules, log });
-    state.routeEditor = (await ctx.loadModule('src/route-editor.mjs')).install(ctx, { state, M: await ctx.loadModule('src/courier-model.mjs'), W: await ctx.loadModule('src/walk-model.mjs'), N: await ctx.loadModule('src/number-format.mjs'), helpLayout, log });
+    state.routeEditor = (await ctx.loadModule('src/route-editor.mjs')).install(ctx, { state, P: state.routePanel, M: await ctx.loadModule('src/courier-model.mjs'), N: await ctx.loadModule('src/number-format.mjs'), helpLayout, log });
   } catch (e) { console.error('[Voyage] couriers failed to load; no Courier job', e); state.couriers = undefined; state.routeEditor = undefined; }
   // Cairns (round 5): what a Folk dying on the road had stays on its hex, through Worker Folks' death keeper.
   try {
@@ -811,6 +813,14 @@ export async function setup(ctx) {
       const clock = (await ctx.loadModule('src/voyage-clock.mjs')).install(ctx, { state, C: clockModel, W: await ctx.loadModule('src/walk-model.mjs'), model, storesModel, shipModel, rules, terrainMod, helpLayout, shortNumber, log });
       const s = voyageSkill();
       if (s !== undefined) s.clock = clock;
+      // Standing routes (round 8): a saved loop that sails and works by itself. A failure leaves voyages one at a time.
+      try {
+        const routesModel = await ctx.loadModule('src/routes-model.mjs');
+        const routes = (await ctx.loadModule('src/routes.mjs')).install(ctx, { state, M: routesModel, C: clockModel, helpLayout, shortNumber, log });
+        if (s !== undefined) s.routesTick = routes.tick;
+        (await ctx.loadModule('src/routes-editor.mjs')).install(ctx, { state, M: routesModel, P: state.routePanel, S: storesModel, helpLayout, menuPlace: (await ctx.loadModule('src/walk-model.mjs')).menuPlace, shortNumber, log });
+        (await ctx.loadModule('src/routes-page.mjs')).install(ctx, { state, M: routesModel, helpLayout, shortNumber, log });
+      } catch (e) { console.error('[Voyage] standing routes failed to load; the rest runs', e); }
       // The route line on the map (build .272): what is left to sail, a light running along it, the walked part dim.
       try { (await ctx.loadModule('src/route-line.mjs')).install(ctx, { state, C: clockModel, log }); } catch (e) { log('route line failed to load', e); }
       // Folks walking alone on the map (6d): a boot badge where each stands, its road ahead dashed.
@@ -981,7 +991,7 @@ export async function setup(ctx) {
             // The Abyss keeps its own visited hexes (its numbers are the world map's too).
             const entered = path.slice(0, -1).filter((hex) => !terrainMod.isCloud(state.recordAt(hex)));
             const xpBefore = voyageSkill()?.xp ?? 0;
-            const paid = voyageSkill()?.onTravelled(steps, entered, state.mOf(path[0]));
+            const paid = voyageSkill()?.onTravelled(steps, entered, state.mOf(path[0]), state.routes?.xpShare?.() ?? 1);
             if (paid !== undefined) state.pace?.({ ...paid, gp: Math.max(0, gpBefore - game.gp.amount), xpBefore });
             try { state.story?.stepped?.(paid); } catch (e) { log('story steps failed', e); }
             // Pilotage (4.36): each hex entered counts in its sea or land region.

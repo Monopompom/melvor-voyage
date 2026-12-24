@@ -1141,6 +1141,40 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     redraw();
     return true;
   };
+  // ---- a standing route meets a band with nobody at the screen --------------------------------------------------------
+  /** A route's band is answered within this long of the last click or key, or it counts as met while you were away. */
+  const UNANSWERED_MS = 5 * 60000;
+  let lastInput = 0;
+  for (const type of ['pointerdown', 'keydown']) globalThis.document?.addEventListener?.(type, (ev) => { if (ev.isTrusted === true) lastInput = performance.now(); }, true);
+  /** When the popup of the band that holds the route's leg came up, by `performance.now()`. */
+  let metAt;
+  /** When the bands met while away were first found waiting with a route running. */
+  let foldAt;
+  const playerBack = () => {
+    if (state.routes?.running?.() !== true) { foldAt = undefined; return true; }
+    foldAt ??= performance.now();
+    if (lastInput <= foldAt) return false;
+    foldAt = undefined;
+    return true;
+  };
+  const leaveUnanswered = (e) => {
+    const f = e.fight;
+    if (f === null || f.stage !== 'meet' || f.folk !== undefined || f.cairn !== undefined || offlineNow() || state.clock?.onLeg?.() !== true) { metAt = undefined; return; }
+    metAt ??= performance.now();
+    if (performance.now() - Math.max(metAt, lastInput) < UNANSWERED_MS) return;
+    metAt = undefined;
+    // The bands of a fold go back to wait as they were. The rival only meets you in person: he sails off.
+    if (f.away !== undefined) e.away = f.away.parts;
+    else if (f.opt.band !== 'rival') e.away = R.awayAdd(e.away, { band: f.opt.band, tier: f.opt.tier, where: f.opt.where, ground: f.ground, toll: f.opt.toll, purse: f.purse });
+    e.fight = null;
+    view = undefined;
+    foldAt = performance.now();
+    try { Swal.close(); } catch {}
+    asking = false;
+    log(`encounters: ${f.opt.band} unanswered, the route sails on; ${e.away.length} waiting`);
+    try { state.clock?.encDone?.('away'); } catch (err) { log('encounters: voyage hold failed', err); }
+    redraw();
+  };
   let lastNow;
   /** Once a second (offline too): rest in a town or port heals Battered; the popup comes back if something closed it. */
   let ticks = 0;
@@ -1150,6 +1184,7 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     ticks = 0;
     const e = enc();
     if (e === undefined) return;
+    try { leaveUnanswered(e); } catch (err) { log('encounters: unanswered band failed', err); }
     const now = state.gameNow?.() ?? Date.now();
     const dt = lastNow === undefined ? 0 : Math.max(0, Math.min(now - lastNow, 60000));
     lastNow = now;
@@ -1166,6 +1201,8 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     if (offlineNow()) return;
     const next = R.afterOffline({ fight: e.fight, away: e.away.length, queuedAt, now: Date.now(), waitMs: AWAY_WAIT_MS });
     if (next === 'wait') return;
+    // A standing route sails on while nobody is at the screen: the bands it met wait for the next click or key.
+    if (next === 'fold' && !playerBack()) return;
     if (queuedAt > 0) { queuedAt = 0; log('encounters: the shared away popup never opened the fold; it opens now'); }
     if (next === 'open') open();
     else if (next === 'fold') { if (!queueAway()) beginAway(); }

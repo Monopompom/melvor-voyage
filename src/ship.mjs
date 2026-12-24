@@ -317,16 +317,41 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
   };
 
   /**
+   * Where a route's own modes leave the vessels, { boat, ship }: with two vessels (build .150), or on a map with a
+   * portage (a hauled step moves the vessel over land, which only the modes tell). Undefined for any other move.
+   */
+  const byModes = (path) => {
+    if (!Array.isArray(path.voyageModes) || (big() == null && (path.length === 0 || geoNow(mapOf(path[0]))?.portage === undefined))) return undefined;
+    const recs = path.map((hex) => ({ ...recOf(hex), hex })).reverse();
+    const modes = shipModel.modesStartFirst(path.length, path.voyageModes);
+    return shipModel.vesselsAfterRoute(recs, modes, ship(), big(), (rec) => dockOf(rec.hex));
+  };
+  /** The one vessel a move takes and where it ends: { kind, was, next }, or undefined when none sails. */
+  const byHops = (path) => {
+    // One vessel moves: the big ship when the move starts on it, else the small boat (the trader's roads, rules off).
+    const startRec = recOf(path[path.length - 1]);
+    const kind = big() != null && shipModel.sameHex(startRec, big()) ? 'ship' : 'boat';
+    const s = vessel(kind);
+    if (s == null || (kind === 'boat' && s.aboard === true)) return undefined;
+    // Walking order; a record reached by a sailed fast-travel hop carries hop: true (the ship goes with you).
+    const recs = path.map((hex, i) => ({ ...recOf(hex), hop: enabled() && i < path.length - 1 && isHop(path[i + 1], hex), hex })).reverse();
+    const next = shipModel.shipAfterHops(recs, s, (rec) => dockOf(rec.hex));
+    return { kind, was: s, next: next !== s && shipModel.sameHex(next, s) ? s : next };
+  };
+  /** Where a trip along `path` with the ship rules on would leave the vessels, nothing moved: { boat, ship }. */
+  const vesselsAfter = (path) => {
+    const both = byModes(path);
+    if (both !== undefined) return both;
+    const one = byHops(path);
+    return { boat: ship(), ship: big(), ...(one === undefined ? {} : { [one.kind]: one.next }) };
+  };
+  /**
    * After a move along `path` (the game's order: destination first). The ship follows a sea crossing it was boarded
    * for. Standing on the sea away from it (a move with the rules off) brings it over: on the sea you are aboard.
    */
   const afterMove = (path) => {
-    // Two vessels: replay the route's modes (build .150). A map with a portage too: a hauled step moves the vessel
-    // over land, which only the modes tell.
-    if (Array.isArray(path.voyageModes) && (big() != null || (path.length > 0 && geoNow(mapOf(path[0]))?.portage !== undefined))) {
-      const recs = path.map((hex) => ({ ...recOf(hex), hex })).reverse();
-      const modes = shipModel.modesStartFirst(path.length, path.voyageModes);
-      const after = shipModel.vesselsAfterRoute(recs, modes, ship(), big(), (rec) => dockOf(rec.hex));
+    const after = byModes(path);
+    if (after !== undefined) {
       if (after.ship !== big()) setVessel('ship', after.ship, 'moved');
       if (after.boat !== ship()) setVessel('boat', after.boat, 'moved');
       snapToPlayer();
@@ -348,16 +373,8 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
         return;
       }
     }
-    // One vessel moves: the big ship when the move starts on it, else the small boat (the trader's roads, rules off).
-    const startRec = recOf(path[path.length - 1]);
-    const kind = big() != null && shipModel.sameHex(startRec, big()) ? 'ship' : 'boat';
-    const s = vessel(kind);
-    if (s == null || (kind === 'boat' && s.aboard === true)) { snapToPlayer(); return; }
-    // Walking order; a record reached by a sailed fast-travel hop carries hop: true (the ship goes with you).
-    const recs = path.map((hex, i) => ({ ...recOf(hex), hop: enabled() && i < path.length - 1 && isHop(path[i + 1], hex), hex })).reverse();
-    let next = shipModel.shipAfterHops(recs, s, (rec) => dockOf(rec.hex));
-    if (next !== s && shipModel.sameHex(next, s)) next = s;
-    if (next !== s) setVessel(kind, next, 'moved');
+    const one = byHops(path);
+    if (one !== undefined && one.next !== one.was) setVessel(one.kind, one.next, 'moved');
     snapToPlayer();
   };
 
@@ -914,7 +931,7 @@ export function install(ctx, { state, model, shipModel, terrainMod, helpLayout, 
   const demoNotice = (kind = 'overseas') => notice(noticeSections(kind));
   const api = {
     boat: ship, big, vessel, inVessel, aboard, enabled, setShip, setVessel, demoNotice,
-    hullName: (s) => hullWord(HULLS[s?.hull]), stepsOf, searchRoute, afterMove, homeOf, dockOf, isHop, build, buildBlocker, buildCosts, canFish, launchSpot, whereIs, recOf,
+    hullName: (s) => hullWord(HULLS[s?.hull]), stepsOf, searchRoute, afterMove, vesselsAfter, homeOf, dockOf, isHop, build, buildBlocker, buildCosts, canFish, launchSpot, whereIs, recOf,
     startOverseas, cond, setCond, workPlace, repairInfo, repair, stopCareen, careenTick, careenRefusal, careenWhy, careenWhyParts, refuseCareen, upgradeInfo, upgrade, buyInfo, buy, buyCosts: () => costsOf(BIG_SHIPS.brig),
     upgradeCosts: (kind = 'boat') => { const i = upgradeInfo(kind); return i === undefined ? undefined : costsOf(i.upgrade); },
     onChange: (fn) => listeners.push(fn),

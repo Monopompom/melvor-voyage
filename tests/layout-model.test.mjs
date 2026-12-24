@@ -12,7 +12,7 @@ test('layout: nothing saved or unreadable gives the default', () => {
 
 test('layout: a saved order is kept, every block once, unknown names dropped', () => {
   const l = clean({ left: ['ship-block', 'nope', 'plan-block', 'ship-block'], right: ['hold-block', 'stores-block', 'crew-block'], folded: ['stores-block', 'stores-block', 'gone'] });
-  assert.deepEqual(l.left, ['ship-block', 'plan-block']);
+  assert.deepEqual(l.left, ['ship-block', 'plan-block', 'routes-block']);
   assert.deepEqual(l.right, ['hold-block', 'deck-block', 'stores-block', 'crew-block']);
   // The deck, new to this layout, comes in folded as it starts.
   assert.deepEqual(l.folded, ['stores-block', 'deck-block']);
@@ -29,12 +29,12 @@ test('layout: a layout saved with the Errands block (before .205) drops it', () 
 
 test('layout: a block missing from a saved layout goes back to its column after its default neighbours', () => {
   const l = clean({ left: ['plan-block'], right: ['ship-block', 'stores-block'] });
-  assert.deepEqual(l.left, ['plan-block', 'crew-block']);
+  assert.deepEqual(l.left, ['plan-block', 'routes-block', 'crew-block']);
   // The hold goes after the stores, its default neighbour; the deck after the ship.
   assert.deepEqual(l.right, ['ship-block', 'deck-block', 'stores-block', 'hold-block']);
   // Its neighbours moved away: it goes first.
   const m = clean({ left: [], right: ['ship-block', 'stores-block', 'plan-block'] });
-  assert.deepEqual(m.left, ['crew-block']);
+  assert.deepEqual(m.left, ['routes-block', 'crew-block']);
 });
 
 test('layout: folding and unfolding', () => {
@@ -55,7 +55,7 @@ test('layout: folding and unfolding', () => {
 test('layout: a block across the page, above or below the columns, is kept there', () => {
   const l = clean({ top: ['plan-block'], left: ['hold-block'], right: ['stores-block', 'ship-block'], bottom: ['crew-block', 'nope'] });
   assert.deepEqual(l.top, ['plan-block']);
-  assert.deepEqual(l.left, ['hold-block']);
+  assert.deepEqual(l.left, ['routes-block', 'hold-block']);
   assert.deepEqual(l.right, ['stores-block', 'ship-block', 'deck-block']);
   assert.deepEqual(l.bottom, ['crew-block']);
   assert.ok(!isDefault(l));
@@ -63,16 +63,16 @@ test('layout: a block across the page, above or below the columns, is kept there
   assert.ok(isDefault(clean({ left: [...DEFAULT.left], right: [...DEFAULT.right] })));
 });
 
-test('layout: by default the plan and crew on the left, stores, hold, ship and deck on the right; hold, ship and deck folded', () => {
-  assert.deepEqual(DEFAULT.left, ['plan-block', 'crew-block']);
+test('layout: by default the plan, routes and crew on the left, stores, hold, ship and deck on the right; hold, ship and deck folded', () => {
+  assert.deepEqual(DEFAULT.left, ['plan-block', 'routes-block', 'crew-block']);
   assert.deepEqual(DEFAULT.right, ['stores-block', 'hold-block', 'ship-block', 'deck-block']);
   assert.deepEqual([...DEFAULT_FOLDED], ['hold-block', 'ship-block', 'deck-block']);
 });
 
 test('layout: a phone takes the columns in turn, by weight', () => {
-  assert.deepEqual(phoneOrder(clean(null)), ['plan-block', 'stores-block', 'crew-block', 'hold-block', 'ship-block', 'deck-block']);
+  assert.deepEqual(phoneOrder(clean(null)), ['plan-block', 'routes-block', 'stores-block', 'crew-block', 'hold-block', 'ship-block', 'deck-block']);
   const l = clean({ top: ['hold-block'], left: ['plan-block'], right: ['stores-block', 'ship-block'], bottom: ['crew-block'] });
-  assert.deepEqual(phoneOrder(l), ['hold-block', 'plan-block', 'stores-block', 'ship-block', 'deck-block', 'crew-block']);
+  assert.deepEqual(phoneOrder(l), ['hold-block', 'plan-block', 'routes-block', 'stores-block', 'ship-block', 'deck-block', 'crew-block']);
 });
 
 test('layout: with no vessel yet the Ship block leads the right column, open, unless you changed the layout', () => {
@@ -90,28 +90,28 @@ test('layout: keyboard moves within a column, to the other side and across the p
   assert.deepEqual(movesFor(d, 'plan-block'), ['down', 'side', 'wide', 'low']);
   assert.deepEqual(movesFor(d, 'deck-block'), ['up', 'side', 'wide', 'low']);
   assert.deepEqual(movesFor(d, 'ship-block'), ['up', 'down', 'side', 'wide', 'low']);
-  assert.deepEqual(moveBlock(d, 'crew-block', 'up').left, ['crew-block', 'plan-block']);
+  assert.deepEqual(moveBlock(d, 'crew-block', 'up', ['routes-block']).left, ['crew-block', 'routes-block', 'plan-block']);
   const side = moveBlock(d, 'hold-block', 'side');
   assert.deepEqual(side.right, ['stores-block', 'ship-block', 'deck-block']);
-  assert.deepEqual(side.left, ['plan-block', 'crew-block', 'hold-block']);
+  assert.deepEqual(side.left, ['plan-block', 'routes-block', 'crew-block', 'hold-block']);
   const wide = moveBlock(d, 'stores-block', 'wide');
   assert.deepEqual(wide.top, ['stores-block']);
   assert.deepEqual(movesFor(wide, 'stores-block'), ['side', 'low']);
-  assert.deepEqual(moveBlock(wide, 'stores-block', 'side').left, ['plan-block', 'crew-block', 'stores-block']);
+  assert.deepEqual(moveBlock(wide, 'stores-block', 'side').left, ['plan-block', 'routes-block', 'crew-block', 'stores-block']);
   // A move not open to it changes nothing; the layout it was given is never changed.
   assert.equal(moveBlock(d, 'plan-block', 'up'), d);
-  assert.deepEqual(d.left, ['plan-block', 'crew-block']);
+  assert.deepEqual(d.left, ['plan-block', 'routes-block', 'crew-block']);
 });
 
 test('the row at the foot of the page is reached from the keyboard, and hidden blocks are stepped over', () => {
   const d = clean(null);
   const low = moveBlock(d, 'plan-block', 'low');
-  assert.deepEqual([low.left, low.bottom], [['crew-block'], ['plan-block']]);
+  assert.deepEqual([low.left, low.bottom], [['routes-block', 'crew-block'], ['plan-block']]);
   assert.deepEqual(movesFor(low, 'plan-block'), ['side', 'wide']);
   // The hold is not on the page: the ship goes over it and the stores take its place, not the unseen block's.
   assert.deepEqual(moveBlock(d, 'ship-block', 'up', ['hold-block']).right, ['ship-block', 'hold-block', 'stores-block', 'deck-block']);
   // The only block showing in its column has nowhere to go up or down.
-  assert.deepEqual(movesFor(d, 'plan-block', ['crew-block']), ['side', 'wide', 'low']);
+  assert.deepEqual(movesFor(d, 'plan-block', ['routes-block', 'crew-block']), ['side', 'wide', 'low']);
 });
 
 test('a fold saved with no vessel does not keep the order lent to the page', () => {

@@ -4,7 +4,7 @@
 export const SKILL_ID = 'voyage:Voyage';
 /** Marks the start of Voyage's own data inside the skill's save region ("VOYG"). */
 export const SAVE_MAGIC = 0x564f5947;
-export const SAVE_VERSION = 40;
+export const SAVE_VERSION = 41;
 
 /**
  * Base XP per hex entered (decided 15 Oct 2026: XP per hex travelled, water worth more), before the level's xpFactor.
@@ -247,13 +247,15 @@ export const COMPASS_LEVELS = { steps: 10, name: 25, unknown: 80, time: 110 };
  * depth still pressed for a kind at game ms `at`, checked by market-pressure-model.mjs cleanPressure where it is read.
  * `happen` (save v35) is what the player did to the port happenings (shortages filled, blockades lifted, news told),
  * and `maps` (save v35) the treasure maps held and the prizes left guarded; both are checked where they are read.
+ * `routes` (save v41) is the Route Book owned, the standing routes saved and the one under way (or null), checked by
+ * routes-model.mjs cleanRoutes where it is read.
  */
 export function defaultSave() {
-  return { v: SAVE_VERSION, landHexes: 0, waterHexes: 0, backfilled: false, boat: null, ship: null, shipChecked: false, stores: { food: 0, fuel: 0 }, kitGiven: false, unlockNotice: [], journal: emptyJournal(), navigator: false, visited: '', visitedBy: {}, sign: '', cargo: { boards: {}, runs: [] }, charted: '', chartedBy: {}, tasks: { boards: {}, cur: null, wait: 0 }, start: '', voyage: null, ending: null, crossing: null, adrift: null, adriftEnd: null, waiting: null, wind: 0, jobs: {}, walks: {}, couriers: {}, outposts: {}, folkTraits: {}, events: {}, gameMs: 0, enc: {}, supply: {}, spoil: {}, neverLoad: [], home: null, recent: [], receipts: [], slayer: { near: false, taken: {} }, pilotage: {}, routeBy: 'cheap', cairns: [], market: { p: {} }, happen: {}, maps: {}, swap: null, replans: 0, story: {} };
+  return { v: SAVE_VERSION, landHexes: 0, waterHexes: 0, backfilled: false, boat: null, ship: null, shipChecked: false, stores: { food: 0, fuel: 0 }, kitGiven: false, unlockNotice: [], journal: emptyJournal(), navigator: false, visited: '', visitedBy: {}, sign: '', cargo: { boards: {}, runs: [] }, charted: '', chartedBy: {}, tasks: { boards: {}, cur: null, wait: 0 }, start: '', voyage: null, ending: null, crossing: null, adrift: null, adriftEnd: null, waiting: null, wind: 0, jobs: {}, walks: {}, couriers: {}, outposts: {}, folkTraits: {}, events: {}, gameMs: 0, enc: {}, supply: {}, spoil: {}, neverLoad: [], home: null, recent: [], receipts: [], slayer: { near: false, taken: {} }, pilotage: {}, routeBy: 'cheap', cairns: [], market: { p: {} }, happen: {}, maps: {}, swap: null, replans: 0, story: {}, routes: { owned: false, list: [], run: null } };
 }
 
 /** The guide pages, in the order the journal lists them. Each is written the first time its rule matters. */
-export const JOURNAL_GUIDES = ['terrain', 'zone', 'grace', 'trade', 'combat', 'dig', 'compass', 'stranded', 'supply', 'spoil', 'dinghy', 'island', 'longboat', 'brig', 'galleon', 'planning', 'cargo', 'board', 'ports', 'market', 'notices', 'charts', 'rumour', 'stars', 'adrift', 'weather', 'bands', 'outfit', 'albatross', 'relics', 'happenings', 'treasure', 'shipcrew', 'clipper'];
+export const JOURNAL_GUIDES = ['terrain', 'zone', 'grace', 'trade', 'combat', 'dig', 'compass', 'stranded', 'supply', 'spoil', 'dinghy', 'island', 'longboat', 'brig', 'galleon', 'planning', 'cargo', 'board', 'ports', 'market', 'notices', 'charts', 'rumour', 'stars', 'adrift', 'weather', 'bands', 'outfit', 'albatross', 'relics', 'happenings', 'treasure', 'shipcrew', 'clipper', 'routes'];
 /**
  * Kinds of place the journal records. `island`: a named island (ship-model ISLANDS) or the mainland, at the first hex
  * you stood on it; `port`: a port whose harbour board you used (phase 4 wrap-up).
@@ -372,6 +374,8 @@ export const MIGRATIONS = {
   38: (rec) => ({ ...rec, v: 39, story: {} }),
   // 18 Dec 2026: the clipper may be saved, and a fourth fitting slot; an older build keeps the record whole
   39: (rec) => ({ ...rec, v: 40 }),
+  // standing routes: no Route Book, none saved, none under way
+  40: (rec) => ({ ...rec, v: 41, routes: { owned: false, list: [], run: null } }),
 };
 
 const count = (n) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
@@ -588,6 +592,8 @@ function clean(rec) {
     maps: plainObject(rec.maps) ?? {},
     // A fitting being changed (round 7): checked by fittings-model.mjs cleanSwap where it is read.
     swap: plainObject(rec.swap),
+    // Standing routes (save v41): { owned, list, run }, checked by routes-model.mjs cleanRoutes where it is read.
+    routes: plainObject(rec.routes) ?? { owned: false, list: [], run: null },
     // Skill tree re-plans paid (the price doubles with each); 0 to 30.
     replans: Number.isInteger(rec.replans) && rec.replans > 0 ? Math.min(rec.replans, 30) : 0,
   };
@@ -864,6 +870,7 @@ export const LATE_MILESTONES = [
   { level: 65, key: 'PERK_CARGO', name: 'Perk: +10% GP from cargo runs and harbour tasks', media: 'assets/crate.webp' },
   { level: 80, key: 'FIT_SLOT', name: 'Fittings: One more slot on every vessel', media: 'assets/fit_galley_stove.webp' },
   { level: 85, key: 'CARD_GAUGE', name: 'Deck: The Weather Gauge card', media: 'assets/compass.webp' },
+  { level: 85, key: 'ROUTE_BOOK', name: 'Route Book: Sold at ports', media: 'assets/route_book.webp' },
   { level: 90, key: 'GRIFFIN', name: 'Griffin: Sold in the shop', media: 'assets/land_griffin.webp' },
   { level: 95, key: 'PERK_WEAR', name: 'Perk: -10% hull wear', media: 'assets/hull_condition.webp' },
   { level: 100, key: 'PERK_PACE', name: 'Perk: -5% time per hex on a timed voyage', media: 'assets/icon.webp', toth: true },

@@ -67,6 +67,13 @@ export function causeOf({ applies, beyond = false, provisions = true, food = 0, 
 }
 
 /**
+ * What Welcome Back tells of a spell adrift, besides what ended it. Still adrift: where it stands, nothing else. Over by
+ * now: how it began and why, if that was while away (the voyage it broke off is told no more), and how far it drifted
+ * only when no landfall says where that led.
+ */
+export const awayParts = ({ still, began, ended, drifted }) => ({ still, began: !still && began, drifted: !still && !ended && drifted > 0 });
+
+/**
  * The drift's own map: hexes to drift from each sea hex to one next to the coast (0 there). The drift never ends on a
  * place (as the homeward rule), so places are walls, and a few hexes behind them (3,8 by the Deep Sea Ship) go the long
  * way round. `seas`: the sea hexes, cloud included; `home(rec)`: sea steps to a coast the hull may land on (seaIndex).

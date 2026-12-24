@@ -247,6 +247,11 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
   10,000,000 GP and 100 Pitch) Set off makes the whole trip in one go (in time, with Timed travel on), and On arrival starts the work you planned.
   Make a place your home from the map's panel and Plan home is one click away; the last places you set off for wait
   under Recent places.
+- **Standing routes.** With the Route Book (Voyage 85, bought once at a port for 75,000,000 GP and 200 Pitch, Navigator's
+  Charts owned) you set a loop of 2 to 6 stops on the map, with the work to do at each and how long to stay. Start it and
+  it sails, works and sails on by itself, online and offline, until stopped or for the laps you pick. Every lap pays the
+  fares, food, fuel and wear of an ordinary voyage; from the second lap its hexes pay half their Voyage XP. It never takes
+  cargo, sells or answers a notice for you, and it is held, with the reason, when a leg can't be sailed.
 - **On land.** The shop's Voyage tab sells Sturdy Boots, a Pack Yak, a Riding Horse, a Unicorn and a Griffin, each making land
   hexes quicker to cross (cheaper instead with Timed travel off), and from Voyage 35 a Crossroads sign that carries a place's gifts with you.
 - **The Seafarer's Outfit.** Hat, Coat, Breeches and Boots in the Shop's Township tab, right before the Skilling

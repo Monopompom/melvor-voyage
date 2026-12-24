@@ -539,7 +539,15 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       signLevel: `${state.landModel?.SIGN.level ?? 35}`, map: state.settings.mapKey?.() || '',
       quay: state.settings.quayKey?.() || '', places: state.settings.placesKey?.() || '',
       stowShare: num(em?.STOWAWAY_PRICE_SHARE * 100), hungryPct: num(storesModel?.HUNGRY_GP * 100),
-      stormWaitH: num((state.clock?.stormWaitMax ?? NaN) / 3600000), ...gearVars(), ...crewVars(), ...encVars(), ...abyssVars(), ...worldVars(), ...(state.weather?.hintVars?.() ?? {}) };
+      stormWaitH: num((state.clock?.stormWaitMax ?? NaN) / 3600000), ...routeVars(), ...gearVars(), ...crewVars(), ...encVars(), ...abyssVars(), ...worldVars(), ...(state.weather?.hintVars?.() ?? {}) };
+  };
+  /** The standing routes page's numbers, from the routes' own rules; blank when they did not load. */
+  const routeVars = () => {
+    const M = state.routes?.M;
+    const n = (x) => (Number.isFinite(x) ? `${Math.round(x)}` : '');
+    return { routeLevel: n(M?.ROUTE_BOOK.level), routeGp: M === undefined ? '' : shortNumber(M.ROUTE_BOOK.gp), routePitch: n(M?.ROUTE_BOOK.items[0].quantity),
+      routeStops: n(M?.STOPS_MAX), routeMax: n(M?.ROUTES_MAX), routeMend: n(M?.MEND_AT), routeFightMin: n(M?.FIGHT_GRACE_MS / 60000),
+      routeStormH: n(M?.STORM_PATIENCE_MS / 3600000), routeXp: n(M?.LAP_XP_SHARE * 100) };
   };
   /**
    * The world moves chapter's numbers (round 6), from the happenings, treasure and market pressure models, so a tuned

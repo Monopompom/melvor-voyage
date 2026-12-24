@@ -1556,9 +1556,13 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     const off = skill === undefined ? undefined : runningActions(skill).map((a) => [a, zoneLockedAt(a, place)]).find(([, z]) => z !== undefined);
     return off === undefined ? undefined : { ...off[1], folk, offAction: off[0] };
   };
-  /** A Folk works only what its own hex allows (6b): the skill rule, then what it was on. */
+  /**
+   * A Folk works only what its own hex allows (6b): the skill rule, then what it was on. Judged by the realm of what
+   * is picked, as when a move stops it: the skill's page may show the other realm (a Melvor recipe picked, the page on
+   * the Abyssal realm: the Folk on the Abyss was let start, and the next move stopped it).
+   */
   const workRefusal = (folk, skillId, skill) => {
-    const lock = folkWorkLock(folk, skillId, skill);
+    const lock = folkWorkLock(folk, skillId, skill, runningAction(skill));
     if (lock === undefined) return undefined;
     if (lock.offDig !== undefined) return { reason: folkDigText(lock.offDig, lock) };
     return { reason: lock.offAction === undefined ? folkWorkText(skillId, lock) : folkZoneText(lock.offAction, lock) };

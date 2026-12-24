@@ -155,6 +155,7 @@ export const SECTION_ICONS = {
   NOTICES: { TASKS: 'fa-clipboard-list', ONE: 'fa-hand-point-up', CHARTS: 'fa-map', RUMOURS: 'fa-comment-dots' },
   MARKETS: { PRICES: 'fa-balance-scale', LEARN: 'fa-book' },
   PLANNING: { WHERE: 'fa-map-marked-alt', PREFER: 'fa-directions', STOPS: 'fa-drumstick-bite', CHARTS: 'fa-map' },
+  ROUTES: { BOOK: 'fa-book', SET: 'fa-map-marked-alt', RUN: 'fa-redo', HELD: 'fa-exclamation-triangle', NEVER: 'fa-ban' },
 };
 /** Lists drawn as cards, an icon for each point in order: the answers to a band and what a fight can end in. */
 export const LIST_CARDS = {

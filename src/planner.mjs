@@ -1346,8 +1346,74 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     return { name: target.name, media: target.media, distance: Number.isFinite(d) ? d : undefined };
   };
   const reopen = () => { if (target === undefined) return false; showBlock(); return true; };
+  // ---- a standing route's legs (routes.mjs) ------------------------------------------------------------------------
+  /**
+   * The way from where you stand to a stop, planned as Set off plans it: { path, loads, depart } when it can be sailed
+   * now; { wait: 'yard', ms } while a hull is being worked on; else { why } ('here', or a reason a route is held for).
+   */
+  const legTo = (hex) => {
+    const map = live();
+    const from = map?.playerPosition;
+    if (map === undefined || from === undefined || hex === undefined) return { why: 'noway' };
+    const r = routeTo(map, from, [hex], routeBy());
+    if (r.path === undefined) return { why: r.why };
+    const plan = planLeg(r);
+    if (plan.refused !== undefined) {
+      const c = state.ship?.careenRefusal?.(plan.steps);
+      return c !== undefined ? { wait: 'yard', ms: c.left } : { why: 'berth' };
+    }
+    if (!plan.split.ok) return { why: { food: 'food', ashore: 'food', fuel: 'fuel' }[plan.split.why] ?? 'hull' };
+    if (plan.costs?.checkIfOwned?.() === false) return { why: 'gp' };
+    return { path: plan.path, loads: plan.split.legs.filter((leg) => leg.load !== undefined).map((leg) => leg.to), depart: plan.split.depart !== undefined };
+  };
+  /** What the way between two stops takes with the vessels where the record has them: { ms, gp, ap, food, fuel, wear, hexes, path }, or undefined with no way. */
+  const legFrom = (from, to) => {
+    const map = live();
+    if (map === undefined || from === undefined || to === undefined) return undefined;
+    const r = routeTo(map, from, [to], routeBy());
+    if (r.path === undefined) return undefined;
+    const steps = state.ship?.stepsOf?.(r.path) ?? [];
+    let need = { food: 0, fuel: 0 };
+    try { if (state.stores?.enabled?.() === true) need = S.pathCost(steps, state.stores.fmLevel?.() ?? 1, state.crew?.load?.() ?? 0); } catch (e) { log('leg stores failed', e); }
+    let info = {};
+    try { info = state.clock?.routeInfo?.(r.path) ?? {}; } catch (e) { log('leg time failed', e); }
+    return { ms: info.ms ?? 0, gp: info.gp ?? 0, ap: info.ap ?? 0, food: need.food, fuel: need.fuel, wear: steps.reduce((n, s) => n + S.wearOf(s), 0), hexes: info.hexes ?? r.path.length - 1, path: r.path };
+  };
+  /**
+   * The legs of a loop, each stop to the next and the last back to the first, with the vessels carried along it: a stop
+   * inland leaves them at the coast they were left at. It starts at the first stop with a berth and goes round twice,
+   * so every leg finds them where the lap before left them. Nothing is moved: the record is put back in the same call.
+   */
+  const loopLegs = (hexes) => {
+    const n = hexes.length;
+    const berth = (h) => { try { const rec = state.ship.recOf(h); return terrainMod.isSea(rec) || state.ship.dockOf(h) !== undefined; } catch { return false; } };
+    const first = Math.max(0, hexes.findIndex((h) => h !== undefined && berth(h)));
+    const r = record();
+    const moves = r !== undefined && state.ship?.enabled?.() === true;
+    const round = () => {
+      const legs = new Array(n);
+      for (let k = 0; k < n * (moves ? 2 : 1); k++) {
+        const i = (first + k) % n;
+        const from = hexes[i];
+        const to = hexes[(i + 1) % n];
+        legs[i] = from === to ? undefined : legFrom(from, to);
+        if (!moves || legs[i] === undefined) continue;
+        const after = state.ship.vesselsAfter(legs[i].path);
+        if (r.boat != null) r.boat = after.boat;
+        if (r.ship != null) r.ship = after.ship;
+      }
+      return legs;
+    };
+    const boat = r?.boat;
+    const ship = r?.ship;
+    try { return berth(hexes[first]) ? withVesselsBy(hexes[first], round) : round(); } finally {
+      if (moves && boat != null) r.boat = boat;
+      if (moves && ship != null) r.ship = ship;
+    }
+  };
+
   // startAction and startable: a Folk arriving from a walk (6d) starts its resource the same way.
-  const api = { pathFor, planTo, forAction, forArea, home, homeHere, setHome, planHome, recent, fromRecent, forTravel, departed, travelInstant, html, onClick, signature, open, owned, summary, reopen, navHtml, startAction, startable, isRunning, navReady: () => navBlocker() === undefined, NAV: P.NAVIGATOR, PLAN_LEVEL: model.PLAN_LEVEL };
+  const api = { pathFor, planTo, forAction, forArea, home, homeHere, setHome, planHome, recent, fromRecent, forTravel, departed, travelInstant, html, onClick, signature, open, owned, summary, reopen, navHtml, startAction, startable, isRunning, legTo, loopLegs, navReady: () => navBlocker() === undefined, NAV: P.NAVIGATOR, PLAN_LEVEL: model.PLAN_LEVEL };
   state.planner = api;
   return api;
 }

@@ -372,8 +372,10 @@ div:has(> .voyage-stores-note:not(.d-none)) { flex-wrap: wrap; }
 .voyage-help-td { padding: 3px 0; border-bottom: 1px solid var(--voyage-rule); }
 /* A word never breaks in a popup (Swal's own break-word split long German words mid-word); names that can outrun a line
    keep their own overflow-wrap (route and preset names). A table of two or more value columns stacks on a phone: the
-   label on its own line, the values under it in their columns (the UI/UX review, 7 Dec 2026). */
-.voyage-ui .swal2-html-container, .voyage-ui .swal2-title { overflow-wrap: normal; word-break: normal; }
+   label on its own line, the values under it in their columns (the UI/UX review, 7 Dec 2026). A title still breaks a
+   word that is wider than the popup, such as a Folk's long name: cut off at both edges, it can't be read (.883). */
+.voyage-ui .swal2-html-container { overflow-wrap: normal; word-break: normal; }
+.voyage-ui .swal2-title { overflow-wrap: break-word; word-break: normal; }
 html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-title { word-break: auto-phrase; } /* Japanese keeps its phrase breaks */
 .swal2-title.voyage-phrases, .voyage-ui .swal2-title.voyage-phrases { word-break: keep-all; } /* Chinese titles break only at the <wbr> between words */
 @media (max-width: 575.98px) {
@@ -1655,7 +1657,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
   .voyage-clock-pick .dropdown-toggle span { margin-right: 4px; white-space: normal; text-wrap: balance; line-height: 1.2; } /* a long one takes two lines, never cut */
   .voyage-clock-pick .dropdown-toggle::after { flex: none; }
   .voyage-clock-pick-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-  .voyage-setoff-popup .swal2-image { display: none !important; }
+  .voyage-popup-fit .swal2-image, .voyage-walk-send .swal2-image, .voyage-walk-send .swal2-icon { display: none !important; } /* the choices come first: Set off, Fittings, Duty, Put ashore, Send */
 }
 .voyage-clock-top + .voyage-section, .voyage-clock-tiles + .voyage-section { margin-top: 12px; }
 .voyage-clock-wind { font-size: .9rem; font-weight: 600; white-space: nowrap; }
@@ -2414,7 +2416,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-route-foot .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; } /* one height for the row, even when one label wraps */
 .voyage-route-pair { display: flex; align-items: stretch; gap: 8px; margin-left: auto; }
 @media (max-width: 575.98px) {
-  #voyage-route { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 50%; }
+  #voyage-route { top: auto; left: 8px; right: 8px; bottom: calc(8px + var(--voyage-route-lift, 0px)); width: auto; max-height: calc(50% - var(--voyage-route-lift, 0px) / 3); } /* above the game's combat bar during a fight, a little shorter there so the map stays free */
   .voyage-route-open #voyage-here { visibility: hidden; } /* on a phone the map must stay free to tap; it keeps its size, so it comes back clear of the map's buttons */
   /* The pinned footer stays short, so a long reason in any language leaves the stops in view: three lines, then it scrolls. */
   .voyage-route-why { max-height: 3.9em; overflow-y: auto; font-size: .9rem; line-height: 1.3; scrollbar-width: thin; }
@@ -2435,7 +2437,22 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
   .voyage-route-folded .voyage-route-head { margin-bottom: 0; }
   .voyage-route-folded .voyage-route-count { display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; }
 }
+/* A standing route's stops: the work under the name, the leg on under it. */
+.voyage-route-loop { gap: 12px; }
+.voyage-route-work { display: flex; align-items: center; width: calc(100% - 2rem); min-height: 32px; margin: 4px 0 0 2rem; text-align: left; white-space: normal; font-size: 1rem; }
+.voyage-route-of { margin-left: 8px; }
+#voyage-route .voyage-route-sum, #voyage-container .voyage-route-sum { grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; align-items: baseline; } /* two short columns: it never needs the ledger's phone stack */
+/* A saved route's Edit and Start share one row, so five cards stay short. */
+#voyage-container .voyage-loop-buttons { flex-wrap: nowrap; }
+#voyage-container .voyage-loop-buttons .btn { min-width: 0; flex: 1 1 auto; }
+#voyage-container .voyage-loop-buttons .btn:last-child { width: auto; flex-grow: 2; }
+/* A saved route's works, in order. */
+.voyage-loop-works { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 0; }
+.voyage-loop-work { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; }
+.voyage-loop-work img { width: 28px; height: 28px; object-fit: contain; }
+.voyage-loop-arrow { font-size: .8rem; }
 @media (pointer: coarse) {
+  .voyage-loop-work { width: 40px; height: 40px; }
   .voyage-route-icon { width: 40px; height: 40px; }
   #voyage-route .btn { min-height: 40px; }
 }

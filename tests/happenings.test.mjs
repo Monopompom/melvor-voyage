@@ -135,7 +135,7 @@ test('news reaches you half an hour of game time a hex away, only from markets y
   const box = { messageContainer: { lines: [], append(h) { this.lines.push(h.innerHTML); } } };
   patches.setMessages.call(box);
   assert.ok(box.messageContainer.lines.length >= 1 && box.messageContainer.lines.length <= 3);
-  assert.ok(box.messageContainer.lines.every((l) => l.includes('MOD_VOY_HAPPEN_AWAY')));
+  assert.ok(box.messageContainer.lines.every((l) => l.includes('MOD_VOY_HAPPEN_ROW_')), 'the headline only');
   const again = { messageContainer: { lines: [], append(h) { this.lines.push(h.innerHTML); } } };
   patches.setMessages.call(again);
   assert.equal(again.messageContainer.lines.length, 0, 'told once');

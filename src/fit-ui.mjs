@@ -59,7 +59,7 @@ export function install(ctx, { state, F, D, shipModel, helpLayout, menuPlace, de
   /** Which hulls it fits, when not every one. */
   const fitHulls = (id) => {
     const h = F.FITTINGS[id]?.hulls ?? [];
-    if (h.length === 4) return '';
+    if (Object.keys(F.SLOTS).every((hull) => h.includes(hull))) return '';
     return t(h.includes('brig') ? 'MOD_VOY_FIT_BIG_ONLY' : 'MOD_VOY_FIT_SMALL_ONLY');
   };
   /** A duty worked by a Folk of this rank (0 Trainee to 4 Foreman), one line: what it does. */

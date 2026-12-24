@@ -16,6 +16,11 @@
 const SWAL_CLASS = { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' };
 const STARTABLE = ['melvorD:Woodcutting', 'melvorD:Mining', 'melvorD:Fishing', 'melvorD:Thieving', 'melvorD:Astrology', 'melvorAoD:Archaeology'];
 const ARCHAEOLOGY_ID = 'melvorAoD:Archaeology';
+const COOKING_ID = 'melvorD:Cooking';
+const FIREMAKING_ID = 'melvorD:Firemaking';
+const HARVESTING_ID = 'melvorItA:Harvesting';
+/** Skills a standing route starts by their recipe (Harvesting: its vein). Alt. Magic is left out: its spells use up an item you choose. */
+const RECIPE_SKILLS = ['melvorD:Smithing', 'melvorD:Crafting', 'melvorD:Fletching', 'melvorD:Runecrafting', 'melvorD:Herblore', 'melvorD:Summoning', COOKING_ID, FIREMAKING_ID, HARVESTING_ID];
 const CARTOGRAPHY_ID = 'melvorAoD:Cartography';
 
 export function install(ctx, { state, C, W, model, storesModel: S, shipModel, rules, terrainMod, helpLayout, shortNumber, log }) {
@@ -210,6 +215,14 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     hopMemo = { v, n: v.walk.length, hops };
     return hops;
   };
+  /** The hexes behind a voyage: a run from port to port counts its whole length, not one ("1 hex in 14m"). */
+  const hexesGone = (v) => {
+    let n = v.at;
+    try {
+      if (hopsOf(v).slice(0, v.at).includes(true)) n = stepsOf(pathOf(v.walk, 0, v.walk.length - 1)).slice(0, v.at).reduce((a, s) => a + C.stepHexes(s), 0);
+    } catch (e) { log('hexes not counted', e); }
+    return n;
+  };
   /** Ticks still to go: the timer in progress, the steps after it and, in the fog, the surveys still to make. */
   const ticksToGo = (v) => {
     let n = C.ticksLeft(v, stepTicks(v));
@@ -361,9 +374,31 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
         case 'melvorD:Thieving': return game.thieving.isActive && game.thieving.currentNPC === a;
         case 'melvorD:Astrology': return game.astrology.isActive && game.astrology.studiedConstellation === a;
         case ARCHAEOLOGY_ID: return game.archaeology.isActive && game.archaeology.currentDigSite === a;
-        default: return false;
+        case COOKING_ID: return game.cooking.isActive && game.cooking.activeRecipe === a;
+        case HARVESTING_ID: { const sk = skillById(skillId); return sk.isActive && sk.selectedVein === a; }
+        default: { const sk = RECIPE_SKILLS.includes(skillId) ? skillById(skillId) : undefined; return sk !== undefined && sk.isActive && sk.selectedRecipe === a; }
       }
     } catch { return false; }
+  };
+  /**
+   * Starts a recipe skill on recipe `a`: true, or 'materials' when its costs are not in the bank. The game's create
+   * buttons are not pressed: on a phone, picking a recipe scrolls the page the player is on, and a short bank toasts.
+   */
+  const startRecipe = (sk, a) => {
+    if (isRunning(sk.id, a)) return true;
+    if (sk.id === HARVESTING_ID) { sk.onVeinClick(a); return isRunning(sk.id, a); }
+    if (sk.isActive && !sk.stop()) return false;
+    if (sk.id === COOKING_ID) { sk.onRecipeSelectionClick(a); sk.activeCookingCategory = a.category; }
+    else if (sk.id === FIREMAKING_ID) sk.selectLog(a);
+    else if (sk.selectedRecipe !== a) {
+      sk.selectedRecipe = a;
+      sk.selectedRecipeInRealm?.set(a.realm, a);
+      sk.renderQueue.selectedRecipe = true;
+      sk.render();
+    }
+    if (!sk.getCurrentRecipeCosts().checkIfOwned()) return 'materials';
+    sk.start();
+    return isRunning(sk.id, a);
   };
   /** Starts a choice through the game's own buttons' methods; true when it runs afterwards. */
   const start = (c) => {
@@ -407,6 +442,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       }
       return isRunning(c.skill, a);
     }
+    if (a !== undefined && c.k === 'skill' && RECIPE_SKILLS.includes(c.skill)) return startRecipe(sk, a);
     // Any other skill restarts with the selection it kept (a recipe, a spell).
     if (typeof sk.start !== 'function') return false;
     sk.start();
@@ -426,10 +462,58 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       if (why !== undefined) { fail(c, name, why); continue; }
       let ok = false;
       try { ok = start(c); } catch (e) { log('arrival start failed', e); }
-      if (ok) return { started: name, go: c, failed };
+      if (ok === true) return { started: name, go: c, failed };
       fail(c, name, { wk: 'MOD_VOY_CLOCK_WHY_REFUSED' });
     }
     return { started: '', failed };
+  };
+  // ---- a standing route's work (routes.mjs) --------------------------------------------------------------------------
+  /** Starts a route's work where you stand: undefined when it runs, else why not ({ wk, wl? }, words by reasonText). */
+  const startWork = (c) => {
+    if (folkOn(c.skill) !== undefined) return { wk: 'MOD_VOY_ROUTE_WHY_FOLK' };
+    if (c.skill === undefined && offlineNow() && game.settings?.enableOfflineCombat === false) return { wk: 'MOD_VOY_ROUTE_WHY_OFFLINE' };
+    const why = whyNot(c);
+    if (why !== undefined) return why;
+    let ok = false;
+    try { ok = start(c); } catch (e) { log('route work failed to start', e); }
+    return ok === true ? undefined : { wk: ok === 'materials' ? 'MOD_VOY_ROUTE_WHY_MATERIALS' : 'MOD_VOY_CLOCK_WHY_REFUSED' };
+  };
+  /** Why a work could not start at `dest` as things are now, in words, or ''. */
+  const workRefusal = (dest, c) => {
+    const before = state.posOverride;
+    try {
+      state.posOverride = dest;
+      const why = whyNot(c);
+      return why === undefined ? '' : capFirst(reasonText(why, c) ?? t(why.wk));
+    } catch (e) { log('route work not asked', e); return ''; } finally { state.posOverride = before; }
+  };
+  /** What a recipe set here would still need, in words, or '': its materials are not in the bank now (an earlier stop may bring them). */
+  const workLack = (c) => {
+    try {
+      const sk = c.k === 'skill' && RECIPE_SKILLS.includes(c.skill) ? skillById(c.skill) : undefined;
+      const a = sk === undefined ? undefined : actionOf(sk, c.action);
+      if (a === undefined) return '';
+      const enough = sk.id === FIREMAKING_ID ? game.bank.getQty(a.log) > 0 : typeof sk.getRecipeCosts !== 'function' || sk.getRecipeCosts(a).checkIfOwned();
+      return enough ? '' : t('MOD_VOY_ROUTE_LACK');
+    } catch (e) { log('route materials not read', e); return ''; }
+  };
+  /** A work's own name (without its skill), its level for sorting, and where a fight is. */
+  const partsOf = (c) => {
+    if (c.k === 'fight') return { name: monsterById(c.monster)?.name ?? c.monster, level: 0, note: areaById(c.area)?.name ?? '' };
+    if (c.k === 'dungeon') return { name: dungeonById(c.area)?.name ?? c.area, level: 0, note: '' };
+    const a = actionOf(skillById(c.skill), c.action);
+    return { name: a?.name ?? c.action, level: (a?.level ?? 0) + (a?.abyssalLevel ?? 0) * 1000, note: '' };
+  };
+  /** How a route's work stands: { running, fight, dungeon, between (no monster stands before you) }. */
+  const workNow = (c) => {
+    try {
+      if (c.skill !== undefined) return { running: isRunning(c.skill, actionOf(skillById(c.skill), c.action)), fight: false, dungeon: false, between: false };
+      const cb = game.combat;
+      const dungeon = c.k === 'dungeon';
+      const running = game.activeAction === cb && cb.selectedArea?.id === c.area && (dungeon || cb.selectedMonster?.id === c.monster);
+      const gap = cb.spawnTimer?.isActive === true;
+      return { running, fight: true, dungeon, between: dungeon ? gap && cb.areaProgress === 0 : gap };
+    } catch (e) { log('route work not read', e); return { running: false, fight: false, dungeon: false, between: false }; }
   };
   /** An ending's words in the player's language now (a language switch says them again); the texts kept without a choice. */
   const startedNow = (e) => (e.go === undefined ? e.started : labelOf(e.go) || e.started);
@@ -443,14 +527,19 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
    * [{ choice, label, media }]; the first `first` and the doing-now come first.
    */
   /** `here` false: no choices of the place itself (an unknown destination, build .234), only first and now. */
-  const optionsFor = (dest, first, here = true) => {
+  /** `recipes` true (a standing route's stop): the place's recipes too, nothing you are doing now, and no limit. */
+  const optionsFor = (dest, first, here = true, recipes = false) => {
     const out = [];
     // "What you were doing" stands for the same action as a pick of it: one of the two is enough.
     const sameAs = (a, b) => C.sameChoice(a, b) || (a.skill !== undefined && a.skill === b.skill && a.action !== undefined && a.action === b.action)
       || (a.monster !== undefined && a.monster === b.monster && a.area === b.area);
-    const add = (c) => { const cc = C.cleanChoice(c); if (cc !== undefined && !out.some((o) => sameAs(o.choice, cc))) out.push({ choice: cc, label: labelOf(cc), media: mediaOf(cc) }); };
+    const add = (c) => {
+      const cc = C.cleanChoice(c);
+      if (cc === undefined || out.some((o) => sameAs(o.choice, cc))) return;
+      out.push({ choice: cc, label: labelOf(cc), media: mediaOf(cc), ...(recipes ? partsOf(cc) : {}) });
+    };
     if (first !== undefined) add(first);
-    const now = doingNow();
+    const now = recipes ? undefined : doingNow();
     if (now !== undefined) add(now);
     if (!here) return out;
     const before = state.posOverride;
@@ -473,8 +562,14 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       }
       // The dig sites in reach there that can dig now (a map with charges, a tool picked).
       for (const site of state.digSitesHere?.() ?? []) if (game.archaeology.canExcavate(site)) add({ k: 'skill', skill: ARCHAEOLOGY_ID, action: site.id });
+      for (const id of recipes ? RECIPE_SKILLS : []) {
+        const sk = skillById(id);
+        if (sk === undefined || !sk.isUnlocked) continue;
+        if (rules.isGated(id) && state.active() && state.rateAt(id) === 0) continue;
+        for (const a of sk.actions?.allObjects ?? []) { const c = { k: 'skill', skill: id, action: a.id }; if (whyNot(c) === undefined) add(c); }
+      }
     } catch (e) { log('arrival options failed', e); } finally { state.posOverride = before; }
-    return out.slice(0, 40);
+    return recipes ? out : out.slice(0, 40);
   };
 
   // ---- setting off -------------------------------------------------------------------------------------------------
@@ -559,7 +654,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const sailed = steps.filter((s) => !s.fastTravel && (s.sea || s.hop > 0)).length;
     // The portage (the Abyss): the road hexes a vessel is hauled over, counted among the land hexes.
     const portage = steps.filter((s) => s.portage === true).length;
-    return { steps, hexes: steps.length, land: steps.length - sea, sea, hops, sailed, walked: steps.length - hops - sailed, portage, ms, calm, stepMs, gp: price.gp, ap: price.ap, topUp: price.topUp, hungryGp: hungry.gp, hungryAp: hungry.ap, plan, storms, stormMs };
+    return { steps, hexes: steps.reduce((a, s) => a + C.stepHexes(s), 0), land: steps.length - sea, sea, hops, sailed, walked: steps.length - hops - sailed, portage, ms, calm, stepMs, gp: price.gp, ap: price.ap, topUp: price.topUp, hungryGp: hungry.gp, hungryAp: hungry.ap, plan, storms, stormMs };
   };
   /** The stores and the hulls now, as priceSteps takes them. */
   const haveNow = () => {
@@ -823,7 +918,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
    * `tow` (5b part two, adrift.mjs): { kind, port, find, gp }, a tow out of Adrift; nothing else sets off while Adrift
    * or under tow, and a route that no longer leaves from where you stand is refused.
    */
-  const setOff = ({ path, name, chain = [], loads = [], fog, tow }) => {
+  const setOff = ({ path, name, chain = [], loads = [], fog, tow, rt }) => {
     const s = skill();
     if (!on() || s === undefined || !Array.isArray(path) || path.length < 2) return false;
     if (tow === undefined && (cur()?.tow !== undefined || state.adrift?.isAdrift?.())) return false;
@@ -845,7 +940,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     let terms;
     try { terms = tow === undefined ? state.fittings?.liveTerms?.() : undefined; } catch (e) { log('terms failed', e); }
     const v = C.cleanVoyage({ walk, ...mapPart(m), at: 0, left: 1, total: 1, name, nameAt, chain, loads, began: state.gameNow(), xp: s.xp, gp: game.gp.amount, cx: cartXp(), worn: wornNow(), terms,
-      ...(fogged ? { fog: true, side: fog.side ?? 0, sv: [] } : {}), ...(tow !== undefined ? { tow } : {}) });
+      ...(fogged ? { fog: true, side: fog.side ?? 0, sv: [] } : {}), ...(tow !== undefined ? { tow } : {}), ...(rt === true ? { rt: 1 } : {}) });
     if (v === null) return false;
     // A stowaway may be hiding aboard for a long crossing (events.mjs): the hex where it climbs out.
     if (v.tow === undefined) { const stw = state.events?.stowRoll?.(v.walk) ?? -1; if (stw > 0) v.stw = stw; }
@@ -867,7 +962,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     // Changing course ends the voyage under way where it stands (the hexes reached are kept): its receipt as a stop.
     const old = cur();
     if (old !== null) {
-      fileReceipt(old, { name: old.name, nameAt: old.nameAt, how: 'stopped', ms: sailedMs(old), at: state.clockNow(), xp: Math.max(0, s.xp - old.xp) });
+      const oldEnd = { name: old.name, nameAt: old.nameAt, how: 'stopped', ms: sailedMs(old), at: state.clockNow(), xp: Math.max(0, s.xp - old.xp) };
+      if (old.rt === 1) legEnded(old, oldEnd); else fileReceipt(old, oldEnd);
       spendMove(old);
     }
     // Leaving: the last receipt takes no more cargo pay.
@@ -1399,7 +1495,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     if (s === undefined || v.tow !== undefined || v.at < 1) return;
     try {
       const pos = v.walk[v.at];
-      const rec = { ...C.cleanTally(v.rc), name: e.name, nameAt: e.nameAt, how: e.how, hexes: v.at, ms: e.ms, at: e.at, q: pos.q, r: pos.r, ...mapPart(mOf(v)), xp: e.xp, cx: v.cx >= 0 ? Math.max(0, cartXp() - v.cx) : 0 };
+      const rec = { ...C.cleanTally(v.rc), name: e.name, nameAt: e.nameAt, how: e.how, hexes: e.hexes, ms: e.ms, at: e.at, q: pos.q, r: pos.r, ...mapPart(mOf(v)), xp: e.xp, cx: v.cx >= 0 ? Math.max(0, cartXp() - v.cx) : 0 };
       s.record.receipts = model.addReceipt(s.record.receipts, rec);
     } catch (err) { log('receipt failed', err); }
   };
@@ -1629,6 +1725,11 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     // The ticks run when counted (build .224: a fog voyage's surveys take time of their own).
     return (v.spent > 0 ? v.spent : sailed) * C.TICK_MS;
   };
+  /** A standing route's leg is over: the route takes its figures and says what follows (no receipt, no ending notice). */
+  const legEnded = (v, e) => {
+    const rc = C.cleanTally(v.rc);
+    try { state.routes?.legEnded?.({ how: e.how, hexes: e.hexes, ms: e.ms, xp: e.xp, gp: rc.gp + rc.toll, why: e.why, wk: e.wk }); } catch (err) { log('route leg not counted', err); }
+  };
   /** Ends the voyage where it stands: 'arrived', 'stopped' (Stop here, another start) or 'refused' (a hex refused). */
   const end = (how, extra = {}) => {
     const v = cur();
@@ -1637,20 +1738,22 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const ms = sailedMs(v);
     const quiet = extra.quiet === true;
     delete extra.quiet;
-    const e = C.cleanEnding({ name: v.name, nameAt: v.nameAt, hexes: v.at, ms, xp: Math.max(0, s.xp - v.xp), at: state.clockNow(), how, started: '', failed: [], ...extra });
-    fileReceipt(v, e);
+    const e = C.cleanEnding({ name: v.name, nameAt: v.nameAt, hexes: hexesGone(v), ms, xp: Math.max(0, s.xp - v.xp), at: state.clockNow(), how, started: '', failed: [], ...extra });
+    const leg = v.rt === 1;
+    if (!leg) fileReceipt(v, e);
     if (how !== 'arrived') spendMove(v);
     setVoyage(null);
-    setEnding(e);
+    setEnding(leg ? null : e);
     clearAction();
     // Stopped mid-haul over the portage: the vessel is moored at the road's nearer end, never left on it.
     try { state.ship?.settlePortage?.(v.walk[v.at + 1]); } catch (err) { log('portage mooring failed', err); }
     // What the walk foraged (build .554), told once the voyage is over.
     try { state.stores?.forageFlush?.(); } catch {}
-    if (how !== 'arrived' && how !== 'adrift' && !offlineNow() && !quiet) {
+    if (how !== 'arrived' && how !== 'adrift' && !offlineNow() && !quiet && !leg) {
       const pos = map()?.playerPosition;
       notify(t(how === 'refused' ? 'MOD_VOY_CLOCK_REFUSED_AT' : 'MOD_VOY_CLOCK_STOPPED_AT', { at: pos === undefined ? '' : nameOfHex(pos) }), how === 'refused' ? 'danger' : 'success');
     }
+    if (leg) legEnded(v, e);
     changed();
     return e;
   };
@@ -1658,7 +1761,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     const chain = v.chain;
     const tow = v.tow;
     const e = end('arrived', tow === undefined ? {} : { tow: tow.kind });
-    if (e == null) return;
+    // A standing route's leg: the route starts its own work.
+    if (e == null || v.rt === 1) return;
     if (tow !== undefined) {
       try { state.adrift?.onDocked?.(tow); } catch (err) { log('docking failed', err); }
       if (!offlineNow()) notify(t('MOD_VOY_ADRIFT_TOW_DOCKED', { name: e.name }));
@@ -1841,7 +1945,8 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       if (e !== null && !e.seen && e.at >= from - 1000) {
         // A tow docked or a voyage left Adrift (5b part two) have their own line; Adrift's own lines follow (adrift.mjs).
         const key = e.tow !== '' ? 'MOD_VOY_ADRIFT_OFFLINE_TOWED' : e.how === 'adrift' ? 'MOD_VOY_ADRIFT_OFFLINE_VOYAGE' : e.how === 'arrived' ? 'MOD_VOY_CLOCK_OFFLINE_ARRIVED' : e.how !== 'refused' ? 'MOD_VOY_CLOCK_OFFLINE_STOPPED' : e.why !== '' ? 'MOD_VOY_CLOCK_OFFLINE_REFUSED_WHY' : 'MOD_VOY_CLOCK_OFFLINE_REFUSED';
-        const why = whyNow(e);
+        // Still adrift, the drift's own line says why.
+        const why = e.how === 'adrift' && state.adrift?.isAdrift?.() === true ? '' : whyNow(e);
         // Green only for a gain: hexes above 0; a time is neither (.308, scan C-28). The hourglass as everywhere (A2-32).
         out.push(icon() + t(key, { name: esc(nameNow(e)), time: esc(clockAt(e.at)), hexes: e.hexes > 0 ? pos(hexes(e.hexes)) : esc(hexes(e.hexes)), took: helpLayout.timeHtml(duration(e.ms)), why: neg(why), by: esc(e.tow === '' ? '' : t(`MOD_VOY_ADRIFT_TOW_BY_${e.tow.toUpperCase()}`)) }));
         for (const f of e.failed) out.push(`<span class="text-warning">${esc(couldNotText(f))}</span>`);
@@ -1849,7 +1954,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
         else if (e.tow !== '' || e.how === 'adrift') { /* nothing was set for the arrival */ } else if (e.how === 'arrived' && e.asked) out.push(`<span class="text-warning">${esc(t('MOD_VOY_CLOCK_OFFLINE_IDLE'))}</span>`);
         else if (e.how === 'arrived') out.push(`<span class="font-w400">${esc(t('MOD_VOY_CLOCK_OFFLINE_WAITED'))}</span>`);
         setEnding({ ...e, seen: true });
-      } else if (v !== null && !endingOnly) {
+      } else if (v !== null && !endingOnly && v.rt !== 1) { // a standing route has its own line
         out.push(icon() + t(v.tow !== undefined ? 'MOD_VOY_ADRIFT_OFFLINE_TOWING' : 'MOD_VOY_CLOCK_OFFLINE_UNDERWAY', { at: v.at > 0 ? pos(`${v.at}`) : esc(`${v.at}`), of: esc(`${v.walk.length - 1}`), time: helpLayout.timeHtml(duration(msLeft(v))), name: esc(nameNow(v)) }));
       }
       // Bands met on the way wait for your answer (encounters.mjs folds them into one when you are back).
@@ -1943,7 +2048,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
         + `<button type="button" class="btn btn-outline-info" data-voyage-clock-do="map">${esc(t('MOD_VOY_PAGE_SHOW_MAP'))}</button>`
         + (tow === undefined ? `<button type="button" class="btn btn-outline-danger" data-voyage-clock-do="stop">${esc(t('MOD_VOY_CLOCK_STOP_HERE'))}</button>` : '') + '</div>'
         + (tow !== undefined ? `<div class="text-muted voyage-clock-note text-right">${esc(t('MOD_VOY_ADRIFT_TOW_NOTE'))}</div>`
-          : v.at > 0 ? `<div class="text-muted voyage-clock-note text-right">${esc(t('MOD_VOY_CLOCK_STOP_NOTE', { hexes: hexes(v.at) }))}</div>` : '');
+          : v.at > 0 ? `<div class="text-muted voyage-clock-note text-right">${esc(t('MOD_VOY_CLOCK_STOP_NOTE', { hexes: hexes(hexesGone(v)) }))}</div>` : '');
     }
     // Adrift (5b part two): its own block, or the note of how the last spell ended.
     const adrift = state.adrift?.blockHtml?.() ?? '';
@@ -2084,6 +2189,9 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     waitingStorm: () => (waiting === undefined ? undefined : { name: waiting.name, left: Math.max(0, waiting.until - state.gameNow()) }),
     cancelWait: () => cancelWait(false),
     waitTick,
+    /** For a standing route (routes.mjs): its work, whether a leg can leave, the storm ahead, the leg under way. */
+    startWork, workNow, workRefusal, workLack, canLeave, stormWait, nameOfHex, labelHtml, mediaOf, reasonText, loadHere,
+    onLeg: () => cur()?.rt === 1,
     /** The game clock's tick (build .421), run first in the skill's passive tick. */
     gameTick,
     /** A plain hex for the cargo and task deadlines: your fastest vessel's sea hex, an easy land hex at your mount's

@@ -288,6 +288,8 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
   /** The refusal, from movePlayer. When the stores can't reach safe ground at all, the trader offers his share too. */
   const refuse = (planned, path) => {
     try {
+      // While you are away a popup would open in front of Welcome Back, which says in a line why the voyage stopped.
+      if (offlineNow()) return;
       // A voyage's step at sea that leaves you Adrift: the Adrift popup says it (5b part two).
       if (state.clock?.stepping?.() && state.adrift?.cause?.() !== undefined) return;
       const p = planned.plan;
@@ -965,8 +967,8 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
       try {
         const a = spoiledAway;
         spoiledAway = { food: 0, fuel: 0 };
-        // In the spoil lines' words, a part that rounds to 0 left out ("0 HP of food" when only fuel spoiled, the user).
-        const words = spoilText(a.food, a.fuel);
+        // In the spoil lines' words. A part under 1 is left out: "0.02 fuel spoiled" is no news to come back to.
+        const words = spoilText(a.food >= 1 ? a.food : 0, a.fuel >= 1 ? a.fuel : 0);
         if (words === '' || this.messageContainer == null) return;
         const h = document.createElement('h5');
         h.className = 'font-w600 mb-1';
@@ -1050,15 +1052,23 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
   ].filter((x) => x !== '').join(' ');
   const forageTip = (fa) => t('MOD_VOY_STORES_PATH_FORAGE_TIP', { amounts: foundWords(fa.food, fa.fuel) });
   let foraged = { food: 0, fuel: 0 };
+  /** Found since the catch-up began: told as one sum in Welcome Back, not a line a trip. */
+  let foragedAway = { food: 0, fuel: 0 };
+  try { ctx.patch(Game, 'enterOfflineLoop').after(function () { foragedAway = { food: 0, fuel: 0 }; }); } catch (e) { log('forage offline sum not patched', e); }
   let forageN = 0;
   /** Tells what was found since the last notice (one per move, one per timed voyage). */
   const forageFlush = () => {
     const f = foraged;
     foraged = { food: 0, fuel: 0 };
     if (!(f.food > 0 || f.fuel > 0)) return;
-    const text = t('MOD_VOY_FORAGE_FOUND', { amounts: foundWords(f.food, f.fuel) });
     const media = ctx.getResourceUrl('assets/ration.webp');
-    if (offlineNow()) { try { state.weather?.tellAway?.(`<img class="skill-icon-xs mr-1" src="${esc(media)}" alt="">${esc(text)}`); } catch {} return; }
+    if (offlineNow()) {
+      foragedAway = { food: foragedAway.food + f.food, fuel: S.roundFuel(foragedAway.fuel + f.fuel) };
+      const sum = t('MOD_VOY_FORAGE_FOUND', { amounts: foundWords(foragedAway.food, foragedAway.fuel) });
+      try { state.weather?.tellAway?.(`<img class="skill-icon-xs mr-1" src="${esc(media)}" alt="">${esc(sum)}`, { key: 'forage' }); } catch {}
+      return;
+    }
+    const text = t('MOD_VOY_FORAGE_FOUND', { amounts: foundWords(f.food, f.fuel) });
     try { game.notifications.createSuccessNotification(`voyage:forage:${forageN++}`, text, media); } catch {}
   };
   /** After a landed move (setup.mjs movePlayer): rolls each step on foot and adds what it finds, up to the limit. */

@@ -15,9 +15,9 @@ globalThis.setInterval = () => 0;
 for (const name of ['HexOverviewElement', 'Shop', 'Game', 'OfflineProgressElement', 'WorldMap']) globalThis[name] = class {};
 
 const HOUR = 3600000;
-function setup() {
+function setup(helpLayout = {}) {
   globalThis.game = { _isInOnlineLoop: true, firemaking: { level: 1 }, bank: { getQty: () => 0, items: new Map() }, items: { getObjectByID: () => undefined }, shop: { purchases: { getObjectByID: () => undefined } } };
-  const s = { clock: 1000, tents: { '3,4': { food: 10000, fuel: 0 }, '3,4,abyss': { food: 10000, fuel: 0 } }, harvested: [] };
+  const s = { clock: 1000, tents: { '3,4': { food: 10000, fuel: 0 }, '3,4,abyss': { food: 10000, fuel: 0 } }, harvested: [], after: {} };
   s.record = { stores: { food: 0, fuel: 0 }, supply: {}, spoil: { at: 1000, cure: 0, debt: {}, tents: {} } };
   const rec = (h) => ({ q: h.q, r: h.r, t: 'grasslands', f: ['farm'], ...(h.m === 'abyss' ? { m: 'abyss' } : {}) });
   const terrain = { neighbours: () => [], for: () => terrain };
@@ -29,8 +29,8 @@ function setup() {
     weather: { effectsAt: (r) => ({ band: r.m === 'abyss' ? 'scorching' : 'bitter' }), harvest: (rates, r) => { s.harvested.push(r); return rates; } },
     outposts: { mapStores: (fn) => { for (const [k, v] of Object.entries(s.tents)) { const next = fn(k, v); if (next !== undefined) s.tents[k] = next; } } },
   };
-  const ctx = { getResourceUrl: (x) => x, patch: () => ({ after: () => {}, before: () => {}, replace: () => {} }), onCharacterLoaded: () => {}, onInterfaceReady: () => {} };
-  s.api = install(ctx, { state: s.state, model: {}, storesModel, supplyModel, spoilModel, forageModel: {}, shipModel, terrainMod, stranded: {}, helpLayout: {}, shortNumber: (n) => `${n}`, decimal: (n) => `${n}`, log: (...a) => { const e = a.find((x) => x instanceof Error); if (e !== undefined) throw e; } }) ?? s.state.stores;
+  const ctx = { getResourceUrl: (x) => x, patch: (_c, name) => ({ after: (f) => { (s.after[name] ??= []).push(f); }, before: () => {}, replace: () => {} }), onCharacterLoaded: () => {}, onInterfaceReady: () => {} };
+  s.api = install(ctx, { state: s.state, model: {}, storesModel, supplyModel, spoilModel, forageModel: {}, shipModel, terrainMod, stranded: {}, helpLayout, shortNumber: (n) => `${n}`, decimal: (n) => `${n}`, log: (...a) => { const e = a.find((x) => x instanceof Error); if (e !== undefined) throw e; } }) ?? s.state.stores;
   return s;
 }
 
@@ -56,4 +56,39 @@ test('the harvest is asked with the place\'s own record', () => {
   const s = setup();
   s.api.sourcesAt({ q: 3, r: 4, m: 'abyss' });
   assert.ok(s.harvested.length > 0 && s.harvested.every((r) => r?.m === 'abyss'));
+});
+
+test('a voyage stopped while you are away raises no popup in front of Welcome Back', () => {
+  const s = setup({ msgHtml: (l) => l.join(' '), MSG_IMAGE: {} });
+  const fired = [];
+  globalThis.SwalLocale = { fire: (o) => { fired.push(o.title); return Promise.resolve({}); } };
+  const planned = { steps: [{}], plan: { at: 0, why: 'deep', cond: 10, vessel: 'boat' } };
+  const path = [{ q: 1, r: 0 }, { q: 0, r: 0 }];
+  s.api.refuse(planned, path);
+  assert.deepEqual(fired, ['MOD_VOY_STORES_REFUSE_HULL_TITLE']);
+  game._isInOnlineLoop = false;
+  s.api.refuse(planned, path);
+  assert.equal(fired.length, 1);
+});
+
+test('Welcome Back tells what spoiled from one whole unit on, not a crumb', () => {
+  const told = (fuel) => {
+    const s = setup();
+    s.record.stores.fuel = fuel;
+    globalThis.document = { createElement: () => ({}) };
+    game._isInOnlineLoop = false;
+    s.after.enterOfflineLoop.forEach((f) => f());
+    s.clock += 10 * HOUR;
+    s.api.settleSpoil();
+    const out = [];
+    const box = { messageContainer: { append: (h) => out.push(h.innerHTML) } };
+    s.after.setMessages.forEach((f) => f.call(box));
+    return { out, lost: fuel - s.record.stores.fuel };
+  };
+  const much = told(1000);
+  assert.ok(much.lost >= 1);
+  assert.equal(much.out.length, 1);
+  const crumb = told(1000 * 0.6 / much.lost);
+  assert.ok(crumb.lost > 0.5 && crumb.lost < 1, `${crumb.lost}`);
+  assert.deepEqual(crumb.out, []);
 });

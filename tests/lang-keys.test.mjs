@@ -14,6 +14,7 @@ import { OUTFIT, LESSER_RELIC, RELICS, MODIFIERS, SKILLCAPE, SUPERIOR_SKILLCAPE 
 import { MODIFIERS as TREE_MODIFIERS } from '../src/tree-model.mjs';
 import { CARDS, TRICKS, BANDS as ENC_BANDS, CHARMS, SUITS, ATTACKS, CAPTAIN_CARDS } from '../src/encounter-model.mjs';
 import { TEXT_ITEMS, TEXT_SHOP } from '../src/lang-merge.mjs';
+import { HELD as ROUTE_HELD, WAITS as ROUTE_WAITS } from '../src/routes-model.mjs';
 import { WEEK, ACT1, ACT2, ACT3, SUPPLIES } from '../src/story-model.mjs';
 
 const root = new URL('../', import.meta.url);
@@ -94,6 +95,10 @@ export const FAMILIES = {
   MOD_VOY_JOURNAL_BILL_REBUILT_: ['LONGBOAT', 'GALLEON', 'CLIPPER'],
   // Plan a voyage (src/planner.mjs VERDICT): the verdicts named by a plan's reason
   MOD_VOY_PLAN_VERDICT_: ['SHORT', 'FOOD', 'FUEL', 'ASHORE', 'HULL', 'NOWAY', 'UNCHARTED', 'HERE'],
+  // Standing routes (src/routes.mjs): why one is held or waits, and what is wrong with its stops
+  MOD_VOY_ROUTE_HELD_: ROUTE_HELD.map((k) => k.toUpperCase()),
+  MOD_VOY_ROUTE_NOW_WAIT_: ROUTE_WAITS.map((k) => k.toUpperCase()),
+  MOD_VOY_ROUTE_BLOCK_: ['FEW', 'TWICE', 'NOWORK'],
   // Rumours (src/charts.mjs): the tales by kind, and the bank's Read line
   MOD_VOY_RUMOUR_TALE_: ['TAVERN', 'SAILOR', 'ABYSS'].flatMap((k) => [1, 2, 3, 4].map((n) => `${k}_${n}`)),
   MOD_VOY_RUMOUR_READ_: ['TAVERN', 'SAILOR', 'TITLE'],

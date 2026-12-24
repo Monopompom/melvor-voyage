@@ -186,16 +186,20 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
   const pos = (s) => `<span class="text-success">${esc(s)}</span>`;
   const warn = (s) => `<span class="text-warning">${esc(s)}</span>`;
   const tellAway = (html) => { if (away.lines.length < 12) away.lines.push(html); };
+  // How far it drifted belongs to that absence alone: one the game gave no box (nothing running) told it in the next,
+  // under tow by then. A rescue or a landfall not told yet is still news there.
+  try { ctx.patch(Game, 'enterOfflineLoop').after(function () { away.began = undefined; away.drifted = 0; }); } catch (e) { log('adrift offline start not patched', e); }
   try {
     ctx.patch(OfflineProgressElement, 'setMessages').after(function () {
       try {
         const lines = [...away.lines];
-        // The drift's count after the line that began it, and before the line that ended it ashore.
-        if (away.drifted > 0) lines.splice(Math.min(lines.length > 0 ? 1 : 0, away.endAt ?? Infinity), 0, icon() + t('MOD_VOY_ADRIFT_OFFLINE_DRIFTED', { hexes: pos(hexes(away.drifted)) }));
         // A rescue's tow that docked while away: the game asked only the action the catch-up began on (Fishing).
         if (lines.length > 0) lines.push(...(state.clock?.offlineMessages?.({ endingOnly: true }) ?? []));
         const a = shown();
-        if (a !== null) lines.push(icon() + t('MOD_VOY_ADRIFT_OFFLINE_STILL', { why: warn(whyWords(a.why)), left: pos(hexes(leftHexes())) }));
+        const tell = A.awayParts({ still: a !== null, began: away.began !== undefined, ended: away.ended === true, drifted: away.drifted });
+        if (tell.began) lines.unshift(away.began);
+        if (tell.drifted) lines.push(icon() + t('MOD_VOY_ADRIFT_OFFLINE_DRIFTED', { hexes: pos(hexes(away.drifted)) }));
+        if (tell.still) lines.push(icon() + t('MOD_VOY_ADRIFT_OFFLINE_STILL', { why: warn(whyWords(a.why)), left: pos(hexes(leftHexes())) }));
         away = { lines: [], drifted: 0 };
         if (lines.length === 0 || this.messageContainer == null) return;
         for (const html of lines) { const h = document.createElement('h5'); h.className = 'font-w600 mb-1'; h.innerHTML = html; this.messageContainer.append(h); }
@@ -237,7 +241,7 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
     } catch (e) { log('adrift stop failed', e); }
     try { state.journal?.learn?.('adrift'); } catch {}
     log(`adrift at (${at.hex.q},${at.hex.r}): ${why}${name ? ` (voyage to ${name})` : ''}, ${leftHexes()} hexes to drift`);
-    if (offlineNow()) tellAway(icon() + t('MOD_VOY_ADRIFT_OFFLINE_BEGAN', { time: esc(clockAt(state.clockNow?.() ?? Date.now())), why: warn(whyWords(why)) }));
+    if (offlineNow()) away.began = icon() + t('MOD_VOY_ADRIFT_OFFLINE_BEGAN', { time: esc(clockAt(state.clockNow?.() ?? Date.now())), why: warn(whyWords(why)) });
     else explain();
     changed();
   };
@@ -253,7 +257,11 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
     try { const s = skill(); if (s?.record.ending?.how === 'adrift') s.record.ending = { ...s.record.ending, closed: true, seen: true }; } catch {}
     log(`adrift ended: ${how}${by ? ` (${by})` : ''} after ${a.drifted} hexes`);
     if (how === 'ashore') {
-      if (offlineNow()) { away.endAt = away.lines.length; tellAway(icon() + t('MOD_VOY_ADRIFT_OFFLINE_ASHORE', { where: esc(here === undefined ? '' : placeWords(here)) })); }
+      if (offlineNow()) {
+        away.ended = true;
+        // The Sea Noodle's own line names the hex by the coast already.
+        if (by !== 'noodle') tellAway(icon() + t('MOD_VOY_ADRIFT_OFFLINE_ASHORE', { where: esc(here === undefined ? '' : placeWords(here)) }));
+      }
       else notify(t('MOD_VOY_ADRIFT_ASHORE_NOTE', { where: here === undefined ? '' : placeWords(here) }));
     }
     changed();

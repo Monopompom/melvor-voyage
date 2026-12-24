@@ -414,7 +414,8 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
   };
 
   // ---- Welcome Back -----------------------------------------------------------------------------------------------
-  // The happenings on that you would have heard of while away, AWAY_MAX at most, each told once.
+  // The happenings on that you would have heard of while away, AWAY_MAX at most, each told once: the headline only, the
+  // terms are in Places and at the market.
   const awayLines = () => {
     const d = data();
     if (d === undefined) return [];
@@ -426,7 +427,7 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
     return fresh.map((x) => {
       const media = mediaOf(x.h);
       const w = wordsOf(x, now);
-      return `<img class="skill-icon-xs mr-1" src="${esc(media)}" alt="">${esc(t('MOD_VOY_HAPPEN_AWAY', { title: w.title, line: w.line }))}`;
+      return `<img class="skill-icon-xs mr-1" src="${esc(media)}" alt="">${esc(w.title)}`;
     });
   };
   try {

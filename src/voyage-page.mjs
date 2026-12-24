@@ -58,7 +58,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         // Named for its block: six "How this works" read the same to a screen reader (.308, scan A-17).
         const name = b.closest('h5, h6')?.querySelector('lang-string, span')?.textContent.trim() ?? '';
         b.setAttribute('aria-label', name === '' ? t('MOD_VOY_HELP_BUTTON') : t('MOD_VOY_HELP_BUTTON_OF', { name }));
-        b.onclick = () => { if (state.journal !== undefined) state.journal.open({ chapter: b.dataset.voyageHelp }); else showHelp(b.dataset.voyageHelp); };
+        // Standing routes are a page of the Guide, not a chapter.
+        b.onclick = () => { const topic = b.dataset.voyageHelp; if (topic === 'routes') { state.journal?.learn?.('routes', true); state.journal?.open({ guide: 'routes' }); } else if (state.journal !== undefined) state.journal.open({ chapter: topic }); else showHelp(topic); };
       });
       // The storyline's pill opens its tab in the Captain's Journal.
       const storyRow = part('story-row');
@@ -98,6 +99,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       // Delegated listeners: the blocks are re-rendered as innerHTML.
       part('ship')?.addEventListener('click', (e) => {
         state.planner?.onClick(e); // Navigator's Charts, in the Shipwright row (build .205)
+        state.routesPage?.onClick(e); // the Route Book, beside them (round 8)
         const target = e.target instanceof Element ? e.target.closest('[data-voyage-action]') : null;
         if (target === null) return;
         const kind = target.dataset.kind ?? 'boat';
@@ -145,6 +147,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       });
       // Plan a voyage (build .119): src/planner.mjs draws and handles its block.
       part('plan')?.addEventListener('click', (e) => state.planner?.onClick(e));
+      part('routes')?.addEventListener('click', (e) => { if (state.routesPage?.onClick(e) === true) render(); });
       part('hold')?.addEventListener('click', (e) => {
         // The runs you carry sit under the hold (build .205): their board and plan buttons, and their "?".
         if (e.target instanceof Element && e.target.closest('[data-errands-help]') !== null) { if (state.journal !== undefined) state.journal.open({ guide: state.cargo?.count?.() === 0 ? 'board' : 'cargo' }); return; }
@@ -527,7 +530,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
   };
   /**
    * The Shipwright (build .205, the user: one folded row for what you buy): the next hull of each vessel, the brig
-   * while you have none, and Navigator's Charts. Folded, it says how many are ready to buy now.
+   * while you have none, Navigator's Charts, then the Route Book. Folded, it says how many are ready to buy now.
    */
   const shipOffers = () => {
     const api = state.ship;
@@ -543,6 +546,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     }
     const nav = state.planner?.open?.() === true && state.planner.owned?.() !== true ? state.planner.navHtml?.() ?? '' : '';
     if (nav !== '') offers.push({ html: nav, ready: state.planner.navReady?.() === true });
+    const book = state.routesPage?.bookHtml?.() ?? '';
+    if (book !== '') offers.push({ html: book, ready: state.routesPage.bookReady() });
     return offers;
   };
   const shipwrightHtml = () => {
@@ -1434,6 +1439,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const out = {};
     const plan = state.planner?.summary?.();
     out['plan-block'] = plan === undefined ? '' : [plan.name, plan.distance === undefined ? '' : t(plan.distance === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${plan.distance}` })].filter((x) => x !== '').join(' · ');
+    out['routes-block'] = state.routesPage?.sum?.() ?? '';
     const st = state.stores;
     const have = st?.enabled?.() === true ? st.stores() : undefined;
     const word = (kind) => (have[kind] <= 0 ? t('MOD_VOY_PAGE_STORES_EMPTY_WORD') : have[kind] < storesModel.LOW[kind] ? t('MOD_VOY_PAGE_STORES_LOW_WORD') : '');
@@ -1475,6 +1481,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     }
     const st = state.stores;
     const have = st?.enabled?.() === true ? st.stores() : undefined;
+    const heldRoute = folded('routes-block') ? state.routesPage?.warning?.() : undefined;
+    if (heldRoute !== undefined) warn('routes-block', heldRoute);
     if (have !== undefined && folded('stores-block')) {
       // One chip for the folded Stores (the UI/UX review, 7 Dec 2026): the first warning, the rest in its tooltip.
       const words = [];
@@ -1603,6 +1611,14 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const plan = part('plan');
     if (plan !== null && planOpen) {
       try { put(plan, state.planner.html()); } catch (e) { log('planner render failed', e); }
+    }
+    // Standing routes (round 8): there once the Route Book is owned.
+    const routesPart = part('routes');
+    if (routesPart !== null) {
+      let html = '';
+      try { html = state.routesPage?.html?.() ?? ''; } catch (e) { log('routes render failed', e); }
+      part('routes-block')?.classList.toggle('d-none', html === '');
+      put(routesPart, html);
     }
     const ship = part('ship');
     if (ship !== null && !typing(ship)) put(ship, shipHtml());
@@ -1830,7 +1846,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     try { roads = [...(state.couriers?.rows?.() ?? []).map((x) => x.line), ...(state.walks?.walking?.() ?? []).map(({ walk }) => `${walk.to} ${walk.leftText}`)].join('|'); } catch {}
     let allLogs = 0;
     try { game.firemaking.actions.forEach((a) => { if (a.log !== undefined) allLogs += game.bank.getQty(a.log); }); } catch {}
-    return `${held.length}:${held.reduce((n, e) => n + e.qty, 0)}|${sh?.q},${sh?.r},${sh?.m},${sh?.cond},${sh?.aboard}|${bg?.q},${bg?.r},${bg?.m},${bg?.cond}|${pitch === undefined ? 0 : game.bank.getQty(pitch)}|${allLogs}|${game.gp.amount}|${logs}|${p?.q},${p?.r},${p?.map?.id}|${state.compass?.owned?.()}|${state.active()}|${st?.food},${st?.fuel}|${game.bank.items.size}|${pickedQty}|${skill()?.level}|${state.stores?.night?.()}|${state.planner?.signature?.()}|${state.land?.tier?.()}|${state.land?.signOwned?.()}|${state.land?.signPoi?.()?.id}|${state.land?.signAction?.()}|${state.cargo?.count?.()}|${roads}|${typeof setLang === 'string' ? setLang : ''}`; // the language: a live switch draws the page again
+    return `${held.length}:${held.reduce((n, e) => n + e.qty, 0)}|${sh?.q},${sh?.r},${sh?.m},${sh?.cond},${sh?.aboard}|${bg?.q},${bg?.r},${bg?.m},${bg?.cond}|${pitch === undefined ? 0 : game.bank.getQty(pitch)}|${allLogs}|${game.gp.amount}|${logs}|${p?.q},${p?.r},${p?.map?.id}|${state.compass?.owned?.()}|${state.active()}|${st?.food},${st?.fuel}|${game.bank.items.size}|${pickedQty}|${skill()?.level}|${state.stores?.night?.()}|${state.planner?.signature?.()}|${state.routesPage?.signature?.()}|${state.land?.tier?.()}|${state.land?.signOwned?.()}|${state.land?.signPoi?.()?.id}|${state.land?.signAction?.()}|${state.cargo?.count?.()}|${roads}|${typeof setLang === 'string' ? setLang : ''}`; // the language: a live switch draws the page again
   };
 
   /**

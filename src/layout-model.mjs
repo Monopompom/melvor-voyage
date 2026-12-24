@@ -11,7 +11,8 @@
 // the plan and the crew on the left, the stores, the hold and the ship on the right; the hold and the ship start folded
 // (their title rows say what they hold).
 // Encounters (4.33, slice 3): the Deck block, under the ship, folded (build .452, the user).
-export const DEFAULT = Object.freeze({ top: [], left: ['plan-block', 'crew-block'], right: ['stores-block', 'hold-block', 'ship-block', 'deck-block'], bottom: [] });
+// Standing routes (round 8): under the plan, there once the Route Book is owned.
+export const DEFAULT = Object.freeze({ top: [], left: ['plan-block', 'routes-block', 'crew-block'], right: ['stores-block', 'hold-block', 'ship-block', 'deck-block'], bottom: [] });
 export const DEFAULT_FOLDED = Object.freeze(['hold-block', 'ship-block', 'deck-block']);
 export const BLOCKS = [...DEFAULT.left, ...DEFAULT.right];
 /** Every place a block can sit, in page order; SIDES are the two half-width columns. */
@@ -63,14 +64,18 @@ export function setFolded(layout, id, folded) {
 
 /**
  * The phone's single column (build .367): the two columns taken in turn, left then right, so the blocks come by weight
- * (Plan, Stores, Crew, Hold, Ship by default); the row above first, the row below last.
+ * (Plan, Stores, Crew, Hold, Ship by default); the row above first, the row below last. The routes take no turn of their
+ * own: they come right after the block above them, so a page without them yet keeps its order.
  */
 export function phoneOrder(layout) {
   const out = [...layout.top];
-  for (let i = 0; i < Math.max(layout.left.length, layout.right.length); i++) {
-    if (layout.left[i] !== undefined) out.push(layout.left[i]);
-    if (layout.right[i] !== undefined) out.push(layout.right[i]);
-  }
+  const turns = (col) => layout[col].reduce((all, id, i) => {
+    if (id === 'routes-block' && i > 0) all[all.length - 1].push(id);
+    else all.push([id]);
+    return all;
+  }, []);
+  const [left, right] = SIDES.map(turns);
+  for (let i = 0; i < Math.max(left.length, right.length); i++) out.push(...(left[i] ?? []), ...(right[i] ?? []));
   return [...out, ...layout.bottom];
 }
 

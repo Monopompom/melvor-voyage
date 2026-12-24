@@ -787,6 +787,21 @@ export function install(ctx, { state, terrainMod, rules, model, journalModel: jm
       if (f === undefined) return 'treasure maps not loaded';
       return typeof f[what] === 'function' ? f[what](...args) : 'list, give, answer, done or guard';
     },
+    /**
+     * Standing routes: routes('book') owns the Route Book, routes('unbook') takes it back with every route, routes('due')
+     * ends the stay or wait now, routes('tick') runs the route's tick, routes() shows the record; `api` is the module.
+     */
+    routes(what) {
+      const rec = state.voyageSkill?.()?.record?.routes;
+      if (state.routes === undefined || rec === undefined) return 'routes not loaded';
+      if (what === 'api') return state.routes;
+      if (what === 'state') return state;
+      if (what === 'book') rec.owned = true;
+      else if (what === 'unbook') { rec.owned = false; rec.list = []; rec.run = null; }
+      else if (what === 'due' && rec.run !== null) rec.run.until = state.gameNow();
+      else if (what === 'tick') for (let i = 0; i < 20; i++) state.routes.tick();
+      return JSON.parse(JSON.stringify(rec));
+    },
     /** What the stuck-game watchdog knows: loop state, who stopped the loop last, recent errors. */
     watchdog() { return watchdog.report(); },
     state,

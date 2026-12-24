@@ -874,3 +874,6 @@ export function previewRoute(stops, { stopHex, standOn, road, packet }) {
   }
   return { legs, ms: total, fares, noRoad: legs.some((l) => l.state === 'noRoad'), lines };
 }
+
+/** What several couriers brought while you were away, as one ({ trips, items, fares } each). */
+export const sumTallies = (list) => list.reduce((a, x) => ({ trips: a.trips + x.trips, items: a.items + x.items, fares: a.fares + x.fares }), { trips: 0, items: 0, fares: 0 });

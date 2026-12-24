@@ -226,7 +226,7 @@ test('cargo, markets, notices and planning live in the Guide, written at their f
     assert.ok(!JOURNAL_CHAPTERS.includes(id), id);
     assert.equal(JOURNAL_WRITTEN[id], undefined, id);
   }
-  assert.deepEqual(Object.keys(JOURNAL_GUIDE_SECTIONS).sort(), ['board', 'cargo', 'market', 'planning', 'rumour']);
+  assert.deepEqual(Object.keys(JOURNAL_GUIDE_SECTIONS).sort(), ['board', 'cargo', 'market', 'planning', 'routes', 'rumour']);
   for (const id of Object.keys(JOURNAL_GUIDE_SECTIONS)) assert.ok(JOURNAL_GUIDES.includes(id), id);
   // Every section of the old notices chapter lands on exactly one page.
   const notices = Object.values(JOURNAL_GUIDE_SECTIONS).filter((g) => g.from === 'NOTICES').flatMap((g) => g.sections).sort();

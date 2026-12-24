@@ -96,3 +96,10 @@ test('the locker is refused by the crates the hold really has, the skill tree\'s
   const s = setup({ hull: 'brig', fit: ['locker', null], hold: hold(plain - F.LOCKER.crates) });
   assert.equal(s.state.hold.slotsWith('ship', ['locker', null]), plain - F.LOCKER.crates);
 });
+
+test('the time left in a refusal never breaks over two lines', () => {
+  const s = setup({ hull: 'galleon' });
+  s.state.clock = { duration: () => '8h 58m', running: () => false };
+  s.api.begin('ship', 0, F.FITTING_IDS.find((x) => F.fitsHull(x, 'galleon')));
+  assert.match(s.api.placeWhy('ship', 1), /FIT_WHY_BUSY.*"left":"8h\u00a058m"/);
+});

@@ -98,6 +98,7 @@ export const JOURNAL_GUIDE_SECTIONS = {
   market: { from: 'MARKETS', sections: ['PRICES', 'LEARN'] },
   rumour: { from: 'NOTICES', sections: ['RUMOURS'] },
   planning: { from: 'PLANNING', sections: ['WHERE', 'PREFER', 'STOPS', 'CHARTS'], points: false },
+  routes: { from: 'ROUTES', sections: ['BOOK', 'SET', 'RUN', 'HELD', 'NEVER'], points: false },
 };
 
 /**

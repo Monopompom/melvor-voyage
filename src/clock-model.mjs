@@ -53,6 +53,8 @@ export function stepMs(step, { hullOf = () => undefined, mountSpeed = 1, slowOf 
 
 /** Whole ticks for `ms`, at least one. */
 export const ticksOf = (ms) => Math.max(1, Math.round(ms / TICK_MS));
+/** The hexes a step covers: one, but a fast-travel hop its straight-line length (it is timed and paid by it). */
+export const stepHexes = (s) => (s?.fastTravel === true ? Math.max(1, Math.round((s.hop > 0 ? s.hop : s.dist) || 1)) : 1);
 /** A step sailed (a sea hex or a fast-travel hop): the wind's to time. */
 export const isSailed = (step) => step != null && (step.fastTravel === true || step.sea === true || SEA_CLASSES.includes(step.cls));
 /**
@@ -252,6 +254,8 @@ export function cleanVoyage(v) {
     // voyage sails on.
     // A band met holds the voyage (encounters.mjs keeps the fight in the save's enc); 1 while it waits.
     ...(v.enc === 1 ? { enc: 1 } : {}),
+    // A standing route's leg (routes.mjs): it files no receipt, and what follows its arrival is the route's.
+    ...(v.rt === 1 ? { rt: 1 } : {}),
     // The walk index where a stowaway climbs out (events-model stowawayAt), until it does.
     ...(isInt(v.stw) && v.stw > at && v.stw < walk.length ? { stw: v.stw } : {}),
     // The terms it set off with (round 7): each vessel's fittings and the duties worked, { boat?, ship? }, checked by

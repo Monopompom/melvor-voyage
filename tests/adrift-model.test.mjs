@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   RESCUES, TOW_KINDS, DRIFT_MS, TOW_MS, FISHER_MS, pickRescue, rescueOf, rescueChance, causeOf, driftIndex, driftTarget, towPrice, seaWay,
-  pushyTake, noodleSpots, cleanAdrift, cleanAdriftEnd, RATION_HP,
+  pushyTake, noodleSpots, cleanAdrift, cleanAdriftEnd, RATION_HP, awayParts,
 } from '../src/adrift-model.mjs';
 import { RATION_HP as STORES_RATION } from '../src/stores-model.mjs';
 import { seaIndex, isSea, isPlace, isPort, hexDist } from '../src/ship-model.mjs';
@@ -184,4 +184,12 @@ test('cleanAdrift keeps the Abyss as the spell\'s map, and nothing else', () => 
   assert.equal(cleanAdrift({ q: 1, r: 2, m: 'abyss' }).m, 'abyss');
   assert.equal('m' in cleanAdrift({ q: 1, r: 2 }), false);
   assert.equal('m' in cleanAdrift({ q: 1, r: 2, m: 'moon' }), false);
+});
+
+test('awayParts: still adrift is one line; one over by now says how it began, and how far only without a landfall', () => {
+  assert.deepEqual(awayParts({ still: true, began: true, ended: false, drifted: 2 }), { still: true, began: false, drifted: false });
+  assert.deepEqual(awayParts({ still: false, began: true, ended: true, drifted: 2 }), { still: false, began: true, drifted: false });
+  assert.deepEqual(awayParts({ still: false, began: false, ended: true, drifted: 2 }), { still: false, began: false, drifted: false });
+  assert.deepEqual(awayParts({ still: false, began: false, ended: false, drifted: 1 }), { still: false, began: false, drifted: true });
+  assert.deepEqual(awayParts({ still: false, began: false, ended: false, drifted: 0 }), { still: false, began: false, drifted: false });
 });

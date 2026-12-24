@@ -32,7 +32,8 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   /** The map a courier walks: its record's, else where the Folk is (your map while it is with you). */
   const courierMap = (id) => {
     const c = couriers()?.[id];
-    if (c !== undefined) return M.mapOf(c);
+    // A deleted route binds no one once its courier is off its packet: the next one starts where the Folk stands.
+    if (c !== undefined && (c.retired !== true || c.crossing !== undefined)) return M.mapOf(c);
     const f = folksApi()?.folkById(id);
     if (f === undefined) return undefined;
     return f.travel === 'with' ? state.mapM?.() : mapOf(f.place);
@@ -687,10 +688,10 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     return t('MOD_VOY_ROUTE_TOO_FAR', { name: f.name });
   };
 
-  // ---- Welcome Back: one line a courier, under the game's own -----------------------------------------------------
+  // ---- Welcome Back: one line, under the game's own: the courier by name, or all of them summed ----------------------
   /** One courier's line, as html: its trips to the bank, the items, the fares. Undefined for a Folk that is gone. */
-  const tallyLine = (id, x, plain = false) => {
-    const name = folksApi()?.folkById(id)?.name;
+  const tallyLine = (id, x, plain = false) => sumLine(folksApi()?.folkById(id)?.name, x, plain);
+  const sumLine = (name, x, plain = false) => {
     if (name === undefined) return undefined;
     const media = esc(ctx.getResourceUrl('assets/couriers_licence.webp'));
     const good = (s) => `<span class="text-success">${esc(s)}</span>`;
@@ -706,17 +707,16 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   try {
     ctx.patch(OfflineProgressElement, 'setMessages').after(function () {
       try {
-        const lines = [...awayTally].slice(0, 12);
+        const all = [...awayTally];
         awayTally.clear();
-        if (lines.length === 0 || this.messageContainer == null) return;
-        for (const [id, x] of lines) {
-          const html = tallyLine(id, x);
-          if (html === undefined) continue;
-          const h = document.createElement('h5');
-          h.className = 'font-w600 mb-1';
-          h.innerHTML = html;
-          this.messageContainer.append(h);
-        }
+        if (all.length === 0 || this.messageContainer == null) return;
+        const sum = M.sumTallies(all.map(([, x]) => x));
+        const html = all.length === 1 ? tallyLine(...all[0]) : sumLine(t('MOD_VOY_COURIER_HEAD'), sum);
+        if (html === undefined) return;
+        const h = document.createElement('h5');
+        h.className = 'font-w600 mb-1';
+        h.innerHTML = html;
+        this.messageContainer.append(h);
       } catch (e) { log('courier offline lines failed', e); }
     });
   } catch (e) { log('courier offline summary not patched', e); }
@@ -738,11 +738,13 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   // ---- on and off the job --------------------------------------------------------------------------------------------
   const startDuty = (a, folk) => {
     const list = couriers();
-    const was = list?.[folk.id];
+    let was = list?.[folk.id];
     // A packet it was on has come in meanwhile: it starts from the far shore, on its route's map.
     const from = was?.crossing !== undefined ? tag(was.crossing.to, M.mapOf(was)) : folk.travel === 'with' ? state.position() : folk.place;
     if (from == null) return;
     const m = mapOf(from);
+    // What a deleted route on the other map left is over: it doesn't keep the Folk off the job here.
+    if (was?.retired === true && was.crossing === undefined && M.mapOf(was) !== m) { delete list[folk.id]; was = undefined; }
     // Given the job on the Abyss with a Worker Folks that keeps no map there, or away from its route's map (its refusal
     // should have stopped both): it stays as it is, off the job, and its place never crosses the portal.
     if ((m === 'abyss' && !mapsOk()) || (was !== undefined && M.mapOf(was) !== m)) {

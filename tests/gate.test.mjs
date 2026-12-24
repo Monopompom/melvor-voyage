@@ -48,6 +48,39 @@ test('an abyssal level gained adds its trees to the places the compass looks for
   assert.ok(state.skillTargets(ID).length > before);
 });
 
+test('a Folk is let work by the realm of what is picked, not the realm its skill page shows', () => {
+  const guards = {};
+  const smithing = { id: 'melvorD:Smithing', name: 'Smithing', getRealmOptions: () => ['world', 'abyss'] };
+  globalThis.game = { skills: { getObjectByID: () => smithing } };
+  globalThis.getLangString = (k) => k;
+  globalThis.templateLangString = (k) => k;
+  const state = {
+    zoneTable, terrain, abyssActionIds: new Set(), active: () => true, settings: { zones: () => true }, listeners: [],
+    position: () => terrain.get(6, 15), mOf: () => 'abyss', recordAt: (h) => h, folksMapOk: () => true,
+    folksApi: () => ({ registerGuard: (what, fn) => { guards[what] = fn; } }),
+    abyss: { here: () => 'abyss', names: () => ({ home: 'Melvor' }), abyssRealm: (r) => r === 'abyss', mapOfAction: (a) => a.realm, mapOfSkill: (s) => s.currentRealm },
+    ruleOpts: () => ({ strictness: 'strict', neighbours: (r) => terrain.neighbours(r.q, r.r) }),
+  };
+  const noop = () => {};
+  const { warn, error } = console;
+  console.warn = noop;
+  console.error = noop; // the other mods-loaded steps want the game's own classes
+  try {
+    install({ patch: () => ({ before: noop, after: noop, replace: noop }), onModsLoaded: (f) => { try { f(); } catch {} }, onInterfaceReady: noop, onCharacterLoaded: noop }, { state, rules: { ...rules, isGated: () => false }, terrainMod, zones, helpLayout: {}, log: noop });
+  } finally { console.warn = warn; console.error = error; }
+  const folk = { id: 'f1', name: 'Ada', travel: 'stay', place: terrain.get(6, 15) };
+  const ask = (page, picked) => {
+    const skill = { ...smithing, currentRealm: page, activeRecipe: picked === undefined ? undefined : { id: 'x', realm: picked } };
+    game.skills.getObjectByID = () => skill;
+    return guards.work({ folk, skillId: skill.id, skill })?.reason;
+  };
+  assert.match(ask('abyss', 'world') ?? 'let through', /FOLK_AWAY_WORLD/);
+  assert.equal(ask('world', 'abyss'), undefined);
+  assert.equal(ask('abyss', 'abyss'), undefined);
+  // Nothing picked yet: the page's realm speaks.
+  assert.match(ask('world') ?? 'let through', /FOLK_AWAY_WORLD/);
+});
+
 test('actionReach names the level still short, the ordinary one first', () => {
   const skill = { level: 50, abyssalLevel: 10 };
   assert.deepEqual(actionReach({ level: 60, abyssalLevel: 20 }, skill), { ok: false, level: 60, abyssal: false });

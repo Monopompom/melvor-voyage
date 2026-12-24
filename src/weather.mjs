@@ -322,7 +322,16 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
 
   // ---- telling ---------------------------------------------------------------------------------------------------------
   let away = [];
-  const tellAway = (html) => { if (away.length < 8) away.push(html); };
+  /**
+   * `first`: ahead of the others, and never dropped for want of room (a standing route's one line). `key`: a line that
+   * takes the place of the one told before under the same key (a running sum).
+   */
+  const tellAway = (html, { first = false, key } = {}) => {
+    const old = key === undefined ? -1 : away.findIndex((x) => x.key === key);
+    if (old >= 0) away[old] = { html, key };
+    else if (first) away.unshift({ html, key });
+    else if (away.length < 8) away.push({ html, key });
+  };
   const icon = (o) => { const m = seasonMedia(o); return m ? `<img class="skill-icon-xs mr-1" src="${esc(m)}" alt="">` : ''; };
   const info = (s) => `<span class="text-info">${esc(s)}</span>`;
   // Each message its own key: the game stacks notifications of one key and shows only the latest text (build .289).
@@ -441,7 +450,7 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
   const awayStorm = () => (stormAway ??= { hexes: 0, wear: 0, pushes: 0, lying: {} });
   /** What this catch-up has to tell (the season lines, then the storms'), emptied as it is read. */
   function takeAway() {
-    const lines = away;
+    const lines = away.map((x) => x.html);
     away = [];
     const a = stormAway;
     stormAway = undefined;

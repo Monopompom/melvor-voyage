@@ -149,6 +149,12 @@
             },
             {
               "type": "Custom",
+              "level": 85,
+              "name": "Route Book: Sold at ports",
+              "media": "assets/route_book.webp"
+            },
+            {
+              "type": "Custom",
               "level": 90,
               "name": "Outposts: One more tent at a time",
               "media": "assets/tent.webp"
