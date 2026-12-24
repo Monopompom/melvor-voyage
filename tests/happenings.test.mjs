@@ -144,6 +144,24 @@ test('news reaches you half an hour of game time a hex away, only from markets y
   knownIds = ['Port', 'City'];
 });
 
+test('news told in Welcome Back is not told again after a reload', () => {
+  const s = slot();
+  const saved = JSON.stringify({ at: s, live: [{ id: `${s}:shortage`, kind: 'shortage', slot: s, start: now - HOUR, end: now - HOUR + H.SHORTAGE_MS, market: 'Port', item: 'Logs', want: 1000, sold: 0 }], told: {} });
+  // A page load: a module with nothing read yet, over the save. Welcome Back is the first to ask for the news.
+  const load = (text) => {
+    const rec = { happen: JSON.parse(text) };
+    const own = {};
+    install({ ...ctx, patch: (_cls, m) => ({ after: (fn) => { own[m] = fn; } }) }, { state: { ...state, voyageSkill: () => ({ record: rec }) }, H, terrainMod, helpLayout, shortNumber: (n) => `${n}`, log: () => {} });
+    const box = { messageContainer: { lines: [], append(h) { this.lines.push(h.innerHTML); } } };
+    own.setMessages.call(box);
+    return { lines: box.messageContainer.lines, text: JSON.stringify(rec.happen) };
+  };
+  const first = load(saved);
+  assert.ok(first.lines.length > 0, 'told the first time');
+  assert.equal(JSON.parse(first.text).told[`${s}:shortage`], true, 'and noted in the save');
+  assert.equal(load(first.text).lines.length, 0, 'not told again');
+});
+
 test('off (dormant) nothing changes a price', () => {
   state.mode = 'dormant';
   record.happen = { ...record.happen };

@@ -417,12 +417,14 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
   // The happenings on that you would have heard of while away, AWAY_MAX at most, each told once: the headline only, the
   // terms are in Places and at the market.
   const awayLines = () => {
+    // The news first: the first read after a page load puts a new `happen` in the save, and a note on the old one is lost.
+    const news = heard();
     const d = data();
     if (d === undefined) return [];
     const { now } = current();
-    const fresh = heard().filter((x) => d.told[x.h.id] !== true).slice(0, AWAY_MAX);
+    const fresh = news.filter((x) => d.told[x.h.id] !== true).slice(0, AWAY_MAX);
     if (fresh.length === 0) return [];
-    const live = new Set(heard().map((x) => x.h.id));
+    const live = new Set(news.map((x) => x.h.id));
     d.told = Object.fromEntries([...Object.keys(d.told).filter((id) => live.has(id)), ...fresh.map((x) => x.h.id)].map((id) => [id, true]));
     return fresh.map((x) => {
       const media = mediaOf(x.h);
