@@ -369,6 +369,30 @@ export function goesOn(now, then) {
   const hexes = (r) => count(r?.landHexes) + count(r?.waterHexes);
   return (now?.boat != null || now?.ship != null) && hexes(now) >= hexes(then);
 }
+/**
+ * Whether the record now is the backup's own, played on, rather than one begun anew after a loss: both carry the same
+ * roll seed (the wind's, or the story's while no wind was rolled). Older records with neither can't be told apart.
+ */
+export function sameGame(now, then) {
+  const wind = count(now?.wind);
+  if (wind > 0 || count(then?.wind) > 0) return wind === count(then?.wind);
+  const story = count(now?.story?.seed);
+  return story > 0 && story === count(then?.story?.seed);
+}
+/** `record` with up to `short` { item id: n } fittings out of its slots and its change under way: they are gone since. */
+function withoutFittings(record, short, itemOf) {
+  const left = { ...short };
+  const spare = (f) => {
+    const id = typeof f === 'string' ? itemOf?.(f) : undefined;
+    if (id === undefined || !(left[id] > 0)) return f;
+    left[id] -= 1;
+    return null;
+  };
+  const out = { ...record };
+  for (const v of VESSELS) if (Array.isArray(record[v]?.fit)) out[v] = { ...record[v], fit: record[v].fit.map(spare) };
+  if (isObj(out.swap) && (spare(out.swap.id) !== out.swap.id || spare(out.swap.out) !== out.swap.out)) out.swap = null;
+  return out;
+}
 /** `record` with its loose hold items set to `want` { id: qty }: less leaves the holds, more joins the first vessel's. */
 function withLoose(record, want) {
   const left = { ...want };
@@ -428,6 +452,62 @@ function withProvisions(record, now) {
     outposts: Object.fromEntries(Object.entries(back.outposts).map(([key, o]) => [key, tents[key] ?? { ...o, food: 0, fuel: 0 }])),
     couriers: Object.fromEntries(Object.entries(back.couriers).map(([id, c]) => [id, isObj(c) ? { ...c, pack: roads[id]?.pack ?? { food: 0, fuel: 0 } } : c])),
   };
+}
+
+/** What brings a time on the game clock of `now` over to the restored record's; a backup from before that clock takes `now`'s. */
+const clockBack = (record, now) => (count(record?.gameMs) > 0 ? count(record.gameMs) - count(now?.gameMs) : 0);
+/** The hulls from the smallest up: a restore never leaves you a smaller one than you have. */
+const HULL_RANK = ['dinghy', 'longboat', 'brig', 'galleon', 'clipper'];
+/**
+ * `record` with the vessels of `now` where they are more: one bought since the backup stays where it lies, its hold and
+ * slots empty (restorePlan moves what was in them to the bank), and a hull rebuilt since stays the bigger one. A repair
+ * paid for since stays too, done or under way: its time left goes over to the backup's game clock.
+ */
+function withVessels(record, now) {
+  const out = { ...record };
+  const back = clockBack(record, now);
+  const yard = (v) => (isObj(v.careen) ? { careen: { ...v.careen, at: v.careen.at + back, until: v.careen.until + back } } : {});
+  const mends = (v) => Math.max(count(v.cond), isObj(v.careen) ? count(v.careen.to) : 0);
+  for (const v of VESSELS) {
+    if (!isObj(now?.[v])) continue;
+    if (!isObj(record[v])) { out[v] = { ...now[v], ...yard(now[v]), hold: [], fit: [] }; continue; }
+    if (HULL_RANK.indexOf(now[v].hull) > HULL_RANK.indexOf(record[v].hull)) out[v] = { ...out[v], hull: now[v].hull };
+    if (mends(now[v]) > mends(record[v])) {
+      const { careen: _old, ...rest } = out[v];
+      out[v] = { ...rest, cond: now[v].cond, ...yard(now[v]) };
+    }
+  }
+  return out;
+}
+
+/**
+ * `record` with what `now` has paid for or been paid once, which only the record knows of: Navigator's Charts, the Route
+ * Book, bought and won cards, charts read, treasure maps, the story's steps and the one-time gifts. While the game goes on,
+ * the backup's would take a purchase away, or pay a prize again. A dig under way keeps the time it has left on the
+ * backup's game clock.
+ */
+function withPaid(record, now) {
+  const part = (r, k) => (isObj(r?.[k]) ? r[k] : {});
+  const [enc, encNow, journal, journalNow] = [part(record, 'enc'), part(now, 'enc'), part(record, 'journal'), part(now, 'journal')];
+  const owned = { ...part(enc, 'owned') };
+  for (const [id, n] of Object.entries(part(encNow, 'owned'))) owned[id] = Math.max(count(owned[id]), count(n));
+  const out = {
+    ...record,
+    navigator: record.navigator === true || now?.navigator === true,
+    kitGiven: record.kitGiven === true || now?.kitGiven === true,
+    // Each new plan of the skill tree costs more than the last: the higher count, or the next would be cheap again.
+    replans: Math.max(count(record.replans), count(now?.replans)),
+    routes: { ...part(record, 'routes'), owned: part(record, 'routes').owned === true || part(now, 'routes').owned === true },
+    enc: { ...enc, owned, trophies: { ...part(enc, 'trophies'), ...part(encNow, 'trophies') } },
+    journal: { ...journal, golbin: journal.golbin === true || journalNow.golbin === true, freeUsed: Math.max(count(journal.freeUsed), count(journalNow.freeUsed)), charted: journalNow.charted ?? journal.charted },
+  };
+  for (const k of ['charted', 'chartedBy', 'maps', 'story']) if (now?.[k] !== undefined) out[k] = now[k];
+  if (isObj(out.maps?.dig)) {
+    const back = clockBack(record, now);
+    out.maps = { ...out.maps, dig: { ...out.maps.dig, start: out.maps.dig.start + back, end: out.maps.dig.end + back } };
+  }
+  if (!(count(record.gameMs) > 0) && count(now?.gameMs) > 0) out.gameMs = now.gameMs;
+  return out;
 }
 
 // ---- what Folks hold, and the cairns ------------------------------------------------------------------------------------
@@ -514,14 +594,16 @@ export function cairnPlan(then, now, { live, folks }) {
 /**
  * What a restore does to the bank, the holds and the shop. Nothing is doubled and nothing you have is lost:
  * - Voyage's own items (the bank, the holds and the fittings together) end at the backup's count, or at what there is
- *   now when that is more.
+ *   now when that is more. While the backup's own game goes on (sameGame) they are only moved, like the game's: what was
+ *   read, spent or sold since has been paid for, and a restore brings none of it back.
  * - The game's own items are only moved. While the game goes on from the backup, a hold fills from what the bank and the
  *   holds have now, and what was stowed since goes to the bank. When Voyage was lost (`have.lost`, or the game now
  *   doesn't go on from it) the holds come back in full; only what was taken out of them since goes from the bank, as
  *   far as `held` tells it from what was found since.
  * - Each purchase is at least the backup's count.
  * - While the game goes on, cargo runs, packed cargo and the notice taken stay as they are now (withHarbour), and so do
- *   the food and fuel in your stores, the tents and the couriers' packs (withProvisions).
+ *   the food and fuel in your stores, the tents and the couriers' packs (withProvisions). A vessel bought or rebuilt
+ *   since stays (withVessels), and so does what was paid for or paid out once (withPaid).
  * - The cairns are cairnPlan's. What one of a Folk that comes back holds goes to the bank and your purse, less what the
  *   Folk brings back with it; so do goods stowed in a hold since that a Folk brings back.
  *
@@ -533,21 +615,24 @@ export function cairnPlan(then, now, { live, folks }) {
  * with its holds and cairns settled }.
  */
 export function restorePlan(backup, have = {}) {
+  const live = have.lost !== true && goesOn(have.record, have.after);
+  const same = live && sameGame(have.record, have.after);
+  const after = live && isObj(have.after) ? withVessels(have.after, have.record) : have.after;
   const now = { items: isObj(have.items) ? have.items : {}, buys: isObj(have.buys) ? have.buys : {} };
   const bankOf = (id) => (id in now.items || have.bankOf === undefined ? count(now.items[id]) : count(have.bankOf(id)));
-  const then = looseIn(have.after);
+  const then = looseIn(after);
   const held = looseIn(have.record);
-  const fitThen = fitted(have.after, have.fitItem);
+  const fitThen = fitted(after, have.fitItem);
   const fitNow = fitted(have.record, have.fitItem);
-  const live = have.lost !== true && goesOn(have.record, have.after);
   const want = { ...then };
-  const cairns = cairnPlan(have.after, have.record, { live, folks: have.crew?.folks });
+  const cairns = cairnPlan(after, have.record, { live, folks: have.crew?.folks });
   const shut = {};
   const purse = {};
   for (const c of [...cairns.back, ...cairns.emptied]) { addUp(shut, c.items, 'qty'); addUp(purse, c.purse, 'amount'); }
   const add = [];
   const take = [];
   const gone = [];
+  const noFit = {};
   for (const id of new Set([...Object.keys(backup.items), ...Object.keys(then), ...Object.keys(held), ...Object.keys(fitThen), ...Object.keys(fitNow), ...Object.keys(shut)])) {
     const inThen = then[id] ?? 0;
     const inNow = held[id] ?? 0;
@@ -561,7 +646,15 @@ export function restorePlan(backup, have = {}) {
     const gained = count(bank + inNow - count(have.crew?.was?.[id]) - inThen);
     const all = bank + inNow + inCairns - fromCairns - Math.min(inNow, made - fromCairns, gained);
     let to;
-    if (id.startsWith('voyage:')) {
+    if (same && id.startsWith('voyage:')) {
+      // The tents stay pitched as the backup has them; a fitting or hold goods sold or used up since don't come back.
+      const total = all + (fitNow[id] ?? 0);
+      const fit = id === TENT ? fitThen[id] ?? 0 : Math.min(fitThen[id] ?? 0, total);
+      if (fit < (fitThen[id] ?? 0)) noFit[id] = fitThen[id] - fit;
+      want[id] = Math.max(0, Math.min(inThen, total - fit));
+      if (want[id] + fit < inThen + (fitThen[id] ?? 0)) gone.push([id, inThen + (fitThen[id] ?? 0) - want[id] - fit]);
+      to = Math.max(0, total - fit - want[id]);
+    } else if (id.startsWith('voyage:')) {
       to = Math.max(all + (fitNow[id] ?? 0), count(backup.items[id]) + inThen + (fitThen[id] ?? 0)) - inThen - (fitThen[id] ?? 0);
     } else if (live) {
       want[id] = Math.min(inThen, all);
@@ -578,8 +671,8 @@ export function restorePlan(backup, have = {}) {
   const buys = [];
   for (const [id, n] of Object.entries(backup.buys)) if (n > count(now.buys[id])) buys.push([id, n]);
   const coins = Object.entries(purse).map(([id, n]) => [id, n - Math.min(n, count(have.crew?.madeCoins?.[id]))]).filter(([, n]) => n > 0);
-  const settled = isObj(have.after) ? { ...withLoose(have.after, want), cairns: cairns.cairns } : have.after;
-  const record = live && isObj(settled) ? withProvisions(withHarbour(settled, have.record), have.record) : settled;
+  const settled = isObj(after) ? { ...withoutFittings(withLoose(after, want), noFit, have.fitItem), cairns: cairns.cairns } : after;
+  const record = live && isObj(settled) ? withPaid(withProvisions(withHarbour(settled, have.record), have.record), have.record) : settled;
   return { add, take, gone, buys, coins, cairns: { done: cairns.done, back: cairns.back }, record };
 }
 

@@ -585,7 +585,8 @@ export function roadToStop(from, hex, { ground, findAny, distance, neighbours })
  * Where no road goes, `packet(from, hex)` may offer a crossing ({ to, hexes, ms, fare }) and `board(boat)` pays for it
  * (false: it can't). After a bank stop `pack(courier)` packs the road food: the new pack, or undefined when the bank or
  * the place is short, and `eat(pack, step)` takes each hex walked out of it. `wait` is 'noRoad' when no stop can be reached, 'fare' (with `fare`) or 'food' when it stands
- * waiting for those, 'standing' when it did every stop in this look without walking a hex or sailing (all its stops are
+ * waiting for those, 'bank' when a bank stop took nothing off a full load (no bank slot free): it unloads there again
+ * before it goes on, 'standing' when it did every stop in this look without walking a hex or sailing (all its stops are
  * within reach of where it stands: going round again every look would only redo the same stops); `done` true when a
  * deleted route's courier has unloaded.
  */
@@ -709,6 +710,8 @@ function walkRoute(start, total, { stopHex, road, visit, distance, packet, board
     clock.noted = total - left;
     const { full = false, carried } = visit(stop, hexOf(c)) ?? {};
     if (retired) return { courier: c, entered, wait: '', done: true };
+    // Full still: every other stop would only send it back here, its wage and fares running.
+    if (stop.kind === 'bank' && full) return { courier: { ...c, from: hexOf(c), road: [], reached: 0, into: 0 }, entered, wait: 'bank', done: false };
     c = noteStop(c, afterStop(c, { full, isLive, distance, wayMs }), carried);
     if (stop.kind === 'bank' && pack !== undefined) c = { ...c, packing: true };
   }

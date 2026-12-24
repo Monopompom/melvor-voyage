@@ -1211,13 +1211,19 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   // unplaced area. Strict and Relaxed alike. The game itself lists a dig site only once its POI is discovered.
   const ARCHAEOLOGY = rules.ARCHAEOLOGY_ID;
   const warnedUndug = new Set();
-  /** The table hex of a dig site's POI, as a list: empty when the site or its POI is not on the map. */
+  /**
+   * The table hex of a dig site's POI, as a list: empty when the site or its POI is not on the map. Looked up in the
+   * world map's table, whichever map you are on: every dig site is there, none in the Abyss.
+   */
   const digPlaces = (site) => {
     const name = site?.poi?.localID;
-    const rec = typeof name === 'string' ? state.terrain?.poi(name) : undefined;
+    const rec = typeof name === 'string' ? (state.terrain?.for?.(undefined) ?? state.terrain)?.poi(name) : undefined;
     return rec === undefined ? [] : [rec];
   };
-  /** undefined when the site may be dug from `pos` (or the gate is off); otherwise { pos, rec, site, nearest }. */
+  /**
+   * undefined when the site may be dug from `pos` (or the gate is off); otherwise { pos, rec, site, nearest }, or with
+   * `away` 'world' when `pos` is in the Abyss.
+   */
   const digLockedAt = (site, pos) => {
     if (!on() || site === undefined || site === null || pos === undefined || pos === null) return undefined;
     const res = rules.digAllowedAt(digPlaces(site), pos, knownPlace);
@@ -1225,6 +1231,8 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       if (!warnedUndug.has(site.id)) { warnedUndug.add(site.id); log(`dig site ${site.id} is not placed on the map: dug anywhere`); }
       return undefined;
     }
+    // The same numbers in the Abyss are another place.
+    if (state.mOf?.(pos) === 'abyss') return { pos, rec: state.recordAt(pos), site, away: 'world' };
     return res.allowed ? undefined : { pos, rec: state.recordAt(pos), site, nearest: res.nearest };
   };
   /** digLockedAt your hex, or for a dig a Folk would do, where it stands ({ ..., folk }), as lockedFor judges a skill. */
@@ -1245,6 +1253,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   /** The nearest known POI of a dig site the game lists for you: { hex, distance, site }, or undefined. */
   const digNearest = (pos, sites = openDigSites()) => {
     let best;
+    if (state.mOf?.(pos) === 'abyss') return undefined;
     for (const site of sites) {
       for (const h of digPlaces(site)) {
         if (!knownPlace(h)) continue;
@@ -1255,8 +1264,14 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     return best;
   };
   const folkDigText = (site, { folk }) => line('MOD_VOY_FOLK_DIG_NEEDS', { name: esc(folk.name), site: esc(site.name ?? site.id) }).text;
-  const showLockedDig = (site, { pos, nearest }) => {
+  const showLockedDig = (site, { pos, nearest, away }) => {
     const name = site.name ?? site.id;
+    if (away !== undefined) {
+      log(`refused digging ${site.id}: it is on the other map (${away})`);
+      modal(helpLayout.marked(templateLangString, 'MOD_VOY_GATE_AREA_TITLE', {}, { name: helpLayout.titleName(name) }), site.media, describeAway(name, away, pos).lines,
+        { guide: 'dig', plan: () => state.planner?.forAction(ARCHAEOLOGY, site, digPlaces(site).filter(knownPlace)) });
+      return;
+    }
     const lines = [line('MOD_VOY_GATE_DIG_STAND', { name: esc(name) })];
     const others = digSitesAt(pos);
     if (others.length > 0) lines.push(line('MOD_VOY_GATE_DIG_HERE', { names: esc(others.map((s) => s.name).join(getLangString('MOD_VOY_GATE_LIST_SEP'))) }));
@@ -1294,6 +1309,8 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   state.digLockedHere = () => { try { return on() && game.archaeology?.isUnlocked === true && digSitesAt(state.position()).length === 0; } catch { return false; } };
   /** The nearest known dig site POI from `pos`, for the lock tooltips. */
   state.digNearest = (pos) => { try { return pos === undefined ? undefined : digNearest(pos); } catch { return undefined; } };
+  /** In the Abyss, where nothing is dug: where Archaeology is done, in plain words. Undefined on the world map. */
+  state.digAwayText = (pos) => { try { return state.mOf?.(pos) === 'abyss' ? describeAway(game.archaeology.name, 'world', pos).need : undefined; } catch { return undefined; } };
   /** Every dig site POI the game lists for you, known or not (the compass's targets). */
   state.digTargets = () => { try { return openDigSites().flatMap(digPlaces); } catch { return []; } };
   /** True when this dig site can't be dug from your hex (the ship's clock asks quietly). */
@@ -1426,7 +1443,11 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       }
       const far = farRefusal(folk);
       if (far !== undefined || action !== 'assign') return far;
-      // Picking a Folk for a skill puts it on your hex (6b), so the skill must work here.
+      // Picking a Folk for a skill puts it on your hex, as Put ashore does: never on the water, and a Folk with you not
+      // while a voyage is under way or you are adrift.
+      const ashore = skillId === null || skillId === undefined ? undefined : folk?.travel === 'with' ? state.crew?.ashoreRefusal?.() : state.crew?.waterRefusal?.();
+      if (ashore !== undefined) return { reason: ashore };
+      // The skill must work here too.
       const locked = lockedHere(skillId);
       return locked === undefined ? undefined : { reason: describe(game.skills.getObjectByID(skillId), skillId, locked).lines[0].text };
     }, (r) => abyssFolkRefusal(r) ?? yoursOnAssign(r)));
@@ -1484,6 +1505,9 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       }, 0);
     };
     for (const name of ['folkMoved', 'folkHired', 'folkFired', 'folkDied', 'folkPromoted', 'folkAssigned', 'folkStarted', 'folkStruck', 'folkReleased', 'crewChanged']) api.on(name, folksChanged);
+    // The skill pages' "Not here" badges speak of the Folk on that skill: written again once another takes it, or it moves.
+    for (const name of ['folkAssigned', 'folkFired', 'folkDied']) api.on(name, () => dimSoon());
+    api.on('folkMoved', ({ folk }) => { if (folk?.skillId != null) dimSoon(); });
     state.folksGuarded = true;
     log('hiring: Worker Folks guards registered (staff, gear, work)');
   });
@@ -1686,11 +1710,14 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
         }
       }
       const arch = game.archaeology;
-      if (arch?.isActive && game.activeAction === arch && digLockedAt(arch.currentDigSite, state.position()) !== undefined) {
+      const digLock = arch?.isActive && game.activeAction === arch ? digLockedAt(arch.currentDigSite, state.position()) : undefined;
+      if (digLock !== undefined) {
         const name = arch.currentDigSite.name ?? arch.currentDigSite.id;
         if (arch.stop()) {
           log(`stopped digging ${name} (${cause})`);
-          try { game.notifications.createErrorNotification('voyage:stopped', templateLangString(cause === 'move' ? 'MOD_VOY_GATE_DIG_STOPPED' : 'MOD_VOY_GATE_DIG_OUT_OF_REACH', { name })); } catch {}
+          const text = digLock.away !== undefined ? templateLangString('MOD_VOY_ABYSS_STOPPED_WORLD', { name, home: state.abyss?.names?.().home ?? '' })
+            : templateLangString(cause === 'move' ? 'MOD_VOY_GATE_DIG_STOPPED' : 'MOD_VOY_GATE_DIG_OUT_OF_REACH', { name });
+          try { game.notifications.createErrorNotification('voyage:stopped', text); } catch {}
         }
       }
       const cm = game.combat;

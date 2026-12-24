@@ -833,6 +833,18 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     if (state.crew?.berthRefusal?.(steps) !== undefined || state.ship?.careenRefusal?.(steps) !== undefined) return false;
     return pathRefusal(path, loads, steps) === undefined && gpOf(path) <= game.gp.amount;
   };
+  // A wait that ended while you were away, for Welcome Back: its lines, and whether the voyage set off. The game asks for
+  // the voyage's own lines only when the catch-up began on it, so a voyage begun in the middle is told from here.
+  let waitAway = { lines: [], sailed: false };
+  const tellWait = (text, kind) => {
+    if (!offlineNow()) { notify(text, kind); return; }
+    waitAway.lines.push(icon() + (kind === 'danger' ? neg(text) : esc(text)));
+  };
+  (state.awayTellers ??= []).push(() => {
+    const a = waitAway;
+    waitAway = { lines: [], sailed: false };
+    return a.sailed ? [...a.lines, ...offlineMessages()] : a.lines;
+  });
   /** Every passive tick: the clear moment has come, so set off; moved meanwhile, or a voyage begun, the wait is off. */
   const waitTick = () => {
     if (waiting === undefined && !waitingRead) readWaiting();
@@ -845,7 +857,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
     let fighting = false;
     try { fighting = game.combat?.isActive === true; } catch {}
     if (fighting) {
-      if (waiting.told !== true) { waiting.told = true; notify(t('MOD_VOY_STORM_WAIT_FIGHT', { name: waiting.name }), 'info'); }
+      if (waiting.told !== true) { waiting.told = true; tellWait(t('MOD_VOY_STORM_WAIT_FIGHT', { name: waiting.name }), 'info'); }
       return;
     }
     const w = waiting;
@@ -866,10 +878,11 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       if (w.depart?.load === true) loadHere();
       try { ok = canLeave(w.path, w.loads) && setOff({ path: w.path, name: w.name, chain: w.chain, loads: w.loads ?? [] }); } catch (e) { log('set off after the wait failed', e); }
     }
-    if (!ok) notify(t('MOD_VOY_STORM_WAIT_FAILED', { name: w.name }), 'danger');
+    if (!ok) tellWait(t('MOD_VOY_STORM_WAIT_FAILED', { name: w.name }), 'danger');
     else {
+      if (offlineNow()) waitAway.sailed = true;
       if (w.depart !== undefined) { try { state.planner?.departed?.(w.depart); } catch (e) { log('plan hand-over after the wait failed', e); } }
-      if (was !== undefined && was !== '') notify(t('MOD_VOY_STORM_WAIT_STOPPED', { name: w.name, action: was }), 'info');
+      if (was !== undefined && was !== '') tellWait(t('MOD_VOY_STORM_WAIT_STOPPED', { name: w.name, action: was }), 'info');
     }
     redrawPage();
   };

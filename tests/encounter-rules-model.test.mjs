@@ -462,3 +462,25 @@ test('back online: the fold waits while it is in the shared away popup, then a f
   assert.equal(afterOffline({ fight: {}, away: 3 }), 'open');
   assert.equal(afterOffline({}), 'none');
 });
+
+test('GP spent elsewhere since the band met you is owed: the take is what is there, the rest short', () => {
+  const band = { nerve: 100, max: 100 };
+  const m = { toll: 1000, purse: 2000, gp: 10000 };
+  const same = settle({ over: 'draw', spent: 0, grabbed: 0, band }, { ...m, live: 10000 });
+  assert.deepEqual([same.take, same.short, same.now], [1000, 0, -1000]);
+  const poor = settle({ over: 'draw', spent: 0, grabbed: 0, band }, { ...m, live: 300 });
+  assert.deepEqual([poor.take, poor.short, poor.now], [300, 700, -300]);
+  const lost = settle({ over: 'lose', spent: 100, grabbed: 50, band }, { ...m, live: 400 });
+  assert.equal(lost.stake, settle({ over: 'lose', spent: 100, grabbed: 50, band }, m).stake, 'the stake is what you carried when they met you');
+  assert.deepEqual([lost.take, lost.take + lost.short, lost.now], [250, lost.stake, -400]);
+  const rich = settle({ over: 'draw', spent: 0, grabbed: 0, band }, { ...m, gp: 500, live: 99999 });
+  assert.deepEqual([rich.take, rich.short], [500, 500], 'nor more than you carried then');
+  // What they grab is no more than was still there: a loss owes the rest, a win or their flight gives back only that.
+  const f = { spent: 0, grabbed: 4000, band };
+  const grab = settle({ ...f, over: 'lose' }, { ...m, live: 500 });
+  assert.deepEqual([grab.grabbed, grab.take, grab.short, grab.now], [500, 0, grab.stake + 3500, -500]);
+  const won = settle({ ...f, over: 'win' }, { ...m, live: 500 });
+  assert.deepEqual([won.grabbed, won.now, won.purse, won.short], [500, -500, 2500, 0]);
+  assert.equal(settle({ ...f, over: 'fled' }, { ...m, live: 500 }).now, 1000, 'half the purse, the grab dropped');
+  assert.deepEqual([settle({ ...f, over: 'win' }, m).purse, settle({ ...f, over: 'win' }, m).grabbed], [6000, 4000]);
+});

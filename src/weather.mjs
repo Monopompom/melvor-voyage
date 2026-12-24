@@ -353,7 +353,7 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
   try {
     ctx.patch(OfflineProgressElement, 'setMessages').after(function () {
       try {
-        const lines = takeAway();
+        const { lines } = takeAway();
         if (lines.length === 0 || this.messageContainer == null) return;
         for (const html of lines) { const h = document.createElement('h5'); h.className = 'font-w600 mb-1'; h.innerHTML = html; this.messageContainer.append(h); }
       } catch (e) { log('weather offline lines failed', e); }
@@ -371,8 +371,8 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
       exiting = undefined;
       try {
         if (info == null || info.offlineProgress !== undefined) return;
-        const lines = takeAway();
-        if (lines.length === 0) return;
+        const { lines, news } = takeAway();
+        if (!news) return;
         const fire = () => SwalLocale.fire({
           title: t('MISC_STRING_3'),
           // One band of rows, each with its picture (the line's own icon), as Worker Folks' away popup (17 Dec 2026).
@@ -448,7 +448,11 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
   // Offline, what the storms did is summed into one Welcome Back line each (sailed through, lying at sea).
   let stormAway;
   const awayStorm = () => (stormAway ??= { hexes: 0, wear: 0, pushes: 0, lying: {} });
-  /** What this catch-up has to tell (the season lines, then the storms'), emptied as it is read. */
+  /**
+   * What this catch-up has to tell (the season lines, the storms', then every other feature's from `state.awayTellers`),
+   * emptied as it is read. `news`: some of it is worth a box of ours when the game makes none (a teller marked `quiet`
+   * only joins one).
+   */
   function takeAway() {
     const lines = away.map((x) => x.html);
     away = [];
@@ -461,7 +465,15 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
       if (a.hexes > 0) lines.push(`${pic}${red(esc(t('MOD_VOY_STORM_AWAY_HEAD')))}: ${esc(t(a.pushes > 0 ? 'MOD_VOY_STORM_AWAY_PUSHED' : 'MOD_VOY_STORM_AWAY', { hexes: `${a.hexes}`, wear: `${a.wear}`, pushes: `${a.pushes}` }))}`);
       for (const [kind, w] of Object.entries(a.lying)) lines.push(`${pic}${red(esc(t('MOD_VOY_STORM_AWAY_LYING_HEAD')))}: ${esc(t('MOD_VOY_STORM_AWAY_LYING', { hull: state.ship?.hullName?.(state.ship?.vessel?.(kind)) ?? '', wear: `${w}` }))}`);
     }
-    return lines;
+    let news = lines.length > 0;
+    for (const teller of state.awayTellers ?? []) {
+      try {
+        const more = teller();
+        lines.push(...more);
+        if (more.length > 0 && teller.quiet !== true) news = true;
+      } catch (e) { log('away lines failed', e); }
+    }
+    return { lines, news };
   }
   const hullWords = (kind) => esc(state.ship?.hullName?.(state.ship?.vessel?.(kind)) ?? '');
   const sideWord = (side) => (Number.isInteger(side) ? t(`MOD_VOY_DIR_${W.WIND_SIDES[side]}`) : '');

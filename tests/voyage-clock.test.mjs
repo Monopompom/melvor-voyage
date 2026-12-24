@@ -329,3 +329,27 @@ test('a voyage on the Abyss keeps the pieces its fares took and its abyssal XP o
   reload(skill);
   assert.equal(clock.receipts()[0].ap, 50);
 });
+
+test('a storm waited out while away is told in Welcome Back: the voyage it set off, what it stopped, or why not', () => {
+  const { clock, seen, skill, state } = rig({ sea: [1], stores: fed(500) });
+  const wait = { walk: [{ q: 2, r: 0 }, { q: 1, r: 0 }, { q: 0, r: 0 }], name: 'Isle', chain: [], loads: [], until: 1, from: { q: 0, r: 0 } };
+  const told = () => state.awayTellers.flatMap((f) => f());
+  skill.record.waiting = { ...wait };
+  skill.record.gameMs = 5;
+  game._isInOnlineLoop = false;
+  game._offlineInfo = { startTime: 0 };
+  game.activeAction = { name: 'Fishing' };
+  clock.waitTick();
+  assert.equal(clock.running(), true);
+  const lines = told().join('\n');
+  assert.match(lines, /WAIT_STOPPED .*Fishing/);
+  assert.match(lines, /OFFLINE_UNDERWAY/);
+  assert.deepEqual(told(), [], 'once');
+  assert.deepEqual(seen.notes.filter((x) => /WAIT_/.test(x)), [], 'no notice nobody sees');
+  const no = rig({ sea: [1], stores: fed(0) });
+  no.skill.record.waiting = { ...wait };
+  no.skill.record.gameMs = 5;
+  game._isInOnlineLoop = false;
+  no.clock.waitTick();
+  assert.match(no.state.awayTellers.flatMap((f) => f()).join('\n'), /text-danger.*WAIT_FAILED/);
+});

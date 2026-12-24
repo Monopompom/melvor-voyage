@@ -75,15 +75,13 @@ test('Welcome Back tells what spoiled from one whole unit on, not a crumb', () =
   const told = (fuel) => {
     const s = setup();
     s.record.stores.fuel = fuel;
-    globalThis.document = { createElement: () => ({}) };
     game._isInOnlineLoop = false;
     s.after.enterOfflineLoop.forEach((f) => f());
     s.clock += 10 * HOUR;
     s.api.settleSpoil();
-    const out = [];
-    const box = { messageContainer: { append: (h) => out.push(h.innerHTML) } };
-    s.after.setMessages.forEach((f) => f.call(box));
-    return { out, lost: fuel - s.record.stores.fuel };
+    const [teller] = s.state.awayTellers;
+    assert.equal(teller.quiet, true, 'never a box of its own');
+    return { out: teller(), lost: fuel - s.record.stores.fuel };
   };
   const much = told(1000);
   assert.ok(much.lost >= 1);

@@ -178,6 +178,8 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     if (stop.kind === 'bank') {
       a.carryToTown?.(id);
       const got = a.carryToBank(id);
+      // What found no bank slot stays aboard: said as for goods you collect.
+      try { state.haul?.tellLeft?.(id, a.folkById(id)?.name ?? '', got?.left ?? []); } catch (e) { log('courier: goods left aboard not told', e); }
       if (offline) tallyAway(id, got);
       else if (awayFrom(m)) tallyElsewhere(id, m, got);
       loadInputs(a, id);
@@ -228,6 +230,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   const NO_ROAD_MS = 60000;
   const NO_FOOD_MS = 60000;
   const NO_FARE_MS = 15000;
+  const NO_SLOT_MS = 60000;
 
   // ---- packets: where no road goes, between two ports you know --------------------------------------------------------
   const SEA = ['water', 'shoal'];
@@ -391,6 +394,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     if (out.wait === 'noRoad') return hold(NO_ROAD_MS, t('MOD_VOY_COURIER_NO_ROAD'), true);
     if (out.wait === 'fare') return hold(NO_FARE_MS, t('MOD_VOY_COURIER_NO_FARE', { gp: N.shortNumber(out.fare) }), true);
     if (out.wait === 'food') return hold(NO_FOOD_MS, foodWaitText(shortOf));
+    if (out.wait === 'bank') return hold(NO_SLOT_MS, state.haul?.leftLine?.((a.room(f.id)?.haul ?? []).map((x) => ({ itemId: x.itemId, qty: x.qty }))) ?? '');
     // Every stop within reach: the next round in a minute. Nothing is wrong, so the card shows no reason.
     if (out.wait === 'standing') return hold(M.STANDING_MS, '');
     return '';
@@ -705,22 +709,13 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
       gp,
     });
   };
-  try {
-    ctx.patch(OfflineProgressElement, 'setMessages').after(function () {
-      try {
-        const all = [...awayTally];
-        awayTally.clear();
-        if (all.length === 0 || this.messageContainer == null) return;
-        const sum = M.sumTallies(all.map(([, x]) => x));
-        const html = all.length === 1 ? tallyLine(...all[0]) : sumLine(t('MOD_VOY_COURIER_HEAD'), sum);
-        if (html === undefined) return;
-        const h = document.createElement('h5');
-        h.className = 'font-w600 mb-1';
-        h.innerHTML = html;
-        this.messageContainer.append(h);
-      } catch (e) { log('courier offline lines failed', e); }
-    });
-  } catch (e) { log('courier offline summary not patched', e); }
+  (state.awayTellers ??= []).push(() => {
+    const all = [...awayTally];
+    awayTally.clear();
+    if (all.length === 0) return [];
+    const html = all.length === 1 ? tallyLine(...all[0]) : sumLine(t('MOD_VOY_COURIER_HEAD'), M.sumTallies(all.map(([, x]) => x)));
+    return html === undefined ? [] : [html];
+  });
   /**
    * The rows of the couriers that worked map `to` while you were on the other one, taken (walks.mjs shows them):
    * { media: the Folk's portrait, or the licence; html }.
@@ -807,6 +802,12 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   const carries = (supplierId, receiverId) => {
     const list = couriers();
     return M.carriersOf(list, supplierId, receiverId, depotOf).some((id) => carriesLinks(M.mapOf(list[id])));
+  };
+  /** The same, by a courier on the job now: one on strike or at other work fetches nothing until it takes the job again. */
+  const fetches = (supplierId, receiverId) => {
+    const list = couriers();
+    const a = folksApi();
+    return M.carriersOf(list, supplierId, receiverId, depotOf).some((id) => carriesLinks(M.mapOf(list[id])) && holds(a?.folkById(id)));
   };
   /** One route serves both Folks, whether or not the line can ride with it yet. */
   const servesBoth = (supplierId, receiverId) => usable() && M.carrierOf(couriers(), supplierId, receiverId, depotOf) !== undefined;
@@ -970,7 +971,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   return {
     kept,
     holds, hasRoute, whereText, standDown, setRoute, setLent, deleteRoute, all: () => couriers(), usable,
-    rows, routes, stopName, stopsHere, editRefusal, licenceRefusal, preview, foodCheck, forgetRoads, onPacket, carries, servesBoth,
+    rows, routes, stopName, stopsHere, editRefusal, licenceRefusal, preview, foodCheck, forgetRoads, onPacket, carries, fetches, servesBoth,
     courierMap, stopPlace, elsewhereLines,
     bandWound, bandDone, loadWorth: (id) => { const a = api(); return a === undefined ? 0 : loadWorth(a, id); },
     /** The sea hex a courier's packet is on (where a band holds it), or undefined ashore: where its cairn is left. */

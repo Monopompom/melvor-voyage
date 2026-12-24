@@ -236,8 +236,9 @@ Voyage uses `ctx.patch`, so patches from several mods chain. To keep them workin
   voyage XP are skipped with it.
 
 The game classes Voyage patches: `Cartography`, `WorldMap`, `WorldMapDisplayElement`, `HexOverviewElement`, `Game`, `Skill`,
-`GatheringSkill`, the skills listed above, `CombatManager`, `SlayerTask`, `Bank`, `BankSelectedItemMenuElement`, `Shop`,
-`Currency`, `OfflineProgressElement`, `Tutorial` and the skill tree's elements. `ctx.patch(` in `src/` shows each one.
+`GatheringSkill`, the skills listed above, `CombatManager`, `SlayerTask`, `SlayerTaskMenuElement`, `Bank`, `BankSelectedItemMenuElement`, `Shop`,
+`ShopTabMenu`, `Currency`, `OfflineProgressElement`, `Tutorial`, `CookingMenuElement`, the fish buttons' element and the skill
+tree's elements. `ctx.patch(` in `src/` shows each one.
 
 ## Worker Folks
 
@@ -249,3 +250,7 @@ reads Folks:
   `voyage:Duty_Gunner`, `voyage:Duty_Bosun`.
 - **Travel traits:** ids that start with `voyage:`.
 - **Places:** a Folk's `place` is a hex, `{ q, r }`, with `m: 'abyss'` when it is on the Abyss.
+- **Moments:** the moment ids Voyage registers start with `voyage:`.
+- **Depots:** each pitched tent keeps a depot of its own.
+- **The death keeper:** a Folk that dies while walking leaves its goods in a cairn on the map, so nothing of it reaches the
+  bank until the player collects it. Worker Folks takes one death keeper at a time, and Voyage is it.

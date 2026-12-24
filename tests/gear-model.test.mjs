@@ -267,7 +267,7 @@ test('the journal has a page for the outfit, the Albatross and the relics', () =
   assert.match(en.MOD_VOY_JOURNAL_GUIDE_ALBATROSS_POINTS, new RegExp(`Summoning ${FAMILIAR.level} makes`));
   assert.match(en.MOD_VOY_JOURNAL_GUIDE_OUTFIT_POINTS, /100,000 GP each/);
   assert.match(en.MOD_VOY_JOURNAL_GUIDE_OUTFIT_POINTS, /Voyage Skillcape for 1,000,000 GP/);
-  assert.match(en.MOD_VOY_JOURNAL_GUIDE_OUTFIT_POINTS, /Barnacle, the ship's cat/);
+  assert.match(en.MOD_VOY_JOURNAL_GUIDE_OUTFIT_POINTS, /Barnacle, the ship’s cat/);
 });
 
 test('outside Ancient Relics mode every text that names a relic has a twin that names none', () => {

@@ -19,7 +19,8 @@ export function install(ctx, { state, decimal, log }) {
 
   const skillName = (id) => { try { return game.skills.allObjects.find((s) => s.localID === id)?.name ?? id; } catch { return id; } };
   const itemOf = (id) => { try { return game.items.getObjectByID(id); } catch { return undefined; } };
-  const gpSign = (api, n) => `<span class="voyage-enc-num ${n >= 0 ? 'voyage-enc-plus' : 'voyage-enc-minus'}">${n >= 0 ? '+' : '−'}${t('MOD_VOY_ENC_GP', { gp: esc(api.text(Math.abs(n))) })}</span>`;
+  /** An amount won (+, green) or lost (−, red); nothing at all has no sign and no colour. */
+  const gpSign = (api, n) => `<span class="voyage-enc-num ${n > 0 ? 'voyage-enc-plus' : n < 0 ? 'voyage-enc-minus' : ''}">${n > 0 ? '+' : n < 0 ? '−' : ''}${t('MOD_VOY_ENC_GP', { gp: esc(api.text(Math.abs(n))) })}</span>`;
   /** A result line: its vars as words, a trick's cards joined as a run (→). */
   const resText = (api, l) => {
     const vars = {};
@@ -535,9 +536,11 @@ export function install(ctx, { state, decimal, log }) {
     const h = el.querySelector('.voyage-enc-hand');
     if (h === null) return;
     h.style.maxWidth = '';
+    h.style.marginInline = '';
     const n = h.children.length;
-    if (n < 2 || !h.clientWidth || window.matchMedia('(max-width: 560px)').matches) return;
     const cs = getComputedStyle(h);
+    // One row you swipe (css: under 992 px or on a touch screen) has no rows to even out and takes the popup's width.
+    if (n < 2 || !h.clientWidth || cs.flexWrap === 'nowrap') return;
     const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
     const gap = parseFloat(cs.columnGap) || 8;
     const cw = h.children[0].getBoundingClientRect().width;

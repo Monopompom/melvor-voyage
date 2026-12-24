@@ -101,21 +101,11 @@ export function install(ctx, { state, P, CM, hexes, terrainMod, log }) {
     const text = lineFor(area, level);
     try { notifyPlayer(skill() ?? game.attack, text, 'success'); } catch {}
   };
-  try {
-    ctx.patch(OfflineProgressElement, 'setMessages').after(function () {
-      try {
-        const lines = [...away.values()];
-        away.clear();
-        if (lines.length === 0 || this.messageContainer == null) return;
-        for (const text of lines) {
-          const h = document.createElement('h5');
-          h.className = 'font-w600 mb-1';
-          h.innerHTML = `<img class="skill-icon-xs mr-1" src="${esc(ctx.getResourceUrl('assets/icon.svg'))}" alt=""><span>${esc(text)}</span>`;
-          this.messageContainer.append(h);
-        }
-      } catch (e) { log('pilotage offline lines failed', e); }
-    });
-  } catch (e) { log('pilotage offline summary not patched', e); }
+  (state.awayTellers ??= []).push(() => {
+    const lines = [...away.values()].map((text) => `<img class="skill-icon-xs mr-1" src="${esc(ctx.getResourceUrl('assets/icon.svg'))}" alt=""><span>${esc(text)}</span>`);
+    away.clear();
+    return lines;
+  });
 
   // ---- counting a move -----------------------------------------------------------------------------------------------
   /**

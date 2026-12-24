@@ -124,3 +124,17 @@ test('the keyboard keeps its button through a redraw, or gets the nearest one it
     assert.equal(document.activeElement, clicked);
   } finally { Object.assign(globalThis, was); }
 });
+
+test('sentences: each with its own full stop and gap, none doubled, empty ones left out', async () => {
+  const { sentences, ended } = await import('../src/help-layout.mjs');
+  const was = globalThis.getLangString;
+  try {
+    globalThis.getLangString = () => '.';
+    assert.equal(sentences('Spring', 'Summer in 3 h'), 'Spring. Summer in 3 h');
+    assert.equal(sentences('On foot.', '', undefined, 'Slow'), 'On foot. Slow');
+    globalThis.getLangString = () => '。';
+    assert.equal(sentences('春季', '3小时后入夏'), '春季。3小时后入夏');
+    assert.equal(sentences('步行。', '慢'), '步行。慢');
+    assert.equal(ended('夜'), '夜。');
+  } finally { globalThis.getLangString = was; }
+});

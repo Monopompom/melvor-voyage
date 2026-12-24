@@ -196,7 +196,7 @@ export function install(ctx, { state, F, log }) {
   /** A sailed step's `fx` (ship.mjs stepsOf): `gap` how its heading meets the wind now. */
   const stepFx = (kind, gap) => F.stepFx(effects(kind), { gap });
 
-  /** A Folk that died on the way: its duties leave the voyage's terms from the next hex. */
+  /** A Folk that died or was let go on the way: its duties leave the voyage's terms from the next hex. */
   const forget = (folkId) => {
     const v = record()?.voyage;
     if (v == null || typeof v !== 'object' || v.terms === undefined) return;

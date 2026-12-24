@@ -98,6 +98,8 @@ export function install(ctx, { state, terrainMod, log }) {
   let boltLayer;
   let stormTicker;
   let stormDrawn;
+  // Drawn on the map the game shows: just after a switch it still draws the old one, and the storms wait for the new.
+  const stormsKey = (vp, map) => `${state.weather?.stormKey?.() ?? ''}|${vp?.scaled}|${map?.id}|${cartographyMap.lastDrawnMap === map}|${state.pilotage?.stamp?.() ?? 0}`;
   function drawStorms() {
     try {
       if (typeof cartographyMap === 'undefined' || cartographyMap.viewport === undefined || typeof PIXI === 'undefined') return;
@@ -113,14 +115,14 @@ export function install(ctx, { state, terrainMod, log }) {
       const ticker = cartographyMap.app?.ticker;
       if (ticker !== undefined && stormTicker !== ticker) {
         ticker.add(() => {
-          const key = `${state.weather?.stormKey?.() ?? ''}|${cartographyMap.viewport?.scaled}|${game.cartography?.activeMap?.id}|${state.pilotage?.stamp?.() ?? 0}`;
+          const key = stormsKey(cartographyMap.viewport, game.cartography?.activeMap);
           if (key !== stormDrawn) drawStorms();
         });
         stormTicker = ticker;
       }
       const map = game.cartography?.activeMap;
       // Called straight (a settings change, the panel's render) as well as by the ticker: nothing moved, nothing redrawn.
-      const key = `${state.weather?.stormKey?.() ?? ''}|${vp.scaled}|${map?.id}|${state.pilotage?.stamp?.() ?? 0}`;
+      const key = stormsKey(vp, map);
       if (key === stormDrawn && stormLayer.parent === vp) return;
       stormDrawn = key;
       stormLayer.clear();

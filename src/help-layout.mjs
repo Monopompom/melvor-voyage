@@ -51,6 +51,11 @@ export const withTime = (key, vars) => esc(templateLangString(key, { ...vars, ti
 export const pctOf = (n) => templateLangString('MOD_VOY_PERCENT', { n: `${n}` });
 export const pctUp = (n) => templateLangString('MOD_VOY_PERCENT_UP', { n: `${n}` });
 export const pctDown = (n) => templateLangString('MOD_VOY_PERCENT_DOWN', { n: `${n}` });
+/** A text with its full stop, as the language writes it; one that already ends in a mark keeps it. */
+export const ended = (s) => (s === '' || /[.!?。！？]$/.test(s) ? s : `${s}${getLangString('MOD_VOY_FULL_STOP')}`);
+/** Texts put together as sentences; Chinese and Japanese leave no space after theirs. Empty ones are left out. */
+export const sentences = (...parts) => parts.filter((x) => typeof x === 'string' && x !== '')
+  .reduce((a, b) => { const s = ended(a); return s === '' ? b : /[。！？]$/.test(s) ? `${s}${b}` : `${s} ${b}`; }, '');
 /** A band's bold head and the gap after it: none after Chinese full-width punctuation ("：", "。" carry their own room). */
 export const bandHead = (key) => { const h = getLangString(key); return `<b>${esc(h)}</b>${/[\uFF1A\u3002]$/.test(h) ? '' : ' '}`; };
 /** Minutes, or hours and minutes, for a short wait (a dig, a fitting); its spaces never break ("(1h" / "0m)", .742). */
@@ -186,13 +191,13 @@ export const capLine = (input, host, tf) => {
 };
 /**
  * Keeps the keyboard's focus through a redraw of `root`: call it before, and what it returns after. The same button is
- * found again by its tag and data attributes; when it is gone or greyed, an enabled one beside it, else the first. Only
+ * found again by its tag and data attributes (a tooltip's own aside: they change once it is wired); when it is gone or greyed, an enabled one beside it, else the first. Only
  * a focus the keyboard shows: after a mouse click or a tap nothing is focused, so no tooltip opens by itself.
  */
 export const keepFocus = (root) => {
   const el = document.activeElement;
   if (el === null || el === root || root?.contains?.(el) !== true || el.matches(':focus-visible') !== true) return () => {};
-  const sel = el.tagName.toLowerCase() + [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+  const sel = el.tagName.toLowerCase() + [...el.attributes].filter((a) => /^data-(?!tip|original-title)/.test(a.name)).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
   const idx = [...root.querySelectorAll(sel)].indexOf(el);
   return () => {
     if (el.isConnected) return;

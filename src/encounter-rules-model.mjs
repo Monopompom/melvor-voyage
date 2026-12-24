@@ -86,17 +86,22 @@ export const nerveLeft = (nerve, max) => (max > 0 ? Math.min(1, Math.max(0, nerv
  * A fight's settling in GP, against the GP you carried when it began (`gp`): `{ now, purse, take, stake, battered }`.
  * now: the GP change at once (Coin spent and grabs, then what a draw or loss takes, or half the purse a fleeing band
  * drops); purse: what a win banks (before Press on), with what they grabbed and the Cut the Purse Strings bonus;
- * short: what a draw or loss claims beyond the GP you carry (it becomes a debt); battered: whether you leave Battered.
+ * short: what a draw or loss claims beyond the GP you carry (it becomes a debt); battered: whether you leave Battered;
+ * grabbed: what they really got hold of, never more than was still there (`live`): the rest of it is owed after a draw
+ * or a loss, and a win gives back no more than was taken.
  * f: the fight's end (encounter-model state: over, spent, grabbed, bonusPct,
  * band nerve and max, def.keepGrabs). `carriedStake` false (a courier's fight, round 5): a loss stakes the toll alone,
  * not a tenth of what you carry as well.
  */
-export function settle(f, { toll, purse: base, gp, carriedStake = true }) {
+export function settle(f, { toll, purse: base, gp, live = gp, carriedStake = true }) {
   const spent = num(f.spent);
-  const grabbed = num(f.grabbed);
+  const wanted = num(f.grabbed);
+  const grabbed = Math.min(wanted, Math.max(0, num(live) - spent));
   const left = nerveLeft(f.band?.nerve ?? 0, f.band?.max ?? 0);
-  const carried = Math.max(0, num(gp) - spent - grabbed);
-  const out = { now: -spent - grabbed, purse: 0, take: 0, short: 0, stake: 0, left, battered: false };
+  const carried = Math.max(0, num(gp) - spent - wanted);
+  // What is still there to take: GP spent elsewhere since the band met you is owed, not forgiven.
+  const there = Math.min(carried, Math.max(0, num(live) - spent - grabbed));
+  const out = { now: -spent - grabbed, purse: 0, take: 0, short: 0, stake: 0, left, grabbed, battered: false };
   if (f.over === 'win') {
     out.purse = Math.round(base * (1 + num(f.bonusPct) / 100)) + grabbed;
   } else if (f.over === 'fled') {
@@ -104,14 +109,14 @@ export function settle(f, { toll, purse: base, gp, carriedStake = true }) {
     out.now += Math.round(base / 2) + (keeps ? 0 : grabbed);
   } else if (f.over === 'draw') {
     const want = Math.round(num(toll) * left);
-    out.take = Math.min(carried, want);
-    out.short = want - out.take;
+    out.take = Math.min(there, want);
+    out.short = want - out.take + wanted - grabbed;
     out.now -= out.take;
   } else if (f.over === 'lose') {
     out.stake = stakeOf(toll, carriedStake ? carried : 0);
     const want = Math.round(out.stake * left);
-    out.take = Math.min(carried, want);
-    out.short = want - out.take;
+    out.take = Math.min(there, want);
+    out.short = want - out.take + wanted - grabbed;
     out.now -= out.take;
     out.battered = true;
   }

@@ -22,10 +22,11 @@ function setup() {
     onCharacterLoaded: () => {},
     getResourceUrl: (x) => x,
   };
+  const registered = {};
   const folks = { f1: { id: 'f1', name: 'Tobin', travel: 'idle', place: { q: 2, r: 2 }, traits: [] } };
   const api = {
     version: 13,
-    registerTrait: () => true,
+    registerTrait: (def) => { registered[def.id] = def; return true; },
     on: (name, fn) => { (listeners[name] ??= []).push(fn); },
     traitsOf: () => ({ held: [], waiting: [] }),
     earnTrait: () => true,
@@ -38,7 +39,8 @@ function setup() {
     folksGuarded: true,
     folksApi: () => api,
     voyageSkill: () => skill,
-    position: () => ({ q: 0, r: 0 }),
+    pos: { q: 0, r: 0 },
+    position() { return this.pos; },
     market: { marketAt: (q, r) => (q === 5 && r === 5 ? 'market' : undefined) },
     terrain: { neighbours: (q, r) => [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]].map(([dq, dr]) => ({ q: q + dq, r: r + dr })) },
   };
@@ -47,7 +49,7 @@ function setup() {
   const emit = (name, payload) => (listeners[name] ?? []).forEach((fn) => fn(payload));
   const counts = () => skill.record.folkTraits?.f1?.counts ?? {};
   const minute = () => { for (let i = 0; i < MINUTE_TICKS; i += 1) traits.tick(); };
-  return { traits, folks, emit, counts, minute };
+  return { state, registered, traits, folks, emit, counts, minute, rec: () => skill.record.folkTraits.f1 };
 }
 
 test('work is added up and reported once a game minute, not on every action', () => {
@@ -87,4 +89,30 @@ test('a Folk let go leaves no work waiting', () => {
   emit('folkFired', { folk: folks.f1 });
   minute();
   assert.deepEqual(counts(), {});
+});
+
+test('Homebody earned as the Folk leaves belongs to the hex it worked on, not the one it went to', () => {
+  const { folks, emit, traits, rec } = setup();
+  const old = { ...folks.f1.place };
+  emit('folkActionDone', { folk: { ...folks.f1 }, intervalMs: 1e12 });
+  folks.f1 = { ...folks.f1, place: { q: old.q + 1, r: old.r } };
+  traits.reset('f1', 'moved');
+  assert.equal(rec().home, `${old.q},${old.r}`);
+});
+
+test('Haggler asks its wage where the Folk is: your hex while it is with you, none on the road', () => {
+  const { registered, folks, state } = setup();
+  const def = registered[FT.fullId('Haggler')];
+  // What Worker Folks hands over: no word of how the Folk travels.
+  const wage = () => def.effects({ id: 'f1', skillId: null, place: folks.f1.place }).wage ?? 0;
+  folks.f1.place = { q: 5, r: 4 };
+  assert.ok(wage() > 0, 'standing by the market');
+  folks.f1.travel = 'with';
+  assert.equal(wage(), 0, 'aboard, and you are far from it');
+  state.pos = { q: 5, r: 5 };
+  folks.f1.place = { q: 2, r: 2 };
+  assert.ok(wage() > 0, 'aboard, and you stand in the market');
+  folks.f1.travel = 'walking';
+  folks.f1.place = { q: 5, r: 4 };
+  assert.equal(wage(), 0, 'walking past');
 });

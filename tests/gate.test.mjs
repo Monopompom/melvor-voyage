@@ -70,6 +70,13 @@ test('a Folk is let work by the realm of what is picked, not the realm its skill
   try {
     install({ patch: () => ({ before: noop, after: noop, replace: noop }), onModsLoaded: (f) => { try { f(); } catch {} }, onInterfaceReady: noop, onCharacterLoaded: noop }, { state, rules: { ...rules, isGated: () => false }, terrainMod, zones, helpLayout: {}, log: noop });
   } finally { console.warn = warn; console.error = error; }
+  // Picked in a Worker box: put on your hex by Put ashore's rules, never on the water.
+  const pick = (travel) => { game.skills.getObjectByID = () => ({ ...smithing, currentRealm: 'abyss' }); return guards.staff({ action: 'assign', skillId: smithing.id, folk: { id: 'f2', name: 'Bo', travel, place: terrain.get(6, 15) } })?.reason; };
+  state.crew = { ashoreRefusal: () => 'under way', waterRefusal: () => undefined };
+  assert.equal(pick('with'), 'under way');
+  assert.notEqual(pick('idle'), 'under way', 'a Folk ashore beside you is not the crew');
+  state.crew = { ashoreRefusal: () => 'water', waterRefusal: () => 'water' };
+  assert.equal(pick('idle'), 'water');
   const folk = { id: 'f1', name: 'Ada', travel: 'stay', place: terrain.get(6, 15) };
   const ask = (page, picked) => {
     const skill = { ...smithing, currentRealm: page, activeRecipe: picked === undefined ? undefined : { id: 'x', realm: picked } };
@@ -126,4 +133,26 @@ test('fights placed at the portal but fought behind it are not offered in front 
   assert.deepEqual(state.combatHere(), [near]);
   onAbyss = true;
   assert.deepEqual(state.combatHere(), [farm]);
+});
+
+test('a dig site is dug at its place on the world map only: never in the Abyss, whatever the numbers', () => {
+  const home = terrainMod.createTerrain(data('hex_terrain'));
+  const pois = [...home.all()].filter((h) => h.poi).slice(0, 5);
+  const sites = pois.map((p) => ({ id: `melvorAoD:${p.poi}`, name: p.poi, level: 1, isDiscovered: true, poi: { localID: p.poi } }));
+  const { state } = gate({ abyssalLevel: 1 });
+  game.archaeology = { name: 'Archaeology', isUnlocked: true, level: 99, actions: { allObjects: sites } };
+  let onAbyss = false;
+  let pos = pois[0];
+  Object.assign(state, { terrain: terrainMod.createSwitch(home, () => (onAbyss ? terrain : home), { abyss: terrain }), position: () => pos, abyss: { onAbyss: () => onAbyss, names: () => ({ home: 'Melvor', portal: 'P', gate: 'G' }), GATE: { q: 6, r: 15 }, PORTAL: { q: 2, r: 26 } } });
+  assert.deepEqual(state.digSitesHere().filter((s) => s === sites[0]), [sites[0]]);
+  assert.equal(state.digAwayText(pos), undefined);
+  onAbyss = true;
+  pos = { ...terrain.get(6, 15), m: 'abyss' };
+  assert.deepEqual(state.digSitesHere(), []);
+  assert.equal(state.digLockedHere(), true);
+  assert.equal(state.digLocked(sites[0]), true);
+  assert.equal(state.digNearest(pos), undefined);
+  // The world hex's own numbers, but in the Abyss.
+  pos = { q: pois[0].q, r: pois[0].r, m: 'abyss' };
+  assert.equal(state.digLocked(sites[0]), true);
 });

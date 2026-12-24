@@ -751,7 +751,7 @@
     },
     "melvorTotH:Hornbeam": {
      "level": 102,
-     "why": "the King's lands",
+     "why": "the King’s lands",
      "terms": [
       {
        "t": [
@@ -2808,7 +2808,7 @@
     },
     "melvorTotH:SAGE": {
      "level": 110,
-     "why": "the mushroom forest's wise",
+     "why": "the mushroom forest’s wise",
      "terms": [
       {
        "near": {
@@ -3005,7 +3005,7 @@
     },
     "melvorF:Ameria": {
      "level": 20,
-     "why": "the fisher's stars: southern sky, seen over the water",
+     "why": "the fisher’s stars: southern sky, seen over the water",
      "terms": [
       {
        "coast": true,
@@ -3187,7 +3187,7 @@
     },
     "melvorAoD:Nysa": {
      "level": 45,
-     "why": "the navigator's star: out at sea, or by a lighthouse",
+     "why": "the navigator’s star: out at sea, or by a lighthouse",
      "terms": [
       {
        "shore": [
@@ -3504,7 +3504,7 @@
     },
     "melvorTotH:Variel": {
      "level": 100,
-     "why": "the astronomer's star: only from the high peaks",
+     "why": "the astronomer’s star: only from the high peaks",
      "terms": [
       {
        "t": [

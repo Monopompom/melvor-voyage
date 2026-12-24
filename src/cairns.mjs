@@ -190,19 +190,42 @@ export function install(ctx, { state, C, shortNumber, log }) {
     if (id) collect(id);
   };
 
+  /** What the cairns hold, and the holds: neither is in the bank, and a one-of-a-kind item stowed there is still yours. */
+  const heldIds = () => {
+    const r = record();
+    const holds = ['boat', 'ship'].map((v) => ({ items: Array.isArray(r?.[v]?.hold) ? r[v].hold : [] }));
+    return C.heldIds([...(list() ?? []), ...holds]);
+  };
+  /**
+   * A dead Folk comes back only when a backup of Worker Folks is restored, and then with its goods: its cairn would hand
+   * them over a second time, so it goes.
+   */
+  const dropLiving = () => {
+    const a = state.folksApi?.();
+    if (list() === undefined || list().length === 0 || typeof a?.folks !== 'function') return;
+    try {
+      const { cairns, dropped } = C.withoutLiving(list(), a.folks().map((f) => f.id));
+      if (dropped.length === 0) return;
+      setList(cairns);
+      log(`cairns: ${dropped.map((c) => c.name).join(', ')} came back with a backup, so the cairn is gone`);
+      changed();
+    } catch (e) { log('cairns: the living were not checked', e); }
+  };
   let registered = false;
   const register = () => {
     if (registered) return;
     const a = state.folksApi?.();
     if (a === undefined || !(a.version >= DEATH_KEEPER_API) || typeof a.registerDeathKeeper !== 'function') return;
     try {
-      a.registerDeathKeeper({ keep, textFor, heldIds: () => C.heldIds(list() ?? []) });
+      a.registerDeathKeeper({ keep, textFor, heldIds });
       registered = true;
       log('cairns: the death keeper is registered with Worker Folks');
     } catch (e) { console.error('[Voyage] cairns failed to register', e); }
   };
   ctx.onCharacterSelectionLoaded(register);
   ctx.onCharacterLoaded(register);
+  // Once every mod has its character back.
+  ctx.onInterfaceReady?.(dropLiving);
 
   return {
     /** The save's cairns, oldest first (cairn-model shape). */

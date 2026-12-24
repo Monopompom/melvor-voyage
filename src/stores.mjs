@@ -967,21 +967,18 @@ export function install(ctx, { state, model, storesModel, supplyModel, spoilMode
   try { ctx.patch(Shop, 'buyItemOnClick').after(function (_ret, p) { try { if (p?.id === CASKS_ID) changed(); } catch {} }); } catch (e) { log('spoilage: shop patch failed', e); }
   try {
     ctx.patch(Game, 'enterOfflineLoop').after(function () { spoiledAway = { food: 0, fuel: 0 }; });
-    ctx.patch(OfflineProgressElement, 'setMessages').after(function () {
-      try {
-        const a = spoiledAway;
-        spoiledAway = { food: 0, fuel: 0 };
-        // In the spoil lines' words. A part under 1 is left out: "0.02 fuel spoiled" is no news to come back to.
-        const words = spoilText(a.food >= 1 ? a.food : 0, a.fuel >= 1 ? a.fuel : 0);
-        if (words === '' || this.messageContainer == null) return;
-        const h = document.createElement('h5');
-        h.className = 'font-w600 mb-1';
-        const m = skill()?.media;
-        h.innerHTML = (m ? `<img class="skill-icon-xs mr-1" src="${esc(m)}" alt="">` : '') + t('MOD_VOY_SPOIL_OFFLINE', { amounts: `<span class="text-warning">${esc(words)}</span>` });
-        this.messageContainer.append(h);
-      } catch (e) { log('spoilage offline line failed', e); }
-    });
-  } catch (e) { log('spoilage offline summary not patched', e); }
+  } catch (e) { log('spoilage offline sum not patched', e); }
+  const spoilTeller = () => {
+    const a = spoiledAway;
+    spoiledAway = { food: 0, fuel: 0 };
+    // In the spoil lines' words. A part under 1 is left out: "0.02 fuel spoiled" is no news to come back to.
+    const words = spoilText(a.food >= 1 ? a.food : 0, a.fuel >= 1 ? a.fuel : 0);
+    if (words === '') return [];
+    const m = skill()?.media;
+    return [(m ? `<img class="skill-icon-xs mr-1" src="${esc(m)}" alt="">` : '') + t('MOD_VOY_SPOIL_OFFLINE', { amounts: `<span class="text-warning">${esc(words)}</span>` })];
+  };
+  spoilTeller.quiet = true; // a little spoils every time: never a box of its own
+  (state.awayTellers ??= []).push(spoilTeller);
 
   /** Loads Curing Salt (4.4b): the stores settled first, so the curing starts now; `n` salts add 6 game-hours each. */
   const loadSalt = (item, qty) => {

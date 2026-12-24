@@ -433,6 +433,8 @@ export function install(ctx, { state, A, C, shipModel, terrainMod, helpLayout, s
       if (!r.isConfirmed || cur() === null) return;
       const now = paidTow();
       if (now === undefined || towShort(now)) { notify(towShortText(now ?? tow), 'danger'); return; }
+      // The price rose while the popup was open (you drifted on): the new one is asked first.
+      if (now.gp > tow.gp || (now.ap ?? 0) > (tow.ap ?? 0)) { offerTow(); return; }
       const pieces = now.ap > 0 ? apc() : undefined;
       if (now.ap > 0 && pieces === undefined) { notify(t('MOD_VOY_ADRIFT_TOW_FAILED'), 'danger'); return; }
       game.gp.remove(now.gp);

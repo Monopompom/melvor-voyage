@@ -58,22 +58,12 @@ export function install(ctx, { state, R, shortNumber, log }) {
     if (offlineNow()) { if (away.length < AWAY_MAX) away.push(text); return; }
     try { game.notifications.createInfoNotification('voyage:raid', text, icon()); } catch {}
   };
-  try {
-    ctx.patch(OfflineProgressElement, 'setMessages').after(function () {
-      try {
-        const lines = away;
-        away = [];
-        if (lines.length === 0 || this.messageContainer == null) return;
-        const img = icon() ? `<img class="skill-icon-xs mr-1" src="${esc(icon())}" alt="">` : '';
-        for (const text of lines) {
-          const h = document.createElement('h5');
-          h.className = 'font-w600 mb-1';
-          h.innerHTML = img + esc(text);
-          this.messageContainer.append(h);
-        }
-      } catch (e) { log('raids: offline lines failed', e); }
-    });
-  } catch (e) { log('raids: offline summary not patched', e); }
+  (state.awayTellers ??= []).push(() => {
+    const img = icon() ? `<img class="skill-icon-xs mr-1" src="${esc(icon())}" alt="">` : '';
+    const lines = away.map((text) => img + esc(text));
+    away = [];
+    return lines;
+  });
 
   // ---- the raid -----------------------------------------------------------------------------------------------------
   /** That day's raid for debt `key`: the first place on its ground that gives up anything. What it took, in GP. */

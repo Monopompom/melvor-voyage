@@ -191,8 +191,12 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
       } else {
         const sentences = [templateLangString('MOD_VOY_PANEL_NEEDS', { noun: getLangString('MOD_VOY_DIG_NOUN') })];
         const lines = [lockedHead(arch, arch.name), sentences[0]];
+        const away = state.digAwayText?.(pos);
         const near = state.digNearest?.(pos);
-        if (near !== undefined) {
+        if (away !== undefined) {
+          sentences.push(away);
+          lines.push({ text: away, cls: 'text-info' });
+        } else if (near !== undefined) {
           const dir = getLangString(`MOD_VOY_DIR_SHORT_${terrainMod.directionLabel(pos, near.hex)}`);
           const hexes = templateLangString(near.distance === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${near.distance}` });
           sentences.push(templateLangString('MOD_VOY_PANEL_NEAREST_KNOWN_AT', { hexes, dir, place: near.site.name }));
@@ -821,7 +825,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     const wind = w.wind?.();
     const windBit = wind === undefined ? '' : `<span class="voyage-wind-sum">${windArrow(wind)}${esc(wind.short)}</span>`;
     // A button like the other chips: a tap reads the weather in a popup (.308, scan B-11).
-    return chip(`${img}<span class="${d.tone}">${esc(d.deg)}</span>${windBit}`, `${s.name} · ${d.deg}${d.effect === '' ? '' : ` · ${d.effect}`}.${wind === undefined ? '' : `\n${windTip(wind)}`}${next === '' ? '' : `\n${next}`}`, 'voyage-chip-plain', 'voyage-chip-tip');
+    return chip(`${img}<span class="${d.tone}">${esc(d.deg)}</span>${windBit}`, `${s.name} · ${d.deg}${d.effect === '' ? '' : ` · ${d.effect}`}${getLangString('MOD_VOY_FULL_STOP')}${wind === undefined ? '' : `\n${windTip(wind)}`}${next === '' ? '' : `\n${next}`}`, 'voyage-chip-plain', 'voyage-chip-tip');
   };
 
   /**
@@ -890,14 +894,14 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     // 3b. A storm within 3 hexes (phase 5c-3, the canvas's board 4: "a storm chip only when one is within 3 hexes").
     const near = stormNear();
     // A button like the other chips (.308, B-11), the distance with its unit (B-38).
-    if (near !== undefined) out.push(chip(`<i class="fa fa-bolt mr-1" aria-hidden="true"></i>${near.dist === 0 ? esc(getLangString(sq() ? 'MOD_VOY_SQUALL_CHIP_HERE' : 'MOD_VOY_STORM_CHIP_HERE')) : esc(templateLangString(near.dist === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${near.dist}` }))}`, `${stormWords(near)}.\n${stormHint()}`, 'voyage-storm-chip voyage-chip-plain', 'voyage-chip-tip'));
+    if (near !== undefined) out.push(chip(`<i class="fa fa-bolt mr-1" aria-hidden="true"></i>${near.dist === 0 ? esc(getLangString(sq() ? 'MOD_VOY_SQUALL_CHIP_HERE' : 'MOD_VOY_STORM_CHIP_HERE')) : esc(templateLangString(near.dist === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${near.dist}` }))}`, `${helpLayout.ended(stormWords(near))}\n${stormHint()}`, 'voyage-storm-chip voyage-chip-plain', 'voyage-chip-tip'));
     // 4. Night only: fuel buys light then.
     const tod = on ? st.timeOfDay?.() : undefined;
     if (tod?.night) {
       const hint = templateLangString('MOD_VOY_PANEL_NIGHT_HINT', { land: `${storesModel.LIGHT.land}`, sea: `${storesModel.LIGHT.sea}`, bonus: `${Math.round(model.STAR_XP * 100)}` });
       out.push(tod.season
-        ? chip('<i class="fa fa-moon"></i>', `${getLangString('MOD_VOY_PANEL_NIGHT_SEASON')}. ${hint}`, 'text-info voyage-chip-plain', 'voyage-chip-tip') // a 32px button; a tap reads the rules (.308, B-54)
-        : chip(`<i class="fa fa-moon mr-1"></i>${esc(tod.until)}`, `${templateLangString('MOD_VOY_PANEL_NIGHT', { time: tod.until })}. ${hint}`, 'text-info voyage-chip-plain', 'voyage-chip-tip'));
+        ? chip('<i class="fa fa-moon"></i>', helpLayout.sentences(getLangString('MOD_VOY_PANEL_NIGHT_SEASON'), hint), 'text-info voyage-chip-plain', 'voyage-chip-tip') // a 32px button; a tap reads the rules (.308, B-54)
+        : chip(`<i class="fa fa-moon mr-1"></i>${esc(tod.until)}`, helpLayout.sentences(templateLangString('MOD_VOY_PANEL_NIGHT', { time: tod.until }), hint), 'text-info voyage-chip-plain', 'voyage-chip-tip'));
     }
     // 5. The weather here (phase 5c-1).
     const wx = weatherChip(state.recordAt(pos));

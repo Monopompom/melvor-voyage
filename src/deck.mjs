@@ -30,6 +30,7 @@ export function install(ctx, { state, F, log }) {
 
   // What the page shows between redraws: a delete asked once, a refusal under the preset form.
   const ui = { delAsk: null, note: '', noteWarn: false };
+  state.onLanguage?.(() => { ui.note = ''; ui.noteWarn = false; }); // a message already said keeps no old language
   const changed = () => { api()?.redraw?.(); };
 
   const suitChips = (deck) => {
@@ -93,7 +94,7 @@ export function install(ctx, { state, F, log }) {
       + `<small class="d-block text-muted mb-2">${esc(t('MOD_VOY_DECK_PRESETS_NOTE', { n: `${D.PRESETS_MAX}` }))}</small>`
       + `<div class="voyage-deck-presets">${list}</div>`
       + `<form class="voyage-deck-save" data-voyage-deck-form="1"><label for="voyage-deck-name" class="text-muted mb-0">${esc(t('MOD_VOY_DECK_SAVE_AS'))}</label>`
-      + `<input id="voyage-deck-name" class="form-control form-control-sm" maxlength="${D.PRESET_NAME_MAX}" placeholder="${esc(t('MOD_VOY_DECK_SAVE_PLACEHOLDER'))}" autocomplete="off">`
+      + `<input id="voyage-deck-name" class="form-control form-control-sm" maxlength="${D.PRESET_NAME_MAX}" value="${esc(ui.draft ?? '')}" placeholder="${esc(t('MOD_VOY_DECK_SAVE_PLACEHOLDER'))}" autocomplete="off">`
       + `<button type="submit" class="btn btn-sm btn-primary">${esc(t('MOD_VOY_DECK_SAVE'))}</button></form>`
       + (ui.note !== '' ? `<small class="d-block mt-1 ${ui.noteWarn ? 'text-warning' : 'text-success'}">${esc(ui.note)}</small>` : full ? `<small class="d-block text-muted mt-1">${esc(t('MOD_VOY_DECK_FULL'))}</small>` : ''));
   };
@@ -248,6 +249,7 @@ export function install(ctx, { state, F, log }) {
     const name = input?.value ?? '';
     input?.blur(); // the page holds its redraw while a box has focus
     const r = D.savePreset(e.presets, name, e.deck, E);
+    ui.draft = r.ok ? '' : name; // refused, the name typed stays in the box
     if (r.ok) { e.presets = r.presets; say(t('MOD_VOY_DECK_SAVED', { name: D.presetName(name) })); }
     else say(t(r.why === 'full' ? 'MOD_VOY_DECK_FULL' : r.why === 'name' ? 'MOD_VOY_DECK_NAME_EMPTY' : 'MOD_VOY_DECK_SIZE'), true);
     changed();

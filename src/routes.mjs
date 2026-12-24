@@ -204,10 +204,10 @@ export function install(ctx, { state, M, C, helpLayout, shortNumber, log }) {
       if (waitSeen === undefined) waitSeen = doing;
       else if (doing !== '' && doing !== waitSeen) { waitSeen = undefined; hold('player'); return; }
     }
-    if (r.st === 'wait' && now() < r.until) return;
-    waitSeen = undefined;
-    // The work is over while the route still waits: its time is counted now.
+    // The work is over while the route still waits: its time is counted now, not at the end of the wait.
     const idle = r.on === true && !w.running;
+    if (r.st === 'wait' && now() < r.until) { if (idle) setRun(M.restStop(r, now())); return; }
+    waitSeen = undefined;
     if (r.here === true && M.nextStop(r).over) { finish(r); return; }
     depart(idle ? M.restStop(r, now()) : r);
   };

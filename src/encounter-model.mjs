@@ -381,9 +381,12 @@ function shuffle(s, a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(s.r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
+/** A move that takes GP: a grab, or a boarding that carries some off. */
+const takesGp = (m) => m.pct > 0;
 function reroll(s) {
   const cur = s.intents[0];
-  const opts = s.def.moves(s, s.prevIntent).filter(([w, m]) => w > 0 && m.kind !== cur.kind);
+  // A band that runs has nothing else in mind; pressed, the captain's purse is won already and he grabs nothing.
+  const opts = cur.kind === 'flee' ? [] : s.def.moves(s, s.prevIntent).filter(([w, m]) => w > 0 && m.kind !== cur.kind && !(s.phase === 'press' && takesGp(m)));
   if (!opts.length) { log(s, 'you', 'MOD_VOY_ENC_LOG_NO_OTHER_MOVE'); return; }
   s.intents[0] = scaleMove(s, pick(s, opts));
   log(s, 'you', 'MOD_VOY_ENC_LOG_READ_NEXT', { move: moveText(s, s.intents[0]).head });

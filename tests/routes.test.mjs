@@ -358,3 +358,21 @@ test('on the Abyss the pieces its fares took and the abyssal XP are in the total
   assert.doesNotMatch(g.routes.fareHtml({ gp: 5, ap: 0 }), /undefined.*undefined/);
   assert.equal(g.routes.fareHtml({ gp: 0, ap: 0 }), '');
 });
+
+test('work that ends in the middle of a wait is counted to its end, not through the wait', () => {
+  const g = rig();
+  g.routes.start(1);
+  g.w.legWhy = { wait: 'yard', ms: 9e9 };
+  g.pass(H + 5 * SEC);
+  assert.equal(g.run().st, 'wait');
+  game.activeAction = undefined;
+  g.pass(2 * SEC);
+  const work = g.run().tot.work;
+  assert.ok(work >= H && work <= H + 10 * SEC, `${work}`);
+  g.pass(9 * 60 * SEC);
+  assert.equal(g.run().tot.work, work);
+  g.w.legWhy = undefined;
+  g.pass(2 * 60 * SEC);
+  assert.equal(g.seen.legs.length, 1);
+  assert.equal(g.run().tot.work - work < 60 * SEC, true);
+});

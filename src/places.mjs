@@ -113,7 +113,7 @@ export function install(ctx, { state, PM, terrainMod, log }) {
         if (!(e.target instanceof HTMLInputElement) || !e.target.matches('.voyage-places-query')) return;
         query = e.target.value;
         const list = wrap.querySelector('.voyage-places-list');
-        if (list !== null) list.innerHTML = listHtml();
+        if (list !== null) { list.innerHTML = listHtml(); try { state.tips?.apply(wrap); } catch {} }
       });
       // The map's own keys and drags stay out of the search box.
       // Esc closes the card (the phone's sheet above all), from the box or a row.
@@ -132,8 +132,12 @@ export function install(ctx, { state, PM, terrainMod, log }) {
     const typing = document.activeElement instanceof HTMLInputElement && wrap.contains(document.activeElement);
     const caret = typing ? document.activeElement.selectionStart : undefined;
     const refocus = typing ? undefined : state.keepFocus?.(wrap);
+    const top = wrap.querySelector('.voyage-places-list')?.scrollTop ?? 0;
     wrap.dataset.html = html;
     wrap.innerHTML = html;
+    // A step on the way redraws the open card: the list stays where it was scrolled to.
+    const list = wrap.querySelector('.voyage-places-list');
+    if (list !== null && top > 0) list.scrollTop = top;
     refocus?.();
     if (typing) { const s = wrap.querySelector('.voyage-places-query'); s?.focus(); try { s?.setSelectionRange(caret, caret); } catch {} }
     try { state.tips?.apply(wrap); } catch {}
@@ -169,7 +173,7 @@ export function install(ctx, { state, PM, terrainMod, log }) {
     let hex = liveHex(q, r, m);
     if (hex === undefined) { try { hex = (m === 'abyss' ? state.abyss?.map : game.cartography.worldMaps.getObjectByID('melvorAoD:Melvor'))?.getHex(new HexCoords(q, r)); } catch {} }
     const poi = hex?.pointOfInterest;
-    const name = b.closest('.voyage-places-row')?.querySelector('.voyage-places-name')?.textContent ?? poi?.name ?? '';
+    const name = b.closest('.voyage-places-row')?.querySelector('.voyage-places-name')?.textContent.trim() ?? poi?.name ?? '';
     state.planner?.planTo?.({ name, media: poi?.media, hexes: [terrainMod.at({ q, r }, m)] });
   };
   function onClick(e) {

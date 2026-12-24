@@ -145,3 +145,33 @@ test('a courier a band holds stays held through a deleted route and a new one, u
   s.courier.setRoute('c', [{ kind: 'bank', q: 0, r: 0 }, { kind: 'bank', q: 6, r: 0 }]);
   assert.deepEqual([s.mine().held, s.mine().lent, s.mine().lag], [undefined, undefined, M.PACKET_HEX_MS]);
 });
+
+test('a courier whose full load finds no bank slot waits at the bank and says so, and goes on once there is room', () => {
+  const s = setup({ stops: [0, 6] });
+  const api = s.state.folksApi();
+  const told = [];
+  s.state.haul = { tellLeft: (id, name, left) => told.push(left.length), leftLine: (left) => `left ${left.length}` };
+  let slot = false;
+  const haul = [{ itemId: 'gem', qty: 5, ms: 100 }];
+  api.room = () => (slot ? { sizeMs: 100, usedMs: 0, haul: [], stock: [] } : { sizeMs: 100, usedMs: 100, haul, stock: [] });
+  api.carryToBank = () => ({ items: [], left: slot ? [] : haul });
+  assert.equal(s.look(600000), 'left 1');
+  const at = M.hexOf(s.mine());
+  assert.equal(s.look(600000), 'left 1');
+  assert.deepEqual(M.hexOf(s.mine()), at, 'it stands at the bank');
+  assert.ok(told.length >= 2 && told.every((n) => n === 1));
+  slot = true;
+  s.look(600000);
+  s.look(600000);
+  assert.notDeepEqual(M.hexOf(s.mine()), at, 'on its way again');
+  assert.ok(!told.slice(-1)[0], 'the load went in');
+});
+
+test('a line is fetched only by a courier on the job; off it the line stays carried', () => {
+  const s = setup();
+  game.skills = { getObjectByID: () => ({ level: M.CARRIED_LINK_HIRING }) };
+  s.record.couriers.c.stops = [{ kind: 'bank', q: 0, r: 0 }, { kind: 'folk', id: 'x' }, { kind: 'folk', id: 'y' }];
+  assert.deepEqual([s.courier.carries('x', 'y'), s.courier.fetches('x', 'y')], [true, true]);
+  s.folk.job = null;
+  assert.deepEqual([s.courier.carries('x', 'y'), s.courier.fetches('x', 'y')], [true, false]);
+});

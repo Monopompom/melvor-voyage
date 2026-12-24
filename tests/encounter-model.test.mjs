@@ -185,3 +185,21 @@ test('stopped early, oddsRun\'s tally gives the odds of the fights played so far
   assert.deepEqual(o, odds(opt, 15));
   assert.ok(Math.abs(o.win + o.fled + o.draw + o.lose - 1) < 1e-9);
 });
+
+test('Read the Stars never turns a fleeing band back, nor has a pressed captain grab', () => {
+  const deck = [...STARTER, 'starread', 'starread', 'starread', 'starread'];
+  let chases = 0;
+  let presses = 0;
+  for (const band of ['highwaymen', 'smugglers', 'wreckers', 'corsairs']) for (let k = 0; k < 400; k++) {
+    const where = BANDS[band].where === 'sea' ? 'sea' : 'land';
+    const s = newFight(base({ band, where, tier: 1 + (k % 4), seed: k * 5 + 1, deck }));
+    const stars = () => { for (let i = s.hand.findIndex((c) => c.id === 'starread'); i >= 0 && !s.over; i = s.hand.findIndex((c) => c.id === 'starread')) if (!play(s, i).ok) break; };
+    while (!s.over) {
+      if (s.phase === 'chase') { stars(); chases++; assert.equal(s.intents[0].kind, 'flee', `${band} ${k}`); }
+      aiRound(s);
+      endRound(s);
+      if (s.over === 'win') { pressOn(s); const was = s.grabbed; while (!s.over) { stars(); if (!s.over) endRound(s); } presses++; assert.equal(s.grabbed, was); }
+    }
+  }
+  assert.ok(chases > 50 && presses > 50, `${chases} chases, ${presses} presses`);
+});

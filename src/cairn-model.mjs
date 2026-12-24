@@ -109,6 +109,13 @@ export function heldIds(list) {
   return [...out];
 }
 
+/** `list` without the cairns of Folks in `alive` (their ids): `{ cairns, dropped }`. */
+export function withoutLiving(list, alive) {
+  const there = new Set(alive);
+  const all = Array.isArray(list) ? list : [];
+  return { cairns: all.filter((c) => !there.has(c.folk)), dropped: all.filter((c) => there.has(c.folk)) };
+}
+
 /** The newest cairn a Folk left, or undefined. */
 export function cairnOf(list, folkId) {
   const all = Array.isArray(list) ? list : [];

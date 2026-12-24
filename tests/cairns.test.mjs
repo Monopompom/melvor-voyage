@@ -21,11 +21,12 @@ globalThis.game = {
   notifications: { createInfoNotification: (k, text) => notes.push(text) },
 };
 
-function setup({ version = 13, guarded = true, killer, pos = { q: 3, r: 4 } } = {}) {
+function setup({ version = 13, guarded = true, alive = [], killer, pos = { q: 3, r: 4 } } = {}) {
   const hooks = [];
-  const ctx = { onCharacterSelectionLoaded: (f) => hooks.push(f), onCharacterLoaded: (f) => hooks.push(f) };
+  const ready = [];
+  const ctx = { onCharacterSelectionLoaded: (f) => hooks.push(f), onCharacterLoaded: (f) => hooks.push(f), onInterfaceReady: (f) => ready.push(f) };
   let keeper;
-  const api = { version, registerDeathKeeper: (def) => { keeper = def; return () => {}; } };
+  const api = { version, registerDeathKeeper: (def) => { keeper = def; return () => {}; }, folks: () => alive.map((id) => ({ id })) };
   const skill = { record: { cairns: [] } };
   const state = {
     folksGuarded: guarded,
@@ -39,7 +40,7 @@ function setup({ version = 13, guarded = true, killer, pos = { q: 3, r: 4 } } = 
   };
   const out = install(ctx, { state, C, log: () => {} });
   for (const h of hooks) h();
-  return { out, keeper: () => keeper, skill, state };
+  return { out, keeper: () => keeper, skill, state, load: () => { for (const f of ready) f(); } };
 }
 const goods = {
   gear: [{ slot: 'Weapon', itemId: 'melvorD:Bronze_Sword', qty: 1 }],
@@ -150,4 +151,25 @@ test('a courier killed on a packet leaves its cairn on the sea hex the packet ha
   state.couriers = { seaHexOf: () => undefined };
   assert.equal(keeper().keep({ ...folk, id: 'worker_folks:F2' }, { ...goods, cause: 'hunger' }), true);
   assert.deepEqual([skill.record.cairns[1].q, skill.record.cairns[1].r], [3, 4], 'ashore: where it stood');
+});
+
+test('a Folk back from a backup has its goods again, so its cairn is gone after the load, unpaid', () => {
+  const crew = [];
+  const { keeper, skill, load } = setup({ alive: crew });
+  keeper().keep(folk, { ...goods, cause: 'hunger' });
+  keeper().keep({ ...folk, id: 'worker_folks:F2', name: 'Ida' }, { ...goods, cause: 'hunger' });
+  load();
+  assert.equal(skill.record.cairns.length, 2);
+  crew.push(folk.id);
+  const before = [banked.length, paid.length];
+  load();
+  assert.deepEqual(skill.record.cairns.map((c) => c.name), ['Ida']);
+  assert.deepEqual([banked.length, paid.length], before);
+});
+
+test('what lies in the holds counts as held, as what the cairns hold does', () => {
+  const { keeper, skill } = setup();
+  keeper().keep(folk, { ...goods, cause: 'hunger' });
+  skill.record.ship = { hold: [{ id: 'worker_folks:Heirloom', qty: 1 }] };
+  assert.deepEqual(keeper().heldIds().sort(), ['melvorD:Bronze_Sword', 'melvorD:Raw_Shrimp', 'worker_folks:Heirloom']);
 });

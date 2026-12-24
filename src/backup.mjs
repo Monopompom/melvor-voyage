@@ -315,7 +315,7 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
 
   /**
    * The restore: all of Worker Folks first when the confirm planned it (its restore writes it back and leaves the game
-   * loop stopped, no save), then Voyage's record and its Folks half, then one save and one reload. Throws `folksDone`
+   * loop stopped, no save), then Voyage's record and its Folks half, then one save and one reload. Throws `halfDone`
    * when Folks was restored and Voyage's part broke: nothing is saved, the game must reload without saving.
    */
   const apply = async (b, whole) => {
@@ -327,10 +327,10 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
       if (r?.ok !== true) {
         log(`backup: Worker Folks' restore refused (${r?.why})`);
         // 'failed': broken part way, nothing saved; reload without saving. Any other refusal changed nothing.
-        throw Object.assign(new Error('Worker Folks restore'), { folksDone: r?.why === 'failed' });
+        throw Object.assign(new Error('Worker Folks restore'), { halfDone: r?.why === 'failed' });
       }
     }
-    try { applyVoyage(b, crew); } catch (e) { throw Object.assign(e, { folksDone: whole?.plan !== undefined }); }
+    try { applyVoyage(b, crew); } catch (e) { throw Object.assign(e, { halfDone: true }); }
   };
   /**
    * Voyage's part written back in memory: no save, no reload. `place` adjusts the record to the map as it is now;
@@ -456,9 +456,9 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
       if (!res.isConfirmed) return;
       try { await apply(b, whole); } catch (e) {
         log('backup: restore failed', e);
-        // With Worker Folks restored in memory and Voyage's part broken, the game reloads unsaved: nothing is half done.
-        const told = tell(restoreTitle(), t(e?.folksDone === true ? 'MOD_VOY_RESTORE_FAILED_RELOAD' : 'MOD_VOY_RESTORE_FAILED'), 'error');
-        if (e?.folksDone === true) told.then(() => location.reload());
+        // Broken part way (Folks moved, the record or the bank half written): the game reloads unsaved, nothing half done.
+        const told = tell(restoreTitle(), t(e?.halfDone === true ? 'MOD_VOY_RESTORE_FAILED_RELOAD' : 'MOD_VOY_RESTORE_FAILED'), 'error');
+        if (e?.halfDone === true) told.then(() => location.reload());
       }
     });
   };
@@ -525,12 +525,18 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
   const mount = (container) => {
     const foot = container?.querySelector?.('[data-voyage="backup-foot"]');
     if (foot == null || foot.firstChild !== null) return;
-    foot.innerHTML = `<button type="button" class="btn btn-sm btn-outline-info" data-voyage-backup="out">${esc(t('MOD_VOY_BACKUP_BUTTON'))}</button>`
-      + `<button type="button" class="btn btn-sm btn-outline-info" data-voyage-backup="in">${esc(t('MOD_VOY_RESTORE_BUTTON'))}</button>`;
+    foot.innerHTML = '<button type="button" class="btn btn-sm btn-outline-info" data-voyage-backup="out"></button>'
+      + '<button type="button" class="btn btn-sm btn-outline-info" data-voyage-backup="in"></button>';
     const [out, inn] = foot.querySelectorAll('button');
     const tip = (el, key) => { if (state.tips !== undefined) state.tips.set(el, t(key)); else el.title = t(key); };
-    tip(out, 'MOD_VOY_BACKUP_HINT');
-    tip(inn, 'MOD_VOY_RESTORE_HINT');
+    const words = () => {
+      out.textContent = t('MOD_VOY_BACKUP_BUTTON');
+      inn.textContent = t('MOD_VOY_RESTORE_BUTTON');
+      tip(out, 'MOD_VOY_BACKUP_HINT');
+      tip(inn, 'MOD_VOY_RESTORE_HINT');
+    };
+    words();
+    state.onLanguage?.(words); // the buttons are made once: they follow a language switched while playing
     out.onclick = () => { backUp().catch((e) => log('backup failed', e)); };
     inn.onclick = () => restore();
   };

@@ -43,7 +43,7 @@ function fakeFolks(version = 10) {
     folkById: (id) => folks.find((f) => f.id === id),
     on: (name, fn) => { (listeners[name] ??= []).push(fn); },
     registerBankAccess: (fn) => { api.hook = fn; calls.push('register'); return () => { api.hook = undefined; }; },
-    refreshBankAccess: () => calls.push('refresh'),
+    refreshBankAccess: (id) => calls.push(id === undefined ? 'refresh' : `refresh:${id}`),
     room: (id) => rooms[id],
     collect: (id) => { calls.push(`collect:${id}`); const r = rooms[id]; const out = { items: r.haul.map((s) => ({ itemId: s.itemId, qty: s.qty })), left: [], purse: r.purse }; rooms[id] = { ...r, haul: [], purse: [] }; return out; },
     restockPlan: () => ({ items: [], freeMs: 0, actions: 0 }),
@@ -75,11 +75,10 @@ function setup(fake, { haulSetting = true } = {}) {
     settingAdds: 0,
     addHaulSetting() { this.settingAdds += 1; },
   };
-  const afters = [];
-  const ctx = { patch: () => ({ after: (fn) => afters.push(fn) }), onModsLoaded: (fn) => loaded.push(fn), onCharacterLoaded: (fn) => charLoaded.push(fn), getResourceUrl: (p) => p };
+  const ctx = { patch: () => ({ after: () => {} }), onModsLoaded: (fn) => loaded.push(fn), onCharacterLoaded: (fn) => charLoaded.push(fn), getResourceUrl: (p) => p };
   const out = install(ctx, { state, H, rules, terrainMod, shortNumber: (n) => `${n}`, decimal: (n) => `${n}`, log: () => {} });
   loaded.forEach((fn) => fn());
-  return { out, state, settings, afters };
+  return { out, state, settings };
 }
 
 test('Voyage registers the bank-access hook and its switch; a Folk in the wild uses its room, one next to a port the bank', () => {
@@ -187,16 +186,15 @@ test('standing by a working Folk collects each new stack quietly; arriving says 
 
 test('offline, every collection becomes one Welcome Back line, the Folk named once', () => {
   const fake = fakeFolks();
-  const { out, afters } = setup(fake);
-  const shown = [];
-  globalThis.document = { createElement: () => ({}) };
+  const { out, state } = setup(fake);
+  let shown;
   game._isInOnlineLoop = false;
   try {
     out.afterMove();
     fake.rooms.a = { ...fake.rooms.a, haul: [{ itemId: 'Iron_Ore', qty: 7, ms: 1 }] };
     out.afterMove();
-    afters.forEach((fn) => fn.call({ messageContainer: { append: (h) => shown.push(h.innerHTML) } }));
-  } finally { game._isInOnlineLoop = true; delete globalThis.document; }
+    shown = state.awayTellers.flatMap((f) => f());
+  } finally { game._isInOnlineLoop = true; }
   assert.equal(shown.length, 1);
   assert.match(shown[0], /MOD_VOY_HAUL_IN/);
   assert.match(shown[0], /<span class="voyage-keep voyage-haul-piece"><span class="text-success">57<\/span> Iron_Ore<\/span>/, 'both collections summed, the amount green, the piece kept whole');
@@ -336,4 +334,50 @@ test('the Abyss: you there are never near a Folk at home, whatever the numbers; 
   state.shownMap = undefined;
   out.afterMove();
   assert.deepEqual(fake.calls.filter((c) => c.startsWith('collect')), ['collect:a'], 'back home, it collects as before');
+});
+
+test('a Folk given a skill has its bank access asked again, though no move was told', () => {
+  const fake = fakeFolks();
+  setup(fake);
+  fake.emit('folkAssigned', { folk: fake.folks[0], previous: null, skillId: 'sk' });
+  assert.ok(fake.calls.includes('refresh:a'));
+  fake.calls.length = 0;
+  fake.emit('folkAssigned', { folk: fake.folks[0], previous: 'sk', skillId: null });
+  assert.ok(!fake.calls.includes('refresh:a'), 'a stop changes no place');
+  // A courier picked on its road, on the hex you stand on: it was answered as walking.
+  fake.emit('folkAssigned', { folk: fake.folks[0], previous: 'voyage:Courier', skillId: 'sk' });
+  assert.ok(fake.calls.includes('refresh:a'), 'a courier too');
+});
+
+test('a supplier on a carried line is left to its courier, and collected while that courier is off the job', () => {
+  const fake = fakeFolks();
+  const { out, state } = setup(fake);
+  fake.folks[0].supplies = 'b';
+  let onJob = true;
+  state.couriers = { carries: () => true, fetches: () => onJob };
+  out.afterMove();
+  assert.deepEqual(fake.calls.filter((c) => c.startsWith('collect')), []);
+  onJob = false;
+  out.afterMove();
+  assert.deepEqual(fake.calls.filter((c) => c.startsWith('collect')), ['collect:a']);
+});
+
+test('goods a courier could not unload are told once on the Welcome Back, and not at all once they went in', () => {
+  const { out, state } = setup(fakeFolks());
+  game._isInOnlineLoop = false;
+  try {
+    for (let i = 0; i < 3; i += 1) out.tellLeft('c', 'Cora', [{ itemId: 'gem', qty: 7 }]);
+    const lines = state.awayTellers.flatMap((f) => f());
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /MOD_VOY_HAUL_LEFT/);
+    assert.match(lines[0], />7</);
+    out.tellLeft('c', 'Cora', [{ itemId: 'gem', qty: 7 }]);
+    out.tellLeft('c', 'Cora', []);
+    assert.deepEqual(state.awayTellers.flatMap((f) => f()), []);
+  } finally { game._isInOnlineLoop = true; }
+  notes.length = 0;
+  out.tellLeft('c', 'Cora', []);
+  assert.equal(notes.length, 0);
+  out.tellLeft('c', 'Cora', [{ itemId: 'gem', qty: 7 }]);
+  assert.equal(notes.length, 1, 'online it is a notice');
 });

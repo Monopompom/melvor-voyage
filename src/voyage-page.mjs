@@ -55,9 +55,6 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       }
       // The "?" next to each block title: that block's chapter in the Captain's Journal (phase 4), else its popup.
       container?.querySelectorAll('[data-voyage-help]').forEach((b) => {
-        // Named for its block: six "How this works" read the same to a screen reader (.308, scan A-17).
-        const name = b.closest('h5, h6')?.querySelector('lang-string, span')?.textContent.trim() ?? '';
-        b.setAttribute('aria-label', name === '' ? t('MOD_VOY_HELP_BUTTON') : t('MOD_VOY_HELP_BUTTON_OF', { name }));
         // Standing routes are a page of the Guide, not a chapter.
         b.onclick = () => { const topic = b.dataset.voyageHelp; if (topic === 'routes') { state.journal?.learn?.('routes', true); state.journal?.open({ guide: 'routes' }); } else if (state.journal !== undefined) state.journal.open({ chapter: topic }); else showHelp(topic); };
       });
@@ -224,6 +221,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       });
       // A redraw waits while you type (focus in an amount box); it runs when the box loses focus.
       container?.addEventListener('focusout', () => { if (deferred) { deferred = false; setTimeout(render, 0); } });
+      if (container !== null) window.jQuery?.(container).on('hidden.bs.dropdown', () => { if (deferred) { deferred = false; setTimeout(render, 0); } });
       // A redraw also waits while a pointer is held down on the page (put, below): the click lands on the button pressed.
       container?.addEventListener('pointerdown', (e) => { pressed = e.target instanceof Element ? e.target : null; });
       const release = () => { pressed = null; if (deferred) { deferred = false; setTimeout(render, 0); } };
@@ -493,7 +491,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       html += `<div class="voyage-big-head">${esc(t('MOD_VOY_CREW_NEAR_HEAD'))}</div>${near.map((f) => {
         const w = statusWord(f);
         const media = f.status === 'idle' ? undefined : game.skills.getObjectByID(f.skillId ?? '')?.media;
-        return row(f, w === '' ? '' : `${media ? '' : ', '}${w}`, comeBtn(f), false, media ? `, <img class="skill-icon-xxs voyage-crew-skill" src="${esc(media)}" alt="">` : '');
+        const sep = getLangString('MOD_VOY_GATE_LIST_SEP');
+        return row(f, w === '' ? '' : `${media ? '' : sep}${w}`, comeBtn(f), false, media ? `${sep}<img class="skill-icon-xxs voyage-crew-skill" src="${esc(media)}" alt="">` : '');
       }).join('')}` +
         (refusal !== undefined ? `<small class="d-block text-warning mt-1">${esc(refusal)}</small>` : '') +
         (near.some((f) => f.skillId !== null) && refusal === undefined && busy === undefined ? `<small class="d-block text-muted mt-1">${esc(t('MOD_VOY_CREW_COME_STOPS'))}</small>` : '');
@@ -896,23 +895,23 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
   const signTile = (L) => {
     const face = (lines) => `<div class="voyage-land-face" data-tip-lines="${esc(JSON.stringify(lines))}"><div class="voyage-land-ring voyage-sign-ring"><img src="${L.signMedia()}" alt=""></div>` +
       `<div class="voyage-land-name">${esc(keepEnd(L.signName()))}</div></div>`;
-    const plain = (lines) => lines.map((l) => (typeof l === 'string' ? l : l.text)).join('. ');
+    const plain = (lines) => helpLayout.sentences(...lines.map((l) => (typeof l === 'string' ? l : l.text)));
     if (!L.signOwned()) {
       const lines = [t('MOD_VOY_PAGE_SIGN_IN_SHOP', { level: `${state.landModel?.SIGN.level ?? 35}` })];
-      return `<button type="button" class="voyage-land-body voyage-land-btn voyage-sign-off" data-voyage-land="shop" aria-label="${esc(`${L.signName()}. ${plain(lines)}. ${t('MOD_VOY_PAGE_SIGN_SHOP')}`)}">${face(lines)}</button>`;
+      return `<button type="button" class="voyage-land-body voyage-land-btn voyage-sign-off" data-voyage-land="shop" aria-label="${esc(helpLayout.sentences(L.signName(), plain(lines), t('MOD_VOY_PAGE_SIGN_SHOP')))}">${face(lines)}</button>`;
     }
     const poi = L.signPoi();
     if (poi === undefined) {
       const lines = [t('MOD_VOY_PAGE_SIGN_LOOK')];
       // No Plant here on the page (the user, build .169): the Here panel has it on a place with buffs.
-      return `<div class="voyage-land-body" role="group" aria-label="${esc(`${L.signName()}. ${plain(lines)}`)}">${face(lines)}</div>`;
+      return `<div class="voyage-land-body" role="group" aria-label="${esc(helpLayout.sentences(L.signName(), plain(lines)))}">${face(lines)}</div>`;
     }
     // The game's display coords, as the hex tooltip and the Here panel show them, centred (the user, build .168); the
     // buffs under it in the game's colours.
     const at = (() => { try { const o = poi.hex.to_oddq(); return `(${o.col},\u00a0${o.row})`; } catch { return `(${poi.hex.q},\u00a0${poi.hex.r})`; } })();
     const lines = [{ text: `${poi.name} ${at}`, cls: 'text-center' }, ...L.signBuffSpans().map((b) => ({ text: b.textContent, cls: b.className || 'text-success' }))];
     // No Pick up here (the user, build .166): it is picked up from the Here panel on its hex.
-    return `<div class="voyage-land-body" role="group" aria-label="${esc(`${L.signName()}. ${plain(lines)}`)}">` +
+    return `<div class="voyage-land-body" role="group" aria-label="${esc(helpLayout.sentences(L.signName(), plain(lines)))}">` +
       `<button type="button" class="btn btn-sm voyage-sign-locate" data-voyage-land="locate" title="${esc(t('MOD_VOY_PAGE_SIGN_LOCATE'))}" aria-label="${esc(t('MOD_VOY_PAGE_SIGN_LOCATE'))}"><i class="fa fa-map-marker-alt"></i></button>` +
       `${face(lines)}</div>`;
   };
@@ -948,7 +947,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       .map((g) => {
         const heavy = g.rations > 1 || g.fuel > 1;
         return {
-          cells: [sea(g) ? t('MOD_VOY_HELP_AT_SEA') : terrainList(g.classes), t('MOD_VOY_UNIT_FOOD', { n: qty(g.rations * storesModel.RATION_HP) }), g.fuel > 0 ? `${g.fuel}` : t('MOD_VOY_HELP_NONE')],
+          cells: [sea(g) ? t('MOD_VOY_HELP_AT_SEA') : terrainList(g.classes), t('MOD_VOY_UNIT_FOOD', { n: qty(g.rations * storesModel.RATION_HP) }), g.fuel > 0 ? decimal(g.fuel) : t('MOD_VOY_HELP_NONE')],
           cls: heavy ? ['text-warning', 'text-warning'] : ['', ''],
         };
       });
@@ -1059,7 +1058,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       const known = ft.known?.() ?? [];
       const has = (id) => known.some((k) => k.id === id);
       const vars = (id) => ft.vars?.(id) ?? {};
-      const does = (k) => t(`MOD_VOY_TRAIT_${k.id}_DESC`, vars(k.id)) + (k.fades ? `. ${t(`MOD_VOY_TRAIT_${k.id}_FADES`, vars(k.id))}` : '');
+      const does = (k) => helpLayout.sentences(t(`MOD_VOY_TRAIT_${k.id}_DESC`, vars(k.id)), k.fades ? t(`MOD_VOY_TRAIT_${k.id}_FADES`, vars(k.id)) : '');
       return [{ head: t('MOD_VOY_HELP_HEAD_CREW_TRAITS'), body: [
         t('MOD_VOY_HELP_CREW_TRAITS'),
         known.length === 0 ? t('MOD_VOY_HELP_CREW_TRAITS_NONE') : { table: { cols: [t('MOD_VOY_HELP_COL_TRAIT'), t('MOD_VOY_HELP_COL_DOES')], rows: known.map((k) => ({
@@ -1137,10 +1136,10 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         const cap = st.capacity();
         out.push({ head: t('MOD_VOY_HELP_HEAD_ROOM'), body: [
           { table: { cols: [t('MOD_VOY_HELP_COL_STORE'), t('MOD_VOY_HELP_COL_ROOM')], rows: [
-            { cells: [t('MOD_VOY_HELP_COL_FOOD'), t('MOD_VOY_UNIT_FOOD', { n: st.hp(cap.food) })] },
+            { cells: [t('MOD_VOY_HELP_COL_FOOD'), st.hp(cap.food)] },
             { cells: [t('MOD_VOY_HELP_COL_FUEL'), st.fuelText(cap.fuel)] },
           ] } },
-          t('MOD_VOY_HELP_ROOM_LEVEL', { level: `${skill()?.level ?? 1}`, food: `${storesModel.CAPACITY.foodPerLevel}`, fuel: `${storesModel.CAPACITY.fuelPerLevel}` }),
+          t('MOD_VOY_HELP_ROOM_LEVEL', { level: `${skill()?.level ?? 1}`, food: `${storesModel.CAPACITY.foodPerLevel}`, fuel: decimal(storesModel.CAPACITY.fuelPerLevel) }),
         ] });
       }
       out.push({ head: t('MOD_VOY_HELP_HEAD_LOADING'), body: [
@@ -1219,8 +1218,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
           t('MOD_VOY_HELP_NIGHT_HOURS', { start: clock(hours.start), end: clock(hours.end) }),
           t('MOD_VOY_HELP_NIGHT_LIGHT'),
           { table: { cols: [t('MOD_VOY_HELP_COL_HEX'), t('MOD_VOY_HELP_COL_LIGHT')], rows: [
-            { cells: [t('MOD_VOY_HELP_LAND_HEX'), `${storesModel.LIGHT.land}`] },
-            { cells: [t('MOD_VOY_HELP_SEA_HEX'), `${storesModel.LIGHT.sea}`] },
+            { cells: [t('MOD_VOY_HELP_LAND_HEX'), decimal(storesModel.LIGHT.land)] },
+            { cells: [t('MOD_VOY_HELP_SEA_HEX'), decimal(storesModel.LIGHT.sea)] },
           ] } },
           { text: t('MOD_VOY_HELP_NIGHT_XP', { bonus: `${Math.round(model.STAR_XP * 100)}` }), cls: 'text-success' },
           { text: t('MOD_VOY_HELP_NIGHT_SIGHT', { hexes: t(storesModel.NIGHT_SIGHT === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${storesModel.NIGHT_SIGHT}` }) }), cls: 'text-warning' },
@@ -1536,6 +1535,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
   const put = (el, html) => {
     if (el === null || drawn.get(el) === html) return;
     if (pressed !== null && el.contains(pressed)) { deferred = true; return; }
+    // An open menu would close under the pointer: its part waits until it has closed.
+    if (el.querySelector('.dropdown-menu.show') !== null) { deferred = true; return; }
     el.innerHTML = html;
     drawn.set(el, html);
   };
@@ -1573,6 +1574,15 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       `<span>${esc(t('MOD_VOY_CARGO_RUNS_COUNT', { n: `${state.cargo.count()}`, max: `${state.cargo.max}` }))}</span></div>${body}</div>`;
   };
 
+  /**
+   * The "?" buttons named for their blocks: six "How this works" read the same to a screen reader (.308, scan A-17).
+   * At every draw, so a new language names them again.
+   */
+  const nameHelps = (root) => root.querySelectorAll('[data-voyage-help]').forEach((b) => {
+    const name = b.closest('h5, h6')?.querySelector('lang-string, span')?.textContent.trim() ?? '';
+    const label = name === '' ? t('MOD_VOY_HELP_BUTTON') : t('MOD_VOY_HELP_BUTTON_OF', { name });
+    if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
+  });
   /** Where the keyboard focus is inside the page, as a selector and index, so a redraw can put it back (.308, scan C-26). */
   const focusKey = () => {
     const el = document.activeElement;
@@ -1583,9 +1593,10 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     // tooltip beside the clicked one's (the user, 5 Nov 2026).
     const attr = (name) => (el.hasAttribute(name) ? `[${name}="${CSS.escape(el.getAttribute(name))}"]` : '');
     const of = ['data-item', 'data-folk', 'data-kind', 'data-slot'].map(attr).join('');
+    const own = [...el.attributes].map((a) => a.name).filter((n) => /^data-(?!tip|original-title|toggle)/.test(n)).map(attr).join('');
     const sel = el.hasAttribute('data-voyage-action')
       ? `${el.tagName.toLowerCase()}${attr('data-voyage-action')}${of}`
-      : `${el.tagName.toLowerCase()}${[...el.classList].map((c) => `.${CSS.escape(c)}`).join('')}`;
+      : own !== '' ? `${el.tagName.toLowerCase()}${own}` : `${el.tagName.toLowerCase()}${[...el.classList].map((c) => `.${CSS.escape(c)}`).join('')}`;
     return { el, sel, idx: [...root.querySelectorAll(sel)].indexOf(el), of: el.hasAttribute('data-voyage-action') && of !== '' ? `[data-voyage-action]${of}` : undefined };
   };
   const refocus = (k) => {
@@ -1600,6 +1611,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const s = skill();
     if (s === undefined || document.getElementById(CONTAINER_ID) === null) return;
     const focused = focusKey();
+    nameHelps(document.getElementById(CONTAINER_ID));
     const level = s.level;
     const rec = s.record;
 
@@ -1810,11 +1822,11 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       const lines = state.timed?.() === true
         ? [m === undefined || !(m.speed > 1) ? t('MOD_VOY_PAGE_LAND_NO_SPEED') : { text: t('MOD_VOY_PAGE_LAND_SPEED', { speed: decimal(m.speed, 2) }), cls: 'text-success' }]
         : [m === undefined || m.cut === 0 ? t('MOD_VOY_PAGE_LAND_NO_CUT') : { text: t('MOD_VOY_PAGE_LAND_CUT', { pct: `${Math.round(m.cut * 100)}` }), cls: 'text-success' }];
-      const tipText = lines.map((l) => (typeof l === 'string' ? l : l.text)).join('. ');
+      const tipText = helpLayout.sentences(...lines.map((l) => (typeof l === 'string' ? l : l.text)));
       const inner = `<div class="voyage-land-face" data-tip-lines="${esc(JSON.stringify(lines))}"><div class="voyage-land-ring"><img src="${m === undefined ? ctx.getResourceUrl('assets/marker_traveller_figure.webp') : L.mediaOf(m)}" alt=""></div>` +
         `<div class="voyage-land-name"><small class="voyage-land-kicker text-muted">${esc(t('MOD_VOY_PAGE_LAND_KICKER'))}</small>${esc(keepEnd(name))}</div></div>`;
-      const shopHint = next === undefined ? '' : `. ${t('MOD_VOY_PAGE_LAND_NEXT', { name: L.nameOf(next), level: `${next.level}` })}. ${t('MOD_VOY_PAGE_LAND_SHOP')}`;
-      const label = `${t('MOD_VOY_PAGE_LAND_TIP', { mount: m === undefined ? t('MOD_VOY_PAGE_LAND_TIP_ON_FOOT') : name })}. ${tipText}${shopHint}`;
+      const shopHint = next === undefined ? [] : [t('MOD_VOY_PAGE_LAND_NEXT', { name: L.nameOf(next), level: `${next.level}` }), t('MOD_VOY_PAGE_LAND_SHOP')];
+      const label = helpLayout.sentences(t('MOD_VOY_PAGE_LAND_TIP', { mount: m === undefined ? t('MOD_VOY_PAGE_LAND_TIP_ON_FOOT') : name }), tipText, ...shopHint);
       put(land, next === undefined
         ? `<div class="voyage-land-body" role="group" aria-label="${esc(label)}">${inner}</div>`
         : `<button type="button" class="voyage-land-body voyage-land-btn" data-voyage-land="shop" aria-label="${esc(label)}">${inner}</button>`);

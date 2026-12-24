@@ -296,8 +296,8 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     arrivingId = id;
     arrivingAction = action;
     try {
-      // Started through the skill's own buttons, as the planner does on arrival; a skill already running (you on it)
-      // waits for its next start.
+      // Started through the skill's own buttons, as the planner does on arrival. You on the same skill: giving it to the
+      // Folk stops your run (Worker Folks), as the Send box said. One that would not stop waits for its next start.
       const pl = state.planner;
       if (a.assign(id, w.skillId) && action !== undefined && pl?.startable?.(w.skillId) && !skill.isActive) started = pl.startAction(w.skillId, action) === true;
     } catch (e) { log('walk arrival failed', e); } finally { arrivingId = undefined; arrivingAction = undefined; }
@@ -313,16 +313,7 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
   const awayLine = (text, kind) => `<img class="skill-icon-xs mr-1" src="${esc(ctx.getResourceUrl('assets/walking_orders.webp'))}" alt="">`
     + `<span class="${kind === 'danger' ? 'text-warning' : ''}">${esc(text)}</span>`;
   function tellAway(text, kind) { if (away.length < 12) away.push(awayLine(text, kind)); }
-  try {
-    ctx.patch(OfflineProgressElement, 'setMessages').after(function () {
-      try {
-        const lines = away;
-        away = [];
-        if (lines.length === 0 || this.messageContainer == null) return;
-        for (const html of lines) { const h = document.createElement('h5'); h.className = 'font-w600 mb-1'; h.innerHTML = html; this.messageContainer.append(h); }
-      } catch (e) { log('walk offline lines failed', e); }
-    });
-  } catch (e) { log('walk offline summary not patched', e); }
+  (state.awayTellers ??= []).push(() => { const lines = away; away = []; return lines; });
 
   // ---- the other map ----------------------------------------------------------------------------------------------
   // A walk on the map you are not on goes on, unseen (the user, 16 Dec 2026: "it's still going, I just can't see
@@ -624,6 +615,10 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     const workNote = () => {
       const x = workOf(workPicked);
       const h = x === undefined ? null : holders.get(x.skillId) ?? null;
+      // No Folk has it and it runs: you are on it, and your run stops when the Folk takes the skill.
+      if (h === null && x !== undefined && game.activeAction !== undefined && game.activeAction === skillOf(x.skillId)) {
+        return esc(t('MOD_VOY_WALK_TAKES_YOU', { skill: skillOf(x.skillId).name, name: f.name }));
+      }
       if (h === null || h === f.id) return '';
       return esc(t('MOD_VOY_WALK_TAKES', { holder: a.folkById(h)?.name ?? '', skill: skillOf(x.skillId)?.name ?? x.skillId, name: f.name }));
     };

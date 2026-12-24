@@ -31,6 +31,7 @@ export async function install(ctx, { mergeLang, overEnglish, quoteNamesFor }) {
   const markLang = (lang) => {
     try {
       const html = document.documentElement;
+      html.dataset.voyLang = lang; // for the stylesheet's rules by language: the lang attribute says "en" in all but Japanese
       if (lang === 'ja') html.setAttribute('lang', 'ja');
       else if (html.getAttribute('lang') === 'ja') html.setAttribute('lang', pageLang);
     } catch {}

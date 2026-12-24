@@ -135,6 +135,14 @@ export const REWARDS = {
   iii5: [{ keeper: KEEPER_PACE }],
 };
 
+/**
+ * What a card reward turns into for a captain who already owns every copy a deck may hold: half the Pitch a copy costs
+ * at a port (24 Dec 2026, the user: they should get something else).
+ */
+export const SPARE = { hardport: { item: 'voyage:Pitch', n: 5 } };
+/** A grant as it is paid and shown now: a card already owned `cap` times over becomes its spare. */
+export const spareFor = (g, owned, cap) => (g.card !== undefined && SPARE[g.card] !== undefined && (owned?.[g.card] ?? 0) >= cap ? { ...SPARE[g.card] } : g);
+
 /** The event that earns each step. */
 const EARNS3 = { iii2: 'promise', iii3: 'watch', iii4: 'keeper', iii5: 'sign' };
 const EARNS = { p1: 'trade', p2: 'load', p3: 'steps', p4: 'steps', p5: 'fight', p6: 'notice', p7: 'cargo', i2: 'tickets', i4: 'kit' };

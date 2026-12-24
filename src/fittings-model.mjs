@@ -147,7 +147,7 @@ export function makeTerms({ hull, fit, duties = {}, names = {}, ids = {} }) {
   }
   return out;
 }
-/** The terms with one Folk's duties taken out (it died on the way: the one change a voyage under way sees). */
+/** The terms with one Folk's duties taken out (it died or was let go on the way: the one change a voyage under way sees). */
 export function termsWithout(terms, folkId) {
   if (terms == null || typeof terms !== 'object') return terms;
   const out = {};

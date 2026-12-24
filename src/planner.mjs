@@ -1116,7 +1116,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
         const after = Math.max(0, cond - wear);
         // "Galleon hull", as the Stores block names it (.308, scan A2-19).
         const label = two ? t('MOD_VOY_PLAN_ROW_HULL_OF', { hull: capFirst(sh.hullName(sh.vessel(kind))) }) : t('MOD_VOY_PLAN_ROW_HULL');
-        rows += row(label, `${icon('assets/hull_condition.webp', t('MOD_VOY_PLAN_ROW_HULL'))}${pctOf(cond)}${arrow}<span class="${after <= 0 ? 'text-danger' : after < 50 ? 'text-warning' : ''}">${pctOf(after)}</span>`);
+        rows += row(label, `${icon('assets/hull_condition.webp', t('MOD_VOY_PLAN_ROW_HULL'))}${pctOf(Math.round(cond))}${arrow}<span class="${after <= 0 ? 'text-danger' : after < 50 ? 'text-warning' : ''}">${pctOf(Math.round(after))}</span>`);
       }
     }
     const gpOk = plan.costs?.checkIfOwned() ?? true;
@@ -1238,7 +1238,9 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
   /** A target for a combat area, slayer area or dungeon: its known places on the map. */
   const forArea = (area, monster) => {
     if (!open()) return undefined;
-    const places = (state.terrain?.placesFor(area.id) ?? []).filter((h) => state.knowledge?.isKnown(h) !== false);
+    // Looked up on the area's own map: from the other one the way goes through the portal.
+    const table = state.terrain?.for?.(state.abyss?.isAbyssArea?.(area.id) === true ? 'abyss' : undefined) ?? state.terrain;
+    const places = (table?.placesFor(area.id) ?? []).filter((h) => state.knowledge?.isKnown(h) !== false);
     return { name: area.name ?? area.id, media: area.media, hexes: places.map((h) => terrainMod.at(h, state.mOf(h))), arrival: { kind: 'area', area },
       pick: monster === undefined ? undefined : `m:${monster.id}` };
   };

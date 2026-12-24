@@ -138,3 +138,10 @@ test('a supplier held back for a courier is not collected from', () => {
   const out = collectFrom(folks, { q: 0, r: 0 }, { distance: dist, rooms, keep: (f) => f.id === 'a' });
   assert.deepEqual(out.map((f) => f.id), ['b']);
 });
+
+test('what one Folk still holds is told as it stood last, not once for every refusal', () => {
+  const left = (qty) => [{ itemId: 'gem', qty }];
+  const m = mergeCollected([{ who: 'a', items: [], left: left(2) }, { who: 'a', items: [], left: left(5) }, { who: 'b', items: [], left: left(1) }]);
+  assert.deepEqual(m.left, [{ itemId: 'gem', qty: 6 }]);
+  assert.deepEqual(mergeCollected([{ who: 'a', items: [], left: left(2) }, { who: 'a', items: [], left: [] }]).left, [], 'gone since');
+});

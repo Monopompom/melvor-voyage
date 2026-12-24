@@ -80,10 +80,12 @@ export function install(ctx, { state, sheetSwipe, menuPlace, log }) {
     if (next !== shown) {
       // The body is drawn anew: it keeps where it was scrolled to.
       const top = panel.querySelector('.voyage-route-body')?.scrollTop ?? 0;
+      const refocus = state.keepFocus?.(panel);
       panel.innerHTML = next;
       shown = next;
       const body = panel.querySelector('.voyage-route-body');
       if (body !== null) body.scrollTop = top;
+      refocus?.();
       state.tips?.apply(panel);
     }
     panel.classList.remove('d-none');

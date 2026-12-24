@@ -80,15 +80,19 @@ export function mergeCollected(results) {
   const items = new Map();
   const left = new Map();
   const purse = new Map();
+  // What one Folk or tent (`who`) still holds is told as it stood last, not once for every time the bank refused it.
+  const last = new Map();
   let folks = 0;
   for (const r of results ?? []) {
     if (r == null) continue;
     let any = false;
     for (const s of r.items ?? []) { add(items, s?.itemId, s?.qty ?? 0); any = any || (s?.qty ?? 0) > 0; }
-    for (const s of r.left ?? []) add(left, s?.itemId, s?.qty ?? 0);
+    if (r.who !== undefined) last.set(r.who, r.left);
+    else for (const s of r.left ?? []) add(left, s?.itemId, s?.qty ?? 0);
     for (const p of r.purse ?? []) { add(purse, p?.currencyId, p?.amount ?? 0); any = any || (p?.amount ?? 0) > 0; }
     if (any) folks += 1;
   }
+  for (const kept of last.values()) for (const s of kept ?? []) add(left, s?.itemId, s?.qty ?? 0);
   const list = (map, k, v) => [...map.entries()].sort((a, b) => b[1] - a[1]).map(([key, n]) => ({ [k]: key, [v]: n }));
   return { items: list(items, 'itemId', 'qty'), left: list(left, 'itemId', 'qty'), purse: list(purse, 'currencyId', 'amount'), folks };
 }

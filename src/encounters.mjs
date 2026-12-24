@@ -755,10 +755,10 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
     // Only a band that met you yourself puts a tenth of what you carry at stake, and Batters you; a fold of couriers'
     // bands stakes their claims alone.
     const you = f.away === undefined || R.foldYou(f.away.parts);
-    const st = R.settle(s, { toll: f.opt.toll, purse: f.purse, gp: f.opt.gp, carriedStake: you });
+    const st = R.settle(s, { toll: f.opt.toll, purse: f.purse, gp: f.opt.gp, live: gpNow(), carriedStake: you });
     if (s.spent > 0) lines.push(k('MOD_VOY_ENC_RES_SPENT', {}, -s.spent));
     const keeps = E.BANDS[f.opt.band].keepGrabs === true;
-    if (s.grabbed > 0) lines.push(k(s.over === 'win' ? 'MOD_VOY_ENC_RES_GRABBED_BACK' : s.over === 'fled' && !keeps ? 'MOD_VOY_ENC_RES_GRABBED_DROPPED' : 'MOD_VOY_ENC_RES_GRABBED', {}, -s.grabbed));
+    if (st.grabbed > 0) lines.push(k(s.over === 'win' ? 'MOD_VOY_ENC_RES_GRABBED_BACK' : s.over === 'fled' && !keeps ? 'MOD_VOY_ENC_RES_GRABBED_DROPPED' : 'MOD_VOY_ENC_RES_GRABBED', {}, -st.grabbed));
     for (const id of s.found) lines.push(trickLine(id));
     gpBy(st.now, f);
     const res = { tone: 'mid', lines, purse: 0, loot: [], press: false, banked: false, auto, done: 'fight', end: endOf(s), owed: 0 };
@@ -777,7 +777,7 @@ export function install(ctx, { state, E, R, L, D, F, EM, S, V, terrainMod, short
       res.head = k(keeps ? 'MOD_VOY_ENC_RES_FLED_GRABS' : 'MOD_VOY_ENC_RES_FLED');
       // They are gone: a cairn they guarded is free.
       res.won = true;
-      lines.push(k(keeps ? 'MOD_VOY_ENC_RES_HALF_PURSE' : 'MOD_VOY_ENC_RES_HALF_PURSE_GRABS', {}, st.now + s.spent + s.grabbed));
+      lines.push(k(keeps ? 'MOD_VOY_ENC_RES_HALF_PURSE' : 'MOD_VOY_ENC_RES_HALF_PURSE_GRABS', {}, st.now + s.spent + st.grabbed));
     } else if (s.over === 'draw') {
       res.head = k('MOD_VOY_ENC_RES_DRAW');
       if (mine) {

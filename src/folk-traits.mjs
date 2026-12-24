@@ -46,14 +46,14 @@ export function install(ctx, { state, FT, S, log }) {
   const hexKey = (place) => FT.homeKey(coord(place));
 
   /** Asks Worker Folks for every trait whose count is reached, and spends the count of each one it takes. */
-  const settle = (folkId, has = hasOf(folkId)) => {
+  const settle = (folkId, has = hasOf(folkId), place = api()?.folkById(folkId)?.place) => {
     const a = api();
     const rec = recordOf(folkId);
     if (a === undefined || rec === undefined) return;
     const { earn, fade } = FT.due(rec, { has });
     for (const id of earn) {
       if (a.earnTrait(folkId, FT.fullId(id))) {
-        FT.earned(rec, id, { hex: hexKey(a.folkById(folkId)?.place) });
+        FT.earned(rec, id, { hex: hexKey(place) });
         log(`trait ${id} earned by ${folkId}`);
       } else delete rec.counts[id];
     }
@@ -103,6 +103,7 @@ export function install(ctx, { state, FT, S, log }) {
     let w = workDue.get(folk.id);
     if (w === undefined) { w = { work: 0, market: 0 }; workDue.set(folk.id, w); }
     w.work += ms;
+    w.place = folk.place; // told as the Folk leaves, the work still belongs to the hex it was done on
     if (nearKept(hexOf(folk))) w.market += ms;
   };
   /** Reports the work added up: one Folk's (`only`), or everyone's. */
@@ -113,7 +114,7 @@ export function install(ctx, { state, FT, S, log }) {
       const w = workDue.get(id);
       if (w === undefined) continue;
       workDue.delete(id);
-      if (w.work > 0) folkTraits.report(id, 'workOneHex', w.work);
+      if (w.work > 0) folkTraits.report(id, 'workOneHex', w.work, w.place);
       if (w.market > 0) folkTraits.report(id, 'workNearMarket', w.market);
     }
     if (only === undefined) marketKept.clear();
@@ -123,12 +124,12 @@ export function install(ctx, { state, FT, S, log }) {
     /** API 5 is there and the save can hold counts. */
     usable: () => api() !== undefined && record() !== undefined,
     /** Adds progress of a source for one Folk (folk-traits-model SOURCES), then settles it. */
-    report(folkId, source, amount = 1) {
+    report(folkId, source, amount = 1, place) {
       if (!folkTraits.usable() || typeof folkId !== 'string') return;
       const rec = recordOf(folkId, true);
       const has = hasOf(folkId);
       FT.addProgress(rec, source, amount, { has });
-      settle(folkId, has);
+      settle(folkId, has, place);
     },
     /** A condition in a row is broken for one Folk (moved, a storm). */
     reset(folkId, source) {
@@ -233,7 +234,9 @@ export function install(ctx, { state, FT, S, log }) {
           effectAfter: () => after(t(`${key}_DESC`, FT.traitVars(def.id))),
           lasts: () => t(def.fade === undefined ? 'MOD_VOY_TRAIT_FOR_GOOD' : `${key}_FADES`, FT.traitVars(def.id)),
           // Haggler's wage and Homebody's XP on its own hex are Worker Folks' to apply.
-          effects: def.folks === undefined ? undefined : (folk) => FT.folksEffects(def.id, recordOf(folk.id), coord(folk.place), { nearMarket: marketNear(folk) }),
+          // They hand over { id, skillId, place } only: whether the Folk is with you or on the road is asked of the Folk itself.
+          effects: def.folks === undefined ? undefined
+            : (folk) => FT.folksEffects(def.id, recordOf(folk.id), coord(folk.place), { nearMarket: def.folks.wage !== undefined && marketNear(a.folkById?.(folk.id) ?? folk) }),
         });
       }
       // A trait gone (faded by Worker Folks' side, or forgotten) starts its count again; a Folk gone takes its counts.

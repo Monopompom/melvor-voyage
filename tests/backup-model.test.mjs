@@ -389,12 +389,51 @@ test('cargo delivered since the backup is not there to deliver twice; cargo take
   assert.deepEqual([half.record.boat.hold.length, half.record.cargo.runs[0].done, half.record.tasks.cur.id], [1, 1, 'p1']);
   const since = await plan(withHold([{ id: COAL, qty: 5 }]), { bank: { [COAL]: 5 }, now: withHold([sackOf('b')], 12, harbour([cargoRun('b')])) });
   assert.deepEqual([since.record.boat.hold, since.record.cargo.runs.length], [[{ id: COAL, qty: 5 }, sackOf('b')], 1]);
-  // packed in a ship the backup doesn't have: aboard the boat then
+  // packed in a ship bought since the backup: she stays yours, and her crates stay in her
   const ship = { ...withHold([], 12, harbour([cargoRun('b')])), ship: { hull: 'brig', q: 1, r: 1, cond: 100, hold: [sackOf('b')], fit: [] } };
-  assert.deepEqual((await plan(withHold([]), { now: ship })).record.boat.hold, [sackOf('b')]);
+  const bought = (await plan(withHold([]), { now: ship })).record;
+  assert.deepEqual([bought.ship.hull, bought.ship.hold, bought.boat.hold], ['brig', [sackOf('b')], []]);
   // Voyage lost with its block: the backup's runs and crates come back
   const lost = await plan(then, { now: defaultSave(), lost: true });
   assert.deepEqual([lost.record.boat.hold.length, lost.record.cargo.runs.length, lost.record.tasks.cur.id], [2, 1, 'p1']);
+});
+
+test('what was paid for or paid out once since the backup stays so while the game goes on', async () => {
+  const j = (x) => ({ ...defaultSave().journal, ...x });
+  const then = withHold([], 10, { journal: j({ freeUsed: 1, charted: ['a:A'] }), enc: { owned: { broadside: 1, grape: 2 }, deck: ['x'] }, maps: { n: 1, held: [{ id: 'm1' }], left: [], found: 0, lost: 0 }, routes: { owned: false, list: [{ id: 'r1' }], run: null } });
+  const now = withHold([], 12, {
+    navigator: true, kitGiven: true, journal: j({ golbin: true, freeUsed: 2, charted: ['a:A', 'b:B'] }), charted: 'AB', enc: { owned: { broadside: 3 }, deck: ['y'] },
+    maps: { n: 2, held: [{ id: 'm2' }], left: [], found: 1, lost: 0 }, story: { st: { p1: 'paid' } }, routes: { owned: true, list: [], run: null },
+  });
+  const have = { items: {}, record: now, after: then, bankOf: () => 0 };
+  const r = B.restorePlan({ items: {}, buys: {} }, have).record;
+  assert.deepEqual([r.navigator, r.kitGiven, r.routes.owned, r.routes.list.length], [true, true, true, 1]);
+  assert.deepEqual([r.journal.golbin, r.journal.freeUsed, r.journal.charted, r.charted], [true, 2, ['a:A', 'b:B'], 'AB']);
+  assert.deepEqual([r.enc.owned, r.enc.deck], [{ broadside: 3, grape: 2 }, ['x']]);
+  assert.deepEqual([r.maps.held, r.maps.found, r.story], [[{ id: 'm2' }], 1, { st: { p1: 'paid' } }]);
+  // a dig under way keeps its time left on the backup's game clock
+  const digging = B.restorePlan({ items: {}, buys: {} }, { ...have, record: { ...now, gameMs: 9000, maps: { ...now.maps, dig: { id: 'm2', q: 1, r: 1, start: 8000, end: 12000 } } }, after: { ...then, gameMs: 5000 } }).record;
+  assert.deepEqual([digging.gameMs, digging.maps.dig.start, digging.maps.dig.end], [5000, 4000, 8000]);
+  // the other way round, what the backup has paid for is there too
+  const back = B.restorePlan({ items: {}, buys: {} }, { ...have, record: withHold([], 12), after: withHold([], 10, { navigator: true, routes: { owned: true, list: [], run: null } }) }).record;
+  assert.deepEqual([back.navigator, back.routes.owned], [true, true]);
+  // Voyage lost with its block: all of it as the backup has it
+  const lost = B.restorePlan({ items: {}, buys: {} }, { ...have, lost: true }).record;
+  assert.deepEqual([lost.maps.held, lost.journal.freeUsed, lost.routes.owned], [[{ id: 'm1' }], 1, false]);
+});
+
+test('a vessel bought or rebuilt since the backup stays, its goods and fittings in the bank, none twice', async () => {
+  const brig = { hull: 'brig', q: 4, r: 5, cond: 80, hold: [{ id: COAL, qty: 40 }], fit: ['stove', null, null], careen: { at: 1, until: 2, from: 80, to: 100 } };
+  const then = withHold([{ id: COAL, qty: 5 }]);
+  const now = { ...withHold([{ id: COAL, qty: 5 }], 12), ship: brig };
+  now.boat.hull = 'longboat';
+  const r = await plan(then, { now, bank: {} });
+  assert.deepEqual([r.record.boat.hull, r.record.boat.hold], ['longboat', [{ id: COAL, qty: 5 }]]);
+  assert.deepEqual([r.record.ship.hull, r.record.ship.q, r.record.ship.cond, r.record.ship.hold, r.record.ship.fit.filter((x) => x !== null), r.record.ship.careen], ['brig', 4, 80, [], [], { at: 1, until: 2, from: 80, to: 100 }]);
+  assert.deepEqual(r.add, [[COAL, 40], ['voyage:Fit_stove', 1]]);
+  // the backup's own bigger vessel is never made smaller
+  const down = await plan({ ...withHold([]), ship: { ...brig, hull: 'galleon', hold: [], fit: [] } }, { now: { ...withHold([], 12), ship: { ...brig, hold: [], fit: [] } } });
+  assert.equal(down.record.ship.hull, 'galleon');
 });
 
 test('packed cargo is never counted as goods, and an item of an expansion that is off stays in a hold', async () => {
@@ -517,4 +556,41 @@ test('while the game goes on, food and fuel stay as they are now: none for nothi
   // Voyage lost with its block: the backup's own come back.
   const lost = (await plan(then, { now: defaultSave(), lost: true })).record;
   assert.deepEqual([lost.stores.food, lost.outposts['1,1'].food, lost.couriers.a.pack.food], [5000, 2000, 90]);
+});
+
+test('in the backup\'s own game Voyage\'s items are only moved: what was read, spent or sold since stays so', async () => {
+  const own = { wind: 777 };
+  const PITCH = 'voyage:Pitch';
+  const MAP = 'voyage:Treasure_Map';
+  const then = withHold([{ id: PITCH, qty: 50 }], 10, own);
+  then.boat.fit = ['stove', null];
+  // 60 Pitch then (10 in the bank, 50 aboard), 20 left; a map read; the stove sold
+  const now = withHold([], 12, own);
+  const r = await plan(then, { items: { [PITCH]: 10, [MAP]: 1 }, bank: { [PITCH]: 20 }, now });
+  assert.deepEqual([r.add, r.take, holdOf(r)], [[], [[PITCH, 20]], { [PITCH]: 20 }]);
+  assert.deepEqual(r.record.boat.fit, [null, null]);
+  assert.deepEqual(r.gone, [[PITCH, 30], ['voyage:Fit_stove', 1]]);
+  // more than then: the hold as the backup has it, the rest in the bank
+  const more = await plan(then, { items: { [PITCH]: 10 }, bank: { [PITCH]: 100, 'voyage:Fit_stove': 1 }, now });
+  assert.deepEqual([more.add, more.take, holdOf(more), more.record.boat.fit, more.gone], [[], [[PITCH, 50], ['voyage:Fit_stove', 1]], { [PITCH]: 50 }, ['stove', null], []]);
+  // a game begun anew has another seed: the backup's counts come back
+  const anew = await plan(then, { items: { [PITCH]: 10, [MAP]: 1 }, bank: { [PITCH]: 20 }, now: withHold([], 12, { wind: 5 }) });
+  assert.deepEqual([Object.fromEntries(anew.add)[MAP], holdOf(anew), anew.record.boat.fit], [1, { [PITCH]: 50 }, ['stove', null]]);
+  assert.deepEqual([B.sameGame({}, {}), B.sameGame({ story: { seed: 3 } }, { story: { seed: 3 } }), B.sameGame({ wind: 1, story: { seed: 3 } }, { story: { seed: 3 } })], [false, true, false]);
+});
+
+test('a repair paid for since stays, on the backup\'s clock, and the price of the next new plan never drops', () => {
+  const boat = (cond, careen) => ({ hull: 'dinghy', q: 1, r: 1, cond, hold: [], fit: [null, null], ...(careen ? { careen } : {}) });
+  const go = (then, now) => B.restorePlan({ items: {}, buys: {} }, { items: {}, record: { landHexes: 12, ...now }, after: { landHexes: 10, ...then }, bankOf: () => 0 }).record;
+  const yard = { at: 8000, until: 12000, from: 40, to: 100 };
+  const r = go({ gameMs: 5000, replans: 1, boat: boat(60) }, { gameMs: 9000, replans: 4, boat: boat(40, yard) });
+  assert.deepEqual([r.boat.cond, r.boat.careen, r.replans], [40, { at: 4000, until: 8000, from: 40, to: 100 }, 4]);
+  // the backup's own yard work ends with a hull that was finished since
+  assert.deepEqual(go({ gameMs: 5000, boat: boat(40, { ...yard, to: 90 }) }, { gameMs: 9000, boat: boat(100) }).boat, boat(100));
+  // worn since: the backup's
+  assert.equal(go({ gameMs: 5000, boat: boat(90) }, { gameMs: 9000, boat: boat(70) }).boat.cond, 90);
+  // a backup from before the game clock goes on with the clock there is now
+  const dig = { id: 'm', start: 8000, end: 12000 };
+  const old = go({ gameMs: 0, boat: boat(60) }, { gameMs: 9000, boat: boat(60), maps: { dig } });
+  assert.deepEqual([old.gameMs, old.maps.dig], [9000, dig]);
 });

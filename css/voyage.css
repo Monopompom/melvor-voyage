@@ -80,8 +80,6 @@ body:not(.darkMode) .bg-voyage { background-color: #6fa8c8 !important; }
 #voyage-here.voyage-here-top { position: absolute; top: 100%; left: 0; right: 0; z-index: 4; min-width: 0; max-width: none; margin-top: 6px; text-align: left; } /* over the map's buttons; the Legend and Places cards (5) and the route editor (5) open over it */
 /* The map's zoom and centre buttons, moved to the right edge under the top bar (here-panel.mjs moveMapControls). */
 .voyage-map-controls { position: absolute; right: 0; top: 62px; display: flex; flex-direction: column; align-items: flex-end; }
-/* Day or night, centred on top of the ship and stores band. */
-.voyage-here-ship.voyage-here-time { justify-content: center; }
 .voyage-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--voyage-swatch-line); /* seen on a dark card too (.308, B-61) */ vertical-align: -1px; margin-right: 5px; }
 .voyage-legend { margin-top: 6px; display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 1px 14px; font-size: .9rem; line-height: 1.6; }
 .voyage-legend-item { white-space: nowrap; }
@@ -195,7 +193,6 @@ div.form-inline:has(> .dropdown > [id="voyage:strictness"]) > .dropdown { width:
 .voyage-hull-icon { width: 48px; height: 48px; flex: 0 0 auto; }
 .voyage-cost { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100%; margin-right: 12px; white-space: nowrap; } /* what you have is in the tooltip (the UI/UX scan, 15 Dec 2026) */
 .voyage-cost img { width: 20px; height: 20px; }
-.voyage-hull { padding-top: 8px; border-top: 1px solid var(--voyage-rule-soft); }
 .voyage-hull-bar { height: 8px; margin-top: 4px; } /* the full band width beside the icon (build .159, the user) */
 .voyage-path-note { font-size: .9rem; line-height: 1.35; padding: .4rem .75rem 0; text-align: center; }
 .voyage-overview { font-size: .9rem; padding: 0 8px; } /* inset as the game's rows (.308, B-63) */
@@ -314,10 +311,6 @@ div.form-inline:has(> .dropdown > [id="voyage:strictness"]) > .dropdown { width:
 .voyage-wx-fx img { width: 1.1em; height: 1.1em; vertical-align: -0.2em; margin-right: 2px; }
 .voyage-wx-fx .fa { margin-right: 3px; font-size: .9em; }
 .voyage-wx-sep { display: inline-block; margin: 0 7px; font-size: .75em; vertical-align: .1em; opacity: .55; }
-.voyage-here-shipbox { background: var(--voyage-band); border-top: 1px solid var(--voyage-rule);
-  border-bottom: 1px solid var(--voyage-rule); margin: 4px -8px; padding: 2px 8px; }
-/* Last in the panel: the band runs to the panel's foot, its rounded corners, no rule under it. */
-.voyage-here-shipbox:last-child { margin-bottom: -8px; border-bottom: 0; border-radius: 0 0 4px 4px; padding-bottom: 6px; }
 .voyage-stores-note { font-size: .9rem; line-height: 1.35; padding: .2rem .75rem 0; text-align: left; }
 /* The note takes a row of its own and the game's Travel button goes under it (the user, 19 Oct 2026: "Travel should be
    at the bottom"). */
@@ -585,8 +578,7 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
 /* Every button in the panel meets the 32px mouse minimum (build .306 after the scenario run of .305):
    the head's Manage voyage and journal link, the Harbour board link, the trade "OK" link, the fight links. Inline-flex keeps
    the text centred in the taller box; 40px under a coarse pointer below. */
-#voyage-here .btn, #voyage-here .voyage-here-link { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; vertical-align: middle; }
-#voyage-here .voyage-here-link { min-width: 32px; padding: 0 .3rem; }
+#voyage-here .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; vertical-align: middle; }
 
 /* Grey means disabled and nothing else: no grey buttons unless they can't be used. */
 #voyage-container .btn:disabled, #voyage-container .btn.disabled, #voyage-here .btn:disabled, #voyage-here .btn.disabled,
@@ -615,7 +607,6 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
 .voyage-toggle-pill { display: inline-flex; align-items: center; padding: 2px 8px 2px 4px; margin: -2px -8px -2px -4px; border-radius: 6px; transition: background-color .12s; }
 @media (hover: hover) { .voyage-panel-toggle:hover .voyage-toggle-pill { background: var(--voyage-press); } }
 .voyage-panel-toggle:active .voyage-toggle-pill { background: var(--voyage-press-on); }
-.voyage-here-ship.voyage-here-time > span { flex: 0 1 auto; } /* the day/night line stays centred */
 .voyage-here-ship > .voyage-here-left { flex: 0 0 auto; white-space: nowrap; font-weight: 600; } /* the time left of a voyage, plain text colour */
 /* The travel bar (build .256): the Under way line and its chip fill as the voyage goes, a sheen running over the part
    sailed. The fill sits under the text. */
@@ -649,12 +640,12 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
 .voyage-fight-link { min-height: 32px; font-size: .9rem; } /* as the panel's btn-sm (.308, B-23) */
 /* Touch screens: main buttons and toggles at least 40px high. */
 @media (pointer: coarse) {
-  .voyage-legend-toggle, .voyage-panel-toggle, #voyage-here .btn, #voyage-here .voyage-here-link, .voyage-fight-link, .voyage-help, .voyage-row > .btn { min-height: 40px; }
+  .voyage-legend-toggle, .voyage-panel-toggle, #voyage-here .btn, .voyage-fight-link, .voyage-help, .voyage-row > .btn { min-height: 40px; }
   .voyage-hold-presets .btn { min-height: 40px; }
   /* Every small button on the page and in the popups (build .386: Manage voyage, Crew, the journal and the Here panel's
      toggles were 32px at 375). */
-  #voyage-container .btn-sm, .voyage-ui .btn-sm, .voyage-status-chip, .voyage-minibar-journal, .voyage-header-journal { min-height: 40px; }
-  #voyage-here .voyage-here-link, .voyage-minibar-journal, .voyage-header-journal { min-width: 40px; }
+  #voyage-container .btn, .voyage-ui .btn-sm, .voyage-status-chip, .voyage-minibar-journal, .voyage-header-journal { min-height: 40px; }
+  .voyage-minibar-journal, .voyage-header-journal { min-width: 40px; }
 }
 
 /* Mod Settings window (user feedback, 16 Oct 2026: "looks small"). The game opens every mod's settings with
@@ -784,7 +775,6 @@ body.vj-locked { overflow: hidden; scrollbar-gutter: stable; } /* no page-wide r
 }
 .vj-place .vj-swatch { margin-right: 5px; }
 .vj-place .fa { color: var(--vj-blue); margin-right: 6px; font-size: .85em; }
-.vj-never { color: var(--vj-faint); font-style: italic; }
 .vj-combo { display: block; font-weight: 600; }
 .vj-combo-fx { display: block; font-size: 15px; }
 .vj-combo-n { font-weight: 400; font-size: .85em; color: var(--vj-faint); font-style: italic; margin-left: 6px; }
@@ -824,7 +814,6 @@ body.vj-locked { overflow: hidden; scrollbar-gutter: stable; } /* no page-wide r
 .vj-p.vj-costs { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .vj-cost { display: inline-flex; align-items: center; gap: 4px; }
 .vj-cost img { width: 20px; height: 20px; object-fit: contain; }
-.vj-key { font-weight: 700; font-family: ui-monospace, Menlo, monospace; }
 .vj-yes { display: block; color: #2f6b34; font-weight: 600; font-size: .9rem; }
 .vj-ledger td .vj-yes { white-space: nowrap; }
 .vj-buffs { display: flex; flex-direction: column; gap: 2px; }
@@ -884,7 +873,7 @@ body.vj-locked { overflow: hidden; scrollbar-gutter: stable; } /* no page-wide r
 .vj-scrawl-big { display: inline-block; font-size: 1.7em; letter-spacing: .04em; padding: 0 6px 2px;
   border-bottom: 3px solid rgba(64, 60, 56, .8); border-radius: 0 0 40% 30% / 0 0 6px 4px; }
 @media (max-width: 991.98px) { .vj-scrawl { top: 150px; left: 30%; right: 2%; font-size: 22px; } }
-@media (max-width: 575.98px) { :lang(ja) .vj-scrawl { left: 20%; font-size: 16px; } :lang(fr) .vj-scrawl { left: 24%; font-size: 19px; } } /* Japanese marks take twice the room, French has a longer first line */
+@media (max-width: 575.98px) { :lang(ja) .vj-scrawl { left: 20%; font-size: 16px; } html[data-voy-lang="fr"] .vj-scrawl { left: 18%; right: 8%; font-size: 17px; } } /* Japanese marks take twice the room, French has a longer first line */
 .vj-pinned > .vj-foot { margin-top: 0; flex: none; border-top: 1px solid var(--vj-rule); }
 .vj-turn { border: 0; background: none; color: var(--vj-red); font-family: 'Voyage Fell', Georgia, serif !important; font-size: 18px; min-height: 44px; padding: 8px 4px; cursor: pointer; }
 .vj-one-only { display: none !important; } /* the phone's one-page book only (see the 899px block) */
@@ -1196,7 +1185,7 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 @media (pointer: coarse) { .voyage-plan-by .btn { min-height: 40px; } }
 /* Chinese labels break only where the string marks it (a zero-width space between words), never inside a word
    such as 海克斯 in a narrow button. */
-.voyage-plan-by .btn:lang(zh) { word-break: keep-all; }
+html[data-voy-lang^="zh"] .voyage-plan-by .btn { word-break: keep-all; }
 .voyage-plan-bit { display: inline-flex; align-items: center; margin-right: 16px; white-space: nowrap; }
 .voyage-plan-bit i { width: 1.2em; margin-right: 6px; color: var(--voyage-label); text-align: center; }
 .voyage-plan-ico { width: 20px; height: 20px; margin-right: 6px; }
@@ -1207,7 +1196,9 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 .voyage-plan-when { color: var(--voyage-label); font-size: .9rem; margin-bottom: -4px; padding-left: 26px; }
 /* On arrival: the game's dropdown (build .127), full width, 1rem (dropdowns 1rem), 44px toggle, 40px rows. */
 .voyage-plan-arrival .dropdown-toggle { width: 100%; min-height: 44px; display: flex; align-items: center; text-align: left; font-size: 1rem; }
-.voyage-plan-arrival .dropdown-toggle::after { margin-left: auto; }
+.voyage-plan-arrival .dropdown-toggle::after { margin-left: auto; flex: none; }
+/* A long Folk name with no space in it breaks inside the button instead of running over the arrow (375px, build .926). */
+.voyage-plan-arrival .dropdown-toggle > span, .voyage-plan-arrival .dropdown-item > span, .voyage-walk-one > span { min-width: 0; overflow-wrap: anywhere; }
 .voyage-plan-arrival .dropdown-menu { width: 100%; max-height: 60vh; font-size: 1rem; }
 .voyage-plan-arrival .dropdown-item { display: flex; align-items: center; min-height: 40px; white-space: normal; }
 /* A choice the game would refuse (build .130): the name greyed, the reason in amber under it, not pickable. */
@@ -1227,7 +1218,7 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 .vj-foot-actions { display: grid; grid-template-columns: repeat(2, 1fr); width: fit-content; margin-left: auto; }
 .vj-foot-actions > .vj-btn { justify-content: center; }
 .vj-foot-actions > :last-child:nth-child(odd) { grid-column: 2; }
-@media (max-width: 520px) {
+@media (max-width: 575.98px) {
   .vj-foot-actions { grid-template-columns: 1fr; }
   .vj-foot-actions > :last-child:nth-child(odd) { grid-column: auto; }
 }
@@ -1250,9 +1241,6 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 .voyage-chip-link:focus-visible { outline: 2px solid var(--voyage-help); }
 .voyage-chip-load { box-shadow: inset 0 0 0 1.5px var(--voyage-sea); }
 /* A word in a panel row that opens its place ("Trade: OK" opens the bank): the word as it was, underlined on hover. */
-.voyage-here-link { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
-@media (hover: hover) { .voyage-here-link:hover { text-decoration: underline; } }
-.voyage-here-link:focus-visible { outline: 2px solid var(--voyage-help); border-radius: 2px; }
 .voyage-chip-skills { padding: 0 4px; gap: 0; }
 .voyage-chip-skills small { margin-left: 2px; }
 .voyage-chip-name { max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
@@ -1307,7 +1295,7 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 /* The grip is a button (its moves from the keyboard), and its menu drops under it. */
 .voyage-block-head { position: relative; }
 .voyage-block-grip { background: none; border: 0; min-width: 32px; min-height: 32px; }
-.voyage-move-menu { position: absolute; right: 0; top: 100%; z-index: 20; display: flex; flex-direction: column; min-width: 12rem; padding: 4px 0; border-radius: 6px; background: var(--voyage-tile); border: 1px solid var(--voyage-rule); box-shadow: 0 6px 16px rgba(0, 0, 0, .35); }
+.voyage-move-menu { position: absolute; right: 0; top: 100%; z-index: 20; display: flex; flex-direction: column; min-width: 12rem; padding: 4px 0; border-radius: 6px; background: var(--voyage-card); color: var(--voyage-card-ink); border: 1px solid var(--voyage-card-edge); box-shadow: 0 6px 16px rgba(0, 0, 0, .35); }
 .voyage-move-menu-up { top: auto; bottom: 100%; }
 .voyage-move-menu button { background: none; border: 0; text-align: left; padding: 8px 14px; min-height: 40px; color: inherit; font-size: .95rem; }
 .voyage-move-menu button:focus { background: var(--voyage-band); }
@@ -1345,6 +1333,7 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 #voyage-container > .row > [class*="col-"] { padding-left: 6px; padding-right: 6px; }
 /* Small buttons (All, All but 1, Show map, presets) up to the 32px target and .9rem text. */
 #voyage-container .btn-sm:not(.voyage-help):not(.voyage-store-item) { font-size: .9rem; min-height: 32px; }
+@media (pointer: coarse) { #voyage-container .btn-sm:not(.voyage-help):not(.voyage-store-item) { min-height: 40px; } } /* over the line above, which is stronger than the page's touch rule */
 
 /* The hold's crates (build .133): each a cell pressed into the block with a crate drawn side-on; empty ones wait
    faintly, a stowed item sits inside its crate. Picked: the game's info blue. Build .355 (the user, 20 Oct 2026: they
@@ -1570,7 +1559,6 @@ body #voyage-journal .vj-page .text-muted { color: var(--vj-faint) !important; }
 .voyage-clock-tile-label { display: flex; align-items: center; gap: 6px; color: var(--voyage-label); font-size: .9rem; }
 .voyage-clock-fa { color: var(--voyage-gold); width: 1.1em; text-align: center; }
 .voyage-clock-icon { width: 18px; height: 18px; object-fit: contain; flex: none; }
-.voyage-clock-tile-value { font-weight: 600; font-size: 1.1rem; }
 .voyage-clock-tile-sub { font-size: .9rem; }
 .voyage-clock-time-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; }
 .voyage-clock-time { font-size: 1.5rem; font-weight: 700; line-height: 1.2; color: var(--voyage-gold); }
@@ -1722,7 +1710,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-crew-hpbar { width: 72px; height: 5px; margin: 0; flex: 0 0 auto; }
 .voyage-crew-eats, .voyage-crew-lasts { display: inline-flex; align-items: center; margin-left: 4px; }
 .voyage-crew-skill { vertical-align: -2px; margin-right: 2px; }
-.voyage-crew-row + .voyage-crew-row { border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.voyage-crew-row + .voyage-crew-row { border-top: 1px solid var(--voyage-rule-soft); }
 /* Put ashore's pick as wide as the popup's body; a choice with a long name ("Fishing (now X's)") wraps beside its icon. */
 .voyage-crew-work .dropdown { max-width: 100%; margin: 0 auto; }
 .voyage-crew-work .dropdown-item { display: flex; align-items: center; white-space: normal; overflow-wrap: anywhere; }
@@ -1767,7 +1755,6 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
    the first row in Weather's column, the row taking the rest. */
 .voyage-vessel-group { border-top: 1px solid var(--voyage-rule); margin: 4px 0 0; padding: 2px 0 4px; }
 /* The place band right under it draws the one rule between them. */
-.voyage-vessel-group + .voyage-here-shipbox { margin-top: 0; }
 .voyage-vessel-head { display: flex; align-items: center; }
 .voyage-vessel-head > .voyage-here-ship { flex: 1 1 auto; min-width: 0; }
 .voyage-vessel-toggle { flex: 0 0 auto; } /* centred as a button's own, so its caret lines up with the others (.455) */
@@ -1840,9 +1827,9 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-enc-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem 1.5rem; align-content: space-around; }
 .voyage-enc-board > :not(.voyage-enc-side) { grid-column: 1 / -1; }
 .voyage-enc-board > .voyage-enc-side { align-content: start; }
-@media (min-width: 901px) { .voyage-enc-board > .voyage-enc-side + .voyage-enc-side { border-top: 0; margin-top: 0; padding-top: 0; } }
-@media (max-width: 900px) { .voyage-enc-board { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 560px) { .voyage-enc-popup.swal2-popup { --voyage-enc-f: 8px; width: 96vw !important; height: 92vh; } }
+@media (min-width: 992px) { .voyage-enc-board > .voyage-enc-side + .voyage-enc-side { border-top: 0; margin-top: 0; padding-top: 0; } }
+@media (max-width: 991.98px) { .voyage-enc-board { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 575.98px) { .voyage-enc-popup.swal2-popup { --voyage-enc-f: 8px; width: 96vw !important; height: 92vh; } }
 .voyage-enc-popup .voyage-enc-html { margin: 0; padding: 0; text-align: left; }
 .voyage-enc { text-align: left; font-size: .95rem; }
 .voyage-enc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: .75rem 1rem; border-bottom: 1px solid var(--voyage-rule); background: var(--voyage-band); }
@@ -1866,10 +1853,10 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-enc-s-steel { color: var(--voyage-steel); } .voyage-enc-s-powder { color: var(--voyage-powder); }
 .voyage-enc-s-coin { color: var(--voyage-coin); } .voyage-enc-s-wits { color: var(--voyage-wits); } .voyage-enc-s-curse { color: var(--voyage-curse); }
 .voyage-enc-choices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-@media (max-width: 560px) { .voyage-enc-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 575.98px) { .voyage-enc-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* A folded offline encounter has no Run: three across, and on a phone the third under the two. */
 .voyage-enc-choices.voyage-enc-choices-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-@media (max-width: 560px) { .voyage-enc-choices.voyage-enc-choices-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .voyage-enc-choices-3 > :last-child { grid-column: 1 / -1; } }
+@media (max-width: 575.98px) { .voyage-enc-choices.voyage-enc-choices-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .voyage-enc-choices-3 > :last-child { grid-column: 1 / -1; } }
 .voyage-enc-choices .voyage-enc-btn { display: grid; gap: 1px; padding: .5rem .4rem; text-align: center; }
 .voyage-enc-btn small { font-size: .78rem !important; opacity: .9; }
 .voyage-enc-btn > small { display: block; } /* a button's second line stays a line of its own (Patch up on a phone) */
@@ -1915,9 +1902,9 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-enc-trick-strip.voyage-enc-new { background: var(--voyage-wits-tint); }
 /* the hand */
 .voyage-enc-hand { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; padding: 14px 4px 6px; }
-/* Phones and tablets (any touch screen, or up to 1024 px): one row you swipe, so the hand never pushes End round down.
+/* Phones and tablets (any touch screen, or under 992 px): one row you swipe, so the hand never pushes End round down.
    The first and last card's auto margins keep a hand that fits centred; one that doesn't scrolls from its first card. */
-@media (max-width: 1024px), (pointer: coarse) {
+@media (max-width: 991.98px), (pointer: coarse) {
   .voyage-enc-hand { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; padding-bottom: 10px; scroll-snap-type: x proximity; }
   .voyage-enc-hand > * { scroll-snap-align: start; flex: none; }
   .voyage-enc-hand > :first-child { margin-left: auto; } .voyage-enc-hand > :last-child { margin-right: auto; }
@@ -2083,8 +2070,8 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-enc-dock .voyage-enc-choices .voyage-enc-btn { padding: .6rem .5rem; font-size: 1rem; }
 .voyage-enc-dock-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .voyage-enc-dock-row .voyage-enc-btn { flex: 0 1 16rem; min-width: 12rem; padding: .55rem 1rem; font-size: 1rem; }
-@media (max-width: 900px) { .voyage-enc-panels { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 560px) {
+@media (max-width: 991.98px) { .voyage-enc-panels { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 575.98px) {
   .voyage-enc[data-stage="meet"] > .voyage-enc-body, .voyage-enc[data-stage="result"] > .voyage-enc-body { padding: .6rem .7rem; }
   .voyage-enc-stage { gap: .7rem; }
   .voyage-enc-vs { grid-template-columns: minmax(0, 1fr); gap: 6px; }
@@ -2118,7 +2105,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-deck-charm-name { font-weight: 600; color: var(--voyage-gold); } /* gear in gold, a won trophy in the rare purple (the user) */
 .voyage-deck-charm-trophy { color: var(--voyage-wits); }
 .voyage-deck-charm-fa { display: inline-flex; align-items: center; justify-content: center; font-size: 1.2rem; color: var(--voyage-gold); }
-@media (max-width: 560px) {
+@media (max-width: 575.98px) {
   .voyage-deck-preset { grid-template-columns: minmax(0, 1fr); }
   .voyage-deck-preset-act { grid-column: 1; grid-row: auto; justify-content: flex-start; }
   /* Polish round, 24 Nov 2026: at 320px in German the charm's text had about 100px beside its button and words like
@@ -2164,7 +2151,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-tb-locked .voyage-tb-name { color: inherit; font-weight: 600; }
 .voyage-tb-locked .voyage-tb-fx { font-size: .8rem; font-style: italic; }
 .voyage-tb-blank { min-width: 2.2rem; justify-content: center; border-style: dashed; background: none; }
-@media (max-width: 560px) { .voyage-tb-body { padding: .6rem; } }
+@media (max-width: 575.98px) { .voyage-tb-body { padding: .6rem; } }
 .voyage-deck-popup { --voyage-enc-rule: #c9a24a; --voyage-enc-frame: repeating-linear-gradient(45deg, #24364f 0 7px, #3d5d7d 7px 14px); }
 .voyage-enc-popup .voyage-enc.voyage-deck { flex: 1 1 auto; min-height: 0; }
 .voyage-deck > .voyage-enc-body { flex: 1 1 0; min-height: 0; overflow: auto; }
@@ -2172,7 +2159,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-deck-grid { display: flex; flex-wrap: wrap; gap: 12px; }
 .voyage-deck-pick { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 /* On a phone two cards a row, not one: 2 × 150 px missed the popup's grid by a few pixels. */
-@media (max-width: 560px) { .voyage-deck-grid { gap: 8px; justify-content: center; } .voyage-deck-pick { zoom: .88; } }
+@media (max-width: 575.98px) { .voyage-deck-grid { gap: 8px; justify-content: center; } .voyage-deck-pick { zoom: .88; } }
 /* A card not yours yet: a dashed edge on a soft hatch, so it stands apart from the page; its face dimmed (.458, the user). */
 .voyage-deck-pick-off .voyage-enc-card { border-style: dashed; border-color: var(--voyage-label);
   background: repeating-linear-gradient(-45deg, var(--voyage-card) 0 7px, color-mix(in srgb, var(--voyage-label) 12%, var(--voyage-card)) 7px 14px); }
@@ -2208,8 +2195,8 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-haul-bar-in.voyage-haul-bar-stop { background: var(--voyage-warn-dot); }
 /* Every Folk's row in one grid (the user, 6 Nov 2026): the names first, as wide as the widest (a name runs only when
    even the bar's 2.5em is gone), then the bar in what is left, the hours and the stop word in columns as wide as their
-   widest, and Restock in the row-button column on the right. Restock drops under
-   its row, full width, when the panel's other row buttons drop (voyage-stacked). Without subgrid the rows stay plain
+   widest, and Restock in the row-button column on the right. The stop word, then Restock,
+   drop under the row, full width, when the panel's other row buttons drop (voyage-stacked). Without subgrid the rows stay plain
    lines. */
 .voyage-haul-rows { margin: 2px 0; }
 .voyage-here-ship + .voyage-haul-rows, .voyage-here-place + .voyage-haul-rows, .voyage-haul-rows + .voyage-here-ship, .voyage-haul-rows + .voyage-here-place { margin-top: 6px; }
@@ -2228,15 +2215,17 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
   .voyage-haul-row > .voyage-haul-fill { grid-column: 3; }
   .voyage-haul-row > .voyage-haul-word { grid-column: 4; }
   .voyage-haul-row > .btn { grid-column: -2 / -1; }
-  .voyage-stacked .voyage-haul-rows.voyage-haul-b { grid-template-columns: minmax(4em, max-content) minmax(2.5em, 1fr) auto; }
-  .voyage-stacked .voyage-haul-rows.voyage-haul-w.voyage-haul-b { grid-template-columns: minmax(4em, max-content) minmax(2.5em, 1fr) auto auto; }
+  .voyage-stacked .voyage-haul-rows:is(.voyage-haul-w, .voyage-haul-b) { grid-template-columns: minmax(4em, max-content) minmax(2.5em, 1fr) auto; }
+  .voyage-stacked .voyage-haul-row > .voyage-haul-word { grid-column: 1 / -1; white-space: normal; } /* the stop word gets its own line: beside the hours it ran out of the box */
+  .voyage-stacked .voyage-haul-row > .voyage-haul-word:empty { display: none; }
   .voyage-stacked .voyage-haul-row > .btn { grid-column: 1 / -1; width: 100%; }
 }
 @supports not (grid-template-columns: subgrid) {
   .voyage-haul-row > .voyage-run { flex: 1000 1 0; min-width: 7em; }
 }
 /* More than three Folks: the panel says how many and the rows open in a popup, the stopped first, Restock all under
-   them. In a narrow popup Restock drops under its row, as in a stacked panel. */
+   them. The popup is never wide, so its stop word always has its own line; in a
+   narrow one Restock drops under the row too, as in a stacked panel. */
 .voyage-haul-modal { text-align: left; container-type: inline-size; }
 .voyage-haul-modal .voyage-row-btn { min-width: 5.5rem; min-height: 32px; font-size: .9rem; padding: .2rem .6rem; }
 /* Restock all is the grid's last row, in the Restock column: every button in it one width (the user, 6 Nov 2026). */
@@ -2244,10 +2233,14 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-haul-rows > .voyage-here-ship.voyage-haul-all { margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--voyage-rule); }
 @supports not (grid-template-columns: subgrid) { .voyage-haul-all { justify-content: flex-end; } }
 @supports (grid-template-columns: subgrid) {
+  .voyage-haul-modal .voyage-haul-rows.voyage-haul-w { grid-template-columns: minmax(4em, max-content) minmax(2.5em, 1fr) auto; }
+  .voyage-haul-modal .voyage-haul-rows.voyage-haul-w.voyage-haul-b { grid-template-columns: minmax(4em, max-content) minmax(2.5em, 1fr) auto auto; }
+  .voyage-haul-modal .voyage-haul-row > .voyage-haul-word { grid-column: 1 / -1; white-space: normal; }
+  .voyage-haul-modal .voyage-haul-row > .voyage-haul-word:empty { display: none; }
+  .voyage-haul-modal .voyage-haul-row > .btn { grid-row: 1; }
   @container (max-width: 400px) {
-    .voyage-haul-modal .voyage-haul-rows.voyage-haul-b { grid-template-columns: minmax(4em, max-content) minmax(2.5em, 1fr) auto; }
-    .voyage-haul-modal .voyage-haul-rows.voyage-haul-w.voyage-haul-b { grid-template-columns: minmax(4em, max-content) minmax(2.5em, 1fr) auto auto; }
-    .voyage-haul-modal .voyage-haul-row > .btn { grid-column: 1 / -1; width: 100%; }
+    .voyage-haul-modal .voyage-haul-rows:is(.voyage-haul-w, .voyage-haul-b), .voyage-haul-modal .voyage-haul-rows.voyage-haul-w.voyage-haul-b { grid-template-columns: minmax(4em, max-content) minmax(2.5em, 1fr) auto; }
+    .voyage-haul-modal .voyage-haul-row > .btn { grid-column: 1 / -1; grid-row: auto; width: 100%; }
   }
 }
 
@@ -2268,7 +2261,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 .voyage-enc-coach { display: flex; gap: 8px; align-items: baseline; margin-top: 10px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--voyage-sea); background: var(--voyage-sea-tint); font-size: .9rem; }
 .voyage-enc-coach > .fa { color: var(--voyage-sea); }
 .voyage-enc-first { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--voyage-sea); background: var(--voyage-sea-tint); }
-@media (max-width: 560px) {
+@media (max-width: 575.98px) {
   .voyage-enc-pick-row { grid-template-columns: minmax(0, 1fr); }
   /* The fight's buttons on a phone: the first row fills the width, the others keep one button at each edge. */
   .voyage-enc-act-row { display: flex; flex: 1 1 100%; flex-wrap: wrap; justify-content: space-between; gap: 8px; min-width: 0; }
@@ -2408,10 +2401,14 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 }
 /* The narrowest phones (360 px): tables a little tighter, place names may break. */
 @media (max-width: 374.98px) {
+  .vj-tabs { gap: 2px; }
+  .vj-tab { min-width: 46px; padding-left: 10px; padding-right: 10px; } /* six tabs beside the close button: the last one ran 3px off the book */
   .vj-ledger th, .vj-ledger td { padding-left: 4px; padding-right: 4px; }
   .vj-ledger th:last-child, .vj-ledger td:last-child { padding-right: 0; }
   .vj-place { white-space: normal !important; }
-  .vj-scrawl, :lang(fr) .vj-scrawl { left: 22%; font-size: 17px; }
+  .vj-turn { font-size: 15px; } /* German's "Umblättern" beside the page number */
+  .vj-foot, .vj-foot-start { gap: 5px; }
+  .vj-scrawl { left: 22%; font-size: 17px; }
 }
 /* Room after an icon that leads a line of text. */
 .vj-pilot-next { gap: 9px; }
@@ -2531,9 +2528,9 @@ body.darkMode :is(.voyage-route-work, .voyage-route-chips .btn).btn-outline-info
 
 /* A fitting ready (round 7, the user 7 Dec 2026): an icon-only button after the vessel's name in the Here panel, in the
    "?" button's form (no band or border, 32px target, 40px on touch), green as a thing you can do now. */
-#voyage-here .voyage-fit-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; margin: -6px 0 -6px 2px; padding: 0; border: 0; background: none; color: #30c78d; font-size: 1rem; line-height: 1; vertical-align: middle; }
-@media (hover: hover) { #voyage-here .voyage-fit-badge:hover { color: #5ee0ab; } }
-#voyage-here .voyage-fit-badge:focus-visible { outline: 2px solid #5cace5; outline-offset: 1px; }
+#voyage-here .voyage-fit-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; margin: -6px 0 -6px 2px; padding: 0; border: 0; background: none; color: var(--voyage-ok); font-size: 1rem; line-height: 1; vertical-align: middle; }
+@media (hover: hover) { #voyage-here .voyage-fit-badge:hover { color: var(--voyage-hover); } }
+#voyage-here .voyage-fit-badge:focus-visible { outline: 2px solid var(--voyage-help); outline-offset: 1px; }
 @media (pointer: coarse) { #voyage-here .voyage-fit-badge { min-width: 40px; min-height: 40px; margin: -10px 0 -10px 0; } }
 
 /* Head pills (the UI/UX scan, 15 Dec 2026; the look of Worker Folks' Overview pill): a count or the next goal on the
@@ -2617,7 +2614,7 @@ body.darkMode :is(.voyage-route-work, .voyage-route-chips .btn).btn-outline-info
 .voyage-story-row { display: flex; margin: 0 0 12px; }
 .voyage-story-pill { max-width: 100%; white-space: normal; text-align: left; background: var(--voyage-card); color: var(--voyage-card-ink); border-color: var(--voyage-card-edge); box-shadow: var(--voyage-card-shadow); cursor: pointer; } /* the row sits on the page art, outside any block, so it carries its own surface */
 .voyage-story-pill > .fa { flex: none; color: var(--voyage-label); }
-.voyage-story-pill:focus-visible { outline: 2px solid #5cace5; outline-offset: 1px; }
+.voyage-story-pill:focus-visible { outline: 2px solid var(--voyage-help); outline-offset: 1px; }
 @media (hover: hover) { .voyage-story-pill:hover { border-color: var(--voyage-label); } }
 @media (pointer: coarse) { .voyage-story-pill { min-height: 44px; } }
 .voyage-story-got { display: inline-flex; align-items: center; gap: 4px; margin: 2px 6px; }
@@ -2673,3 +2670,9 @@ body.darkMode :is(.voyage-route-work, .voyage-route-chips .btn).btn-outline-info
 .voyage-story-card-pays .voyage-story-got { color: var(--bs-body-color, inherit); }
 .voyage-story-card-foot { margin-top: auto; padding-top: 6px; display: flex; justify-content: flex-end; }
 #voyage-container:has([data-voyage="story-card"]:not(.d-none)):not(:has(.voyage-folded [data-voyage="story-card"])):not(:has(.d-none [data-voyage="story-card"])) .voyage-story-row { display: none; }
+/* Touch screens: what each block sizes for the mouse on its own, at the 40px every other button has there. */
+@media (pointer: coarse) {
+  .voyage-block-fold, .voyage-block-grip, .voyage-places-close, .voyage-sign-locate { min-width: 40px; min-height: 40px; }
+  .voyage-hold-fold, .voyage-outpost-quick .btn, .voyage-haul-modal .voyage-row-btn { min-height: 40px; }
+}
+@media (pointer: coarse) and (max-width: 767.98px) { .voyage-block-fold, .voyage-block-grip { min-width: 44px; min-height: 44px; } }

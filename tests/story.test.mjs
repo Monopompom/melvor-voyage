@@ -119,3 +119,34 @@ test('the card says Kit is aboard only while he is', async () => {
   g.task = { id: S.KIT.id, k: 'pass' };
   assert.ok(g.api.cardHtml().includes('MOD_VOY_STORY_KIT_ABOARD'));
 });
+
+test('day 5 pays Pitch in place of a card the captain owns twice already, and says so before', async () => {
+  const week = { p1: 'paid', p2: 'paid', p3: 'paid', p4: 'paid', p5: undefined, p6: undefined, p7: undefined };
+  const spare = setup({ st: week });
+  await spare.load();
+  spare.skill.record.enc.owned = { hardport: 1 };
+  assert.ok(spare.api.cardHtml().includes('MOD_VOY_STORY_REWARD_CARD'), 'room for a second copy');
+  spare.skill.record.enc.owned = { hardport: D.COPIES.shop };
+  assert.ok(spare.api.cardHtml().includes('5 voyage:Pitch'));
+  assert.ok(!spare.api.cardHtml().includes('MOD_VOY_STORY_REWARD_CARD'));
+  // A full bank holds it back, and it comes once there is room.
+  spare.room = false;
+  spare.api.note({ k: 'fight' });
+  await wait();
+  assert.equal(spare.story().st.p5, 'paid');
+  assert.equal(spare.story().pend.length, 1);
+  spare.room = true;
+  spare.tick();
+  spare.tick();
+  assert.equal(spare.items['voyage:Pitch'], 5);
+  assert.equal(spare.story().pend.length, 0);
+  assert.equal(spare.skill.record.enc.owned.hardport, D.COPIES.shop);
+
+  const second = setup({ st: week });
+  await second.load();
+  second.skill.record.enc.owned = { hardport: 1 };
+  second.api.note({ k: 'fight' });
+  await wait();
+  assert.equal(second.skill.record.enc.owned.hardport, 2);
+  assert.equal(second.items['voyage:Pitch'], undefined);
+});

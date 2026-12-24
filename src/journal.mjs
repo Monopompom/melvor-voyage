@@ -447,7 +447,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
         if (rule.tier === 'land') continue;
         const r = rule.classes?.[cls];
         let bit = '';
-        if (r !== undefined) bit = `${skillChip(id, skill)}${r < 1 ? ` ${rate(r)}` : ''}${rule.ship?.includes(cls) ? `, ${esc(t('MOD_VOY_JOURNAL_LANDS_BY_BOAT'))}` : ''}`;
+        if (r !== undefined) bit = `${skillChip(id, skill)}${r < 1 ? ` ${rate(r)}` : ''}${rule.ship?.includes(cls) ? `${getLangString('MOD_VOY_GATE_LIST_SEP')}${esc(t('MOD_VOY_JOURNAL_LANDS_BY_BOAT'))}` : ''}`;
         for (const [c, f, cr] of rule.combos ?? []) {
           if (c !== cls) continue;
           bit += `${bit === '' ? skillChip(id, skill) : ';'} ${esc(t('MOD_VOY_JOURNAL_LANDS_WITH', { feature: termLabel('feature', f) }))}${cr < 1 ? ` ${rate(cr)}` : ''}`;
@@ -992,7 +992,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     try { s = wx?.sky?.(); } catch { s = undefined; }
     if (s !== undefined) {
       const off = { text: t('MOD_VOY_JOURNAL_OFF'), cls: 'text-muted' };
-      const rows = [[t('MOD_VOY_JOURNAL_ABYSS_COL_SKY'), { text: [s.name, wx.skyNextWords?.(s) ?? ''].filter((x) => x !== '').join('. '), plain: true }]];
+      const rows = [[t('MOD_VOY_JOURNAL_ABYSS_COL_SKY'), { text: helpLayout.sentences(s.name, wx.skyNextWords?.(s)), plain: true }]];
       const w = wx.wind?.();
       rows.push([t('MOD_VOY_JOURNAL_WX_WIND'), w === undefined ? off : { text: t('MOD_VOY_JOURNAL_WX_WIND_NOW', { from: w.word, time: state.clock?.duration?.(w.msLeft) ?? `${Math.round(w.msLeft / 3600000)}h` }), plain: true }]);
       const p = wx.stormOdds?.();
@@ -1188,7 +1188,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     if (s === undefined) return '';
     const off = { text: t('MOD_VOY_JOURNAL_OFF'), cls: 'text-muted' };
     // Without a town the panel's own line ("Spring stays until you reach a town") would repeat the season.
-    const season = s.noTown ? t('MOD_VOY_JOURNAL_WX_NO_TOWN', { season: s.name }) : [s.name, wx.nextWords?.(s) ?? ''].filter((x) => x !== '').join('. ');
+    const season = s.noTown ? t('MOD_VOY_JOURNAL_WX_NO_TOWN', { season: s.name }) : helpLayout.sentences(s.name, wx.nextWords?.(s));
     const rows = [[t('MOD_VOY_JOURNAL_WX_SEASON'), { text: season, plain: true }]];
     try {
       const pos = state.position?.();
@@ -2084,6 +2084,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
     const list = (m, dear) => state.market.listOf(m).filter((x) => !x.done && (dear ? x.percent > 100 : x.percent < 100))
       .map((x) => `<span class="${dear ? 'vj-dear' : 'vj-cheap'}">${esc(x.name)} ${pctNow(x)}</span>`).join(getLangString('MOD_VOY_GATE_LIST_SEP')) || '–';
     const rows = known.map((m) => [{ text: state.market.name(m.id), cls: 'vj-strong' }, { html: list(m, true) }, { html: list(m, false) }]);
+    rows.stack = 'words'; // long lists of goods: on a phone each stacks under its market
     const left = state.market.total() - known.length;
     return runningHead(t('MOD_VOY_JOURNAL_TAB_PLACES'), t('MOD_VOY_JOURNAL_PLACES_TRADE'))
       + `<h2 class="vj-h1">${esc(t('MOD_VOY_JOURNAL_MARKETS_TITLE'))}</h2><p class="vj-p">${esc(t('MOD_VOY_JOURNAL_MARKETS_INTRO'))}</p>`

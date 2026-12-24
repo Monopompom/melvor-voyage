@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CAIRNS_MAX, CAIRN_ITEMS_MAX, cleanCairn, cleanCairns, makeCairn, addCairn, heldIds, cairnOf, cairnsNear, collect, replaceCairn,
-} from '../src/cairn-model.mjs';
+  CAIRNS_MAX, CAIRN_ITEMS_MAX, cleanCairn, cleanCairns, makeCairn, addCairn, heldIds, cairnOf, cairnsNear, collect, replaceCairn, withoutLiving } from '../src/cairn-model.mjs';
 import { SAVE_VERSION, defaultSave, loadSave, serializeSave } from '../src/voyage-model.mjs';
 
 const distance = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
@@ -109,4 +108,10 @@ test('the Abyss: a cairn keeps its map; one saved before has none (the world map
   const byMap = (a, b) => ((a.m === 'abyss') !== (b.m === 'abyss') ? Infinity : distance(a, b));
   assert.deepEqual(cairnsNear([c, cairn('f1')], { q: 3, r: 4 }, 1, byMap).map((x) => x.folk), ['f1'], 'only the one on your map');
   assert.deepEqual(cairnsNear([c, cairn('f1')], { q: 3, r: 4, m: 'abyss' }, 1, byMap).map((x) => x.folk), ['f9']);
+});
+
+test('a cairn whose Folk is alive again is told apart', () => {
+  const [a, b] = [{ id: 'A@1', folk: 'A' }, { id: 'B@1', folk: 'B' }];
+  assert.deepEqual(withoutLiving([a, b], ['B', 'X']), { cairns: [a], dropped: [b] });
+  assert.deepEqual(withoutLiving(undefined, ['B']), { cairns: [], dropped: [] });
 });

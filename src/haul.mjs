@@ -84,12 +84,14 @@ export function install(ctx, { state, H, rules, terrainMod, shortNumber, decimal
   let leftSaidAt = -Infinity;
   const tell = (results, whoKey, { quiet = false } = {}) => {
     const m = H.mergeCollected(results);
-    if (H.emptySummary(m)) return;
+    const key = whoKey.key ?? whoKey.one;
+    // Offline, a room emptied at last also takes back what it was said to hold.
+    if (H.emptySummary(m) && !(offlineNow() && away.has(key))) return;
     if (offlineNow()) {
-      const e = away.get(whoKey.one) ?? { whoKey, results: [], names: [] };
+      const e = away.get(key) ?? { whoKey, results: [], names: [] };
       e.results.push(...results);
       e.names.push(...(whoKey.names ?? []));
-      away.set(whoKey.one, e);
+      away.set(key, e);
       return;
     }
     if (quiet) {
@@ -107,28 +109,18 @@ export function install(ctx, { state, H, rules, terrainMod, shortNumber, decimal
       }
     } catch {}
   };
-  try {
-    ctx.patch(OfflineProgressElement, 'setMessages').after(function () {
-      try {
-        const kinds = [...away.values()];
-        away.clear();
-        if (kinds.length === 0 || this.messageContainer == null) return;
-        for (const { whoKey, results, names } of kinds) {
-          for (const { html, warn } of linesFor(H.mergeCollected(results), { ...whoKey, names })) {
-            const h = document.createElement('h5');
-            h.className = 'font-w600 mb-1';
-            h.innerHTML = `<img class="skill-icon-xs mr-1" src="${esc(ctx.getResourceUrl('assets/icon.svg'))}" alt=""><span class="${warn ? 'text-warning' : ''}">${html()}</span>`;
-            this.messageContainer.append(h);
-          }
-        }
-      } catch (e) { log('haul offline lines failed', e); }
-    });
-  } catch (e) { log('haul offline summary not patched', e); }
+  (state.awayTellers ??= []).push(() => {
+    const kinds = [...away.values()];
+    away.clear();
+    return kinds.flatMap(({ whoKey, results, names }) => linesFor(H.mergeCollected(results), { ...whoKey, names })
+      .map(({ html, warn }) => `<img class="skill-icon-xs mr-1" src="${esc(ctx.getResourceUrl('assets/icon.svg'))}" alt=""><span class="${warn ? 'text-warning' : ''}">${html()}</span>`));
+  });
 
   // ---- collecting where you stand ------------------------------------------------------------------------------------
   let collecting = false;
-  // A supplier on a carried line keeps its room for the courier, or the line's goods would go to the bank.
-  const onCarriedLine = (f) => f?.supplies != null && state.couriers?.carries?.(f.id, f.supplies) === true;
+  // A supplier on a carried line keeps its room for the courier, or the line's goods would go to the bank. With its
+  // courier off the job nobody fetches them: you do.
+  const onCarriedLine = (f) => f?.supplies != null && state.couriers?.fetches?.(f.id, f.supplies) === true;
   /** Collects every Folk within a hex of you that holds something. */
   const collectHere = ({ quiet = false } = {}) => {
     const a = api();
@@ -140,8 +132,8 @@ export function install(ctx, { state, H, rules, terrainMod, shortNumber, decimal
     collecting = true;
     try {
       const results = [];
-      for (const f of folks) { try { results.push(a.collect(f.id)); } catch (e) { log(`collect ${f.name} failed`, e); } }
-      for (const d of depots) { try { results.push(a.collectDepot(d.key)); } catch (e) { log(`collect depot ${d.key} failed`, e); } }
+      for (const f of folks) { try { results.push({ ...a.collect(f.id), who: f.id }); } catch (e) { log(`collect ${f.name} failed`, e); } }
+      for (const d of depots) { try { results.push({ ...a.collectDepot(d.key), who: `tent ${d.key}` }); } catch (e) { log(`collect depot ${d.key} failed`, e); } }
       // The tent depot is named beside the Folks ("Collected from Rolf and the tent depot"), never counted as a Folk.
       const who = depots.length === 0 ? { one: 'MOD_VOY_HAUL_FROM_ONE', many: 'MOD_VOY_HAUL_FROM_MANY', names: folks.map((f) => f.name) }
         : folks.length === 0 ? { one: 'MOD_VOY_HAUL_FROM_ONE', many: 'MOD_VOY_HAUL_FROM_ONE', names: [t('MOD_VOY_DEPOT_NAME')] }
@@ -221,7 +213,13 @@ export function install(ctx, { state, H, rules, terrainMod, shortNumber, decimal
     try {
       a.registerBankAccess((folk) => { try { return hookAnswer(folk); } catch (e) { console.error('[Voyage] bank access failed open', e); return 'bank'; } });
       a.on('folkMoved', ({ folk }) => moved(folk));
-      for (const name of ['folkHired', 'folkAssigned']) a.on(name, ({ folk }) => remember(folk));
+      a.on('folkHired', ({ folk }) => remember(folk));
+      // A Folk with you picked for a skill on the hex its place already was: no folkMoved comes, so its access is asked again here.
+      a.on('folkAssigned', ({ folk, skillId }) => {
+        remember(folk);
+        if (skillId === null || skillId === undefined || folk?.id === undefined) return;
+        try { a.refreshBankAccess?.(folk.id); } catch (e) { log('bank access refresh failed', e); }
+      });
       for (const name of ['roomFull', 'roomDry']) a.on(name, ({ folk }) => { refreshMarks(); if (nearYou(folk)) { collectSoon(true); redrawModalSoon(); } });
       a.on('roomChanged', ({ folk }) => { refreshMarks(); if (nearYou(folk)) { if (H.hasHaul(roomOf(folk.id))) collectSoon(true); redrawModalSoon(); } });
       if (typeof a.registerDepot === 'function') {
@@ -294,7 +292,8 @@ export function install(ctx, { state, H, rules, terrainMod, shortNumber, decimal
   // The hours line up too (the user, 6 Nov 2026): each number sits in a box as wide as the widest of its column,
   // right-aligned in even-width digits, so "0 h of 2 h" and "0 h of 12 h" fill the same space. `extra` is a last row
   // (the popup's Restock all), its button in the Restock column, so both buttons are one width.
-  const rowsHtml = (rows, extra = '') => {
+  // The popup's title says these are hauls, so its rows carry the name alone (`bare`).
+  const rowsHtml = (rows, extra = '', bare = false) => {
     const anyWord = rows.some((r) => r.word !== undefined);
     const anyBtn = rows.some((r) => r.canRestock || r.depot !== undefined) || extra !== '';
     const usedW = Math.max(1, ...rows.map((r) => hours(r.room.usedMs).length));
@@ -305,7 +304,7 @@ export function install(ctx, { state, H, rules, terrainMod, shortNumber, decimal
       const fill = t('MOD_VOY_HAUL_FILL', { used: hours(room.usedMs), size: hours(room.sizeMs) });
       const fillCell = esc(t('MOD_VOY_HAUL_FILL', { used: '\u0001', size: '\u0002' })).replace('\u0001', num(hours(room.usedMs), usedW)).replace('\u0002', num(hours(room.sizeMs), sizeW));
       const pct = Math.round(H.fillShare(room) * 100);
-      const label = depot !== undefined ? t('MOD_VOY_DEPOT_LABEL') : t('MOD_VOY_HAUL_LABEL', { name: f.name });
+      const label = depot !== undefined ? t('MOD_VOY_DEPOT_LABEL') : bare ? f.name : t('MOD_VOY_HAUL_LABEL', { name: f.name });
       const tip = depot !== undefined ? aboutDepot(depot) : aboutFolk(f);
       html += `<div class="voyage-here-ship voyage-haul-row${depot !== undefined ? ' voyage-depot-row' : ''}">`
         + `<span class="voyage-run" title="${esc(tip)}"><span class="voyage-run-text voyage-here-label">${esc(label)}</span></span>`
@@ -344,7 +343,7 @@ export function install(ctx, { state, H, rules, terrainMod, shortNumber, decimal
     const all = rows.some((r) => r.canRestock)
       ? `<div class="voyage-here-ship voyage-haul-row voyage-haul-all"><button type="button" class="btn btn-sm btn-success voyage-row-btn" data-haul-act="all">${esc(t('MOD_VOY_HAUL_RESTOCK_ALL'))}</button></div>`
       : '';
-    return rowsHtml(rows, all);
+    return rowsHtml(rows, all, true);
   };
   const redrawModal = () => {
     if (modalBox === undefined || !modalBox.isConnected) { modalBox = undefined; return; }
@@ -598,7 +597,11 @@ export function install(ctx, { state, H, rules, terrainMod, shortNumber, decimal
   const listed = () => nearRooms().map((r) => r.f.id);
   /** A tent went up or came down: it may join two Folks, or part them. */
   const tentsChanged = () => { linksApi()?.refreshLinks?.(); checkLinks(); };
-  const out = { checkLinks, tentsChanged, linksCutBy, syncDepots, depotView, loaded, on, rows: PANEL_ROWS, afterMove: () => { collectHere(); redrawModalSoon(); }, panelHtml, click, markAt, folkWord, accessOf, listed };
+  /** What a courier's bank stop could not unload (no slot free), told as for goods you collect. */
+  const tellLeft = (id, name, left) => tell([{ items: [], left, purse: [], who: id }], { key: 'courier', one: 'MOD_VOY_HAUL_FROM_ONE', many: 'MOD_VOY_HAUL_FROM_MANY', names: [name] }, { quiet: true });
+  /** The same as one line, for the courier's card. */
+  const leftLine = (left) => (left.length === 0 ? '' : t('MOD_VOY_HAUL_LEFT', { list: leftText(H.mergeCollected([{ left }])) }));
+  const out = { tellLeft, leftLine, checkLinks, tentsChanged, linksCutBy, syncDepots, depotView, loaded, on, rows: PANEL_ROWS, afterMove: () => { collectHere(); redrawModalSoon(); }, panelHtml, click, markAt, folkWord, accessOf, listed };
   state.haul = out;
   return out;
 }

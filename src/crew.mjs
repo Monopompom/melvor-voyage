@@ -68,13 +68,15 @@ export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, men
     log(`${f.name} comes along`);
     return true;
   };
+  /** Why no Folk can be put on your hex, or undefined: it is water. */
+  const waterRefusal = () => (atSea() ? t('MOD_VOY_CREW_ASHORE_SEA') : undefined);
   /**
    * Why you can't put a Folk ashore here, or undefined: on land only (a coast hex, a port), not under way, and on the
    * Abyss only with a Worker Folks that keeps a place's map (state.folksMapOk): an older one saves a world-map hex, so
    * the Folk would land on the world map's twin hex. Without it the crew stays aboard there and works its duties.
    */
   const ashoreRefusal = () => busy() ?? (state.onAbyss?.() === true && state.folksMapOk?.() !== true ? t('MOD_VOY_ABYSS_FOLKS_WORLD', { home: state.abyss?.names?.().home ?? '' })
-    : atSea() ? t('MOD_VOY_CREW_ASHORE_SEA') : undefined);
+    : waterRefusal());
   /** Puts a Folk down on your hex, then on `skillId` (null: nothing yet). False when refused. */
   const putAshore = (id, skillId) => {
     const pos = state.position();
@@ -178,7 +180,7 @@ export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, men
     } catch {}
   };
 
-  const out = { list, count, taken, load, berthsFor, inVessel, near, busy, comeRefusal, comeAlong, ashoreRefusal, putAshore, askAshore, berthRefusal, berthWhy, refuseBerths, afterMove };
+  const out = { list, count, taken, load, berthsFor, inVessel, near, busy, comeRefusal, comeAlong, ashoreRefusal, waterRefusal, putAshore, askAshore, berthRefusal, berthWhy, refuseBerths, afterMove };
   state.crew = out;
   return out;
 }

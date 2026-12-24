@@ -109,11 +109,14 @@ export function install(ctx, { state, S, CM, D, storesModel, shipModel, rules, h
     queueHere();
   };
   const toast = (text, media = iconUrl) => { try { game.notifications.createSuccessNotification('voyage:story', text, media); } catch (e) { log('story toast failed', e); } };
+  const spareFor = (g) => S.spareFor(g, rec()?.enc?.owned, D.COPIES.shop);
   /**
    * One grant into the game: true when it went in. An item into a full bank does not, and waits; one that failed waits
    * too, its `tries` counted (the next load tries it again), unless it went in before the failure.
    */
-  const grant = (g) => {
+  const grant = (due) => {
+    // Judged as it is paid: a copy bought since, or while it waited for bank room, counts.
+    const g = spareFor(due);
     let item;
     const amount = () => { try { return g.gp !== undefined ? game.gp.amount : item === undefined ? 0 : game.bank.getQty(item); } catch { return 0; } };
     let before = 0;
@@ -142,7 +145,7 @@ export function install(ctx, { state, S, CM, D, storesModel, shipModel, rules, h
     } catch (e) {
       log('story grant failed', e);
       if (amount() > before) return true;
-      g.tries = (g.tries ?? 0) + 1;
+      due.tries = (due.tries ?? 0) + 1;
       return false;
     }
   };
@@ -207,7 +210,7 @@ export function install(ctx, { state, S, CM, D, storesModel, shipModel, rules, h
   // ---- rewards in words ------------------------------------------------------------------------------------------------
   const cardName = (id) => { try { return t(`MOD_VOY_CARD_${up(id)}`); } catch { return id; } };
   /** A step's rewards: each its icon, then its name (the shared item pattern), joined. */
-  const rewardText = (id, cls = 'voyage-story-got') => S.grantsFor(story() ?? S.defaultStory(), id).map((g) => {
+  const rewardText = (id, cls = 'voyage-story-got') => S.grantsFor(story() ?? S.defaultStory(), id).map(spareFor).map((g) => {
     if (g.item !== undefined) {
       const item = game.items.getObjectByID(g.item);
       return item === undefined ? '' : `<span class="${cls}"><img src="${item.media}" alt="">${esc(numberWithCommas(g.n))} ${esc(item.name)}</span>`;
@@ -654,6 +657,8 @@ export function install(ctx, { state, S, CM, D, storesModel, shipModel, rules, h
         for (const b of el.querySelectorAll('[data-metal]')) b.addEventListener('click', () => {
           const key = b.dataset.metal;
           const m = S.METALS[key];
+          // Once only: a second press on the closing popup would hand the yard its share again.
+          if (story()?.grate != null) return;
           if (bankOf(m.item) < m.yard + S.GRATE.crate) { try { game.notifications.createErrorNotification('voyage:story', t('MOD_VOY_STORY_SHORT')); } catch {} return; }
           const why = state.cargo?.storyWhy?.({ ...SPEC, item: m.item }) ?? '';
           if (why !== '') { try { game.notifications.createErrorNotification('voyage:story', why); } catch {} return; }

@@ -4,6 +4,7 @@
 // route-panel.mjs; the route line on the map is drawn by walk-line.mjs from `line()`.
 
 const MAP_PAGE = 'melvorAoD:Cartography';
+const SWAL_DELETE = { popup: 'voyage-ui', confirmButton: 'btn btn-danger m-1', cancelButton: 'btn btn-outline-info m-1' };
 
 export function install(ctx, { state, M, N, P, helpLayout, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
@@ -156,6 +157,26 @@ export function install(ctx, { state, M, N, P, helpLayout, log }) {
     editing = { ...editing, note: why || t('MOD_VOY_ROUTE_UNREADABLE') };
     render();
   };
+  /** Deletes the route; asked first when road food goes with it: what its pack still holds after the last unloading is lost. */
+  const askDelete = () => {
+    const c = couriers();
+    const { id } = editing;
+    const gone = () => { if (editing?.id !== id) return; c.deleteRoute(id); close(); };
+    const pack = state.stores?.enabled?.() === true ? c.all()?.[id]?.pack : undefined;
+    const f = folk(id);
+    if (f === undefined || !((pack?.food ?? 0) >= 1 || (pack?.fuel ?? 0) >= 0.1)) { gone(); return; }
+    SwalLocale.fire({
+      didRender: state.popupDidRender,
+      customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass(SWAL_DELETE) : SWAL_DELETE,
+      icon: 'warning',
+      title: t('MOD_VOY_ROUTE_DELETE_TITLE', { name: esc(f.name) }),
+      html: helpLayout.msgHtml([t(c.holds(f) ? 'MOD_VOY_ROUTE_DELETE_FOOD' : 'MOD_VOY_ROUTE_DELETE_FOOD_OFF',
+        { name: `<b>${esc(f.name)}</b>`, amounts: esc(state.stores.shortAmounts(pack.food ?? 0, pack.fuel ?? 0)) })]),
+      showCancelButton: true,
+      confirmButtonText: t('MOD_VOY_ROUTE_DELETE'),
+      cancelButtonText: t('MOD_VOY_ROUTE_DELETE_KEEP'),
+    }).then((res) => { if (!res.isConfirmed) return; try { gone(); } catch (e) { log('route not deleted', e); } });
+  };
   const click = (action, data) => {
     if (editing === undefined) return;
     const at = Number(data.at);
@@ -166,7 +187,7 @@ export function install(ctx, { state, M, N, P, helpLayout, log }) {
     else if (action === 'lend') { if (data.card !== editing.lent) { editing = { ...editing, lent: data.card }; render(); } }
     else if (action === 'cancel') close();
     else if (action === 'save') save();
-    else if (action === 'delete') { couriers().deleteRoute(editing.id); close(); }
+    else if (action === 'delete') askDelete();
   };
 
   /** A tap on the map while editing: what stands on that hex becomes a stop, or a choice when several do. */

@@ -86,8 +86,8 @@ export function install(ctx, { state, D, log }) {
       a.on('folkMoved', ({ folk }) => {
         try { if (folk?.travel !== 'with' && dutyOf(folk) !== undefined) a.setJob(folk.id, null); } catch (e) { log('duty move failed', e); }
       });
-      // A Folk that dies on the way takes its duty out of the voyage from the next hex.
-      a.on('folkDied', ({ folk }) => { try { if (folk?.id !== undefined) state.fittings?.forget?.(folk.id); } catch (e) { log('duty death failed', e); } });
+      // A Folk that dies or is let go on the way takes its duty out of the voyage from the next hex.
+      for (const gone of ['folkDied', 'folkFired']) a.on(gone, ({ folk }) => { try { if (folk?.id !== undefined) state.fittings?.forget?.(folk.id); } catch (e) { log('duty not taken out', e); } });
       log(`crew duties registered${a.version >= LEARNS_API ? '' : ' (Worker Folks before API v15: a duty also learns in port)'}`);
     } catch (e) { console.error('[Voyage] the crew duties failed to register', e); }
   };
