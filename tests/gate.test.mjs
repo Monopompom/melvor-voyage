@@ -186,3 +186,39 @@ test('a dig site is dug at its place on the world map only: never in the Abyss, 
   pos = { q: pois[0].q, r: pois[0].r, m: 'abyss' };
   assert.equal(state.digLocked(sites[0]), true);
 });
+
+test('a refusal names a place that is the ground itself once', () => {
+  const EN = JSON.parse(readFileSync(new URL('../languages/en.json', import.meta.url), 'utf8'));
+  const before = { document: globalThis.document, Farming: globalThis.Farming, game: globalThis.game, get: globalThis.getLangString, tpl: globalThis.templateLangString };
+  const said = [];
+  let plant;
+  globalThis.document = { body: { className: '', classList: { contains: () => false } }, documentElement: { className: '', classList: { contains: () => false } } };
+  globalThis.Farming = class { plantRecipe() {} };
+  globalThis.getLangString = (k) => EN[k] ?? k;
+  globalThis.templateLangString = (k, v = {}) => (EN[k] ?? k).replace(/\$\{(\w+)\}/g, (_, n) => v[n] ?? '');
+  globalThis.game = { skills: { getObjectByID: () => ({ name: 'Farming' }) }, notifications: { createErrorNotification: (id, text) => said.push(text) } };
+  const opts = { strictness: 'strict', neighbours: (r) => terrain.neighbours(r.q, r.r) };
+  let near = terrain.get(10, 4);
+  const state = {
+    zoneTable, terrain, active: () => true, settings: { zones: () => false }, listeners: [], position: () => terrain.get(11, 4), mOf: () => 'abyss', recordAt: (h) => h,
+    ruleOpts: () => opts, nearestFor: () => ({ hex: near, distance: 1 }),
+  };
+  const noop = () => {};
+  const { warn, error } = console;
+  console.warn = noop;
+  console.error = noop;
+  try {
+    install({ patch: (cls, name) => ({ before: noop, after: noop, replace: (fn) => { if (name === 'plantRecipe') plant ??= fn; } }), onModsLoaded: noop, onInterfaceReady: noop, onCharacterLoaded: noop },
+      { state, rules, terrainMod, zones, helpLayout: {}, log: noop });
+    plant.call({ isActive: false }, noop, {});
+    near = { ...terrain.get(10, 4), t: 'grasslands' };
+    plant.call({ isActive: false }, noop, {});
+  } finally {
+    console.warn = warn; console.error = error;
+    globalThis.document = before.document; globalThis.Farming = before.Farming; globalThis.game = before.game; globalThis.getLangString = before.get; globalThis.templateLangString = before.tpl;
+  }
+  assert.equal(said.length, 2);
+  assert.equal(said[0].split('Void Enclave').length - 1, 2, said[0]); // once in what Farming needs, once in the nearest
+  assert.match(said[0], /Nearest\sVoid\sEnclave:\s1\shex\s[A-Z]+\.$/);
+  assert.match(said[1], /Nearest\sGrasslands:\s1\shex\s[A-Z]+\s\(Void\sEnclave\)\.$/);
+});

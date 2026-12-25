@@ -183,3 +183,19 @@ test('the sea in words says how far from land: beside it, at a distance, or up t
   assert.deepEqual(seaWords([{ shore: [1] }]), { key: 'MOD_VOY_ZONE_SEA' }, 'no far limit: just the sea');
   assert.equal(seaWords([{ coast: true }]), undefined);
 });
+
+test('every Abyss skill place has a hex where its skill runs, and a lone dead tree is cut at 0.8', () => {
+  const load = (f) => JSON.parse(readFileSync(new URL(`data/${f}.json`, root), 'utf8'));
+  const byKey = new Map(load('abyss_terrain').hexes.map((h) => [`${h.q},${h.r}`, h]));
+  const { skills } = load('abyss_zones');
+  const rate = (skillId, id) => Math.max(...skills[skillId].actions[id].terms.flatMap((x) => x.at).map(([q, r]) => rules.rateAt(skillId, byKey.get(`${q},${r}`))));
+  for (const [skillId, { actions }] of Object.entries(skills)) {
+    for (const id of Object.keys(actions)) assert.ok(rate(skillId, id) > 0, `${skillId} ${id}`);
+  }
+  for (const id of ['Riftwood', 'Starwood', 'Plagueroot', 'Gloomia', 'Shadebark']) assert.equal(rate('melvorD:Woodcutting', `melvorItA:${id}`), 0.8, id);
+  assert.equal(rate('melvorD:Woodcutting', 'melvorItA:Abyssia'), 1);
+  assert.equal(rate('melvorD:Farming', 'melvorItA:Eternity_Tree'), 1);
+  const landing = byKey.get('8,6');
+  assert.equal(landing.t, 'mountain');
+  assert.ok(!landing.f.includes('forest') && !landing.f.includes('tree'), 'the stair landing has no wood');
+});

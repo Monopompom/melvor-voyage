@@ -24,7 +24,11 @@ export const SKILL_RULES = {
     tier: 'terrain', classes: { beach: 1, water: 1, shoal: 1 }, features: { river: 1, lake: 1, fisherman: 1, port: 1, iceberg: 0.8 },
     flags: { coast: 0.8 }, ship: ['water', 'shoal'], noun: 'water',
   },
-  'melvorD:Farming': { tier: 'terrain', classes: { grasslands: 1, kingslands: 1 }, features: { farm: 1 }, combos: [['desert', 'river', 0.8]], noun: 'Grasslands or a farm' },
+  // On the Abyss map the Void Enclave is planted too: the Eternity Tree grows there, on void ground that is no grassland.
+  'melvorD:Farming': {
+    tier: 'terrain', classes: { grasslands: 1, kingslands: 1 }, features: { farm: 1 }, combos: [['desert', 'river', 0.8]], noun: 'Grasslands or a farm',
+    maps: { abyss: { tier: 'terrain', classes: { grasslands: 1 }, features: { farm: 1 }, pois: { VoidEnclave: 1 }, noun: 'Grasslands or a farm' } },
+  },
   'melvorD:Thieving': { tier: 'terrain', features: { city: 1, capital: 1, market: 1, port: 1, building: 0.8, camp: 0.8 }, grace: 1, noun: 'a town, market or port' },
   'melvorD:Firemaking': { tier: 'land', noun: 'dry land' },
   'melvorD:Cooking': { tier: 'land', noun: 'dry land' },

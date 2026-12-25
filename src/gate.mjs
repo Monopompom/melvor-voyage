@@ -153,10 +153,13 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     } catch {}
     return terrainMod.areaLabel(rec.poi);
   };
-  /** HTML: the place's name is escaped and bold, so callers pass it as is (build .315: escaped again, the tags showed). */
-  const whereIs = (pos, hex, distance) => {
+  /**
+   * HTML: the place's name is escaped and bold, so callers pass it as is (build .315: escaped again, the tags showed).
+   * `bare` leaves the name out, for a line that has just said it.
+   */
+  const whereIs = (pos, hex, distance, bare = false) => {
     const dir = getLangString(`MOD_VOY_DIR_SHORT_${terrainMod.directionLabel(pos, hex)}`);
-    const name = hex.poi ? poiName(hex) : hex.area ? terrainMod.areaLabel(hex.area) : undefined;
+    const name = bare ? undefined : hex.poi ? poiName(hex) : hex.area ? terrainMod.areaLabel(hex.area) : undefined;
     const place = name === undefined ? '' : templateLangString('MOD_VOY_GATE_WHERE_PLACE', { name: `<b>${esc(name)}</b>` }); // a name in bold (.308, C2-07)
     const hexes = templateLangString(distance === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${distance}` });
     return templateLangString('MOD_VOY_GATE_WHERE', { hexes, dir, place });
@@ -358,7 +361,9 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
             : hex.area && terms.areas.includes(hex.area) ? placeName(hex.area) : undefined);
       const match = matchOf(near.hex);
       where = whereIs(pos, near.hex, near.distance);
-      if (match !== undefined) lines.push(line('MOD_VOY_GATE_NEAREST', { match: match.html, where }));
+      // A place that is the ground itself is named once ("Nearest Void Enclave: 1 hex NW", not again in brackets).
+      const byPlace = match !== undefined && [near.hex.poi, near.hex.area].some((x) => x && placeName(x).html === match.html);
+      if (match !== undefined) lines.push(line('MOD_VOY_GATE_NEAREST', { match: match.html, where: byPlace ? whereIs(pos, near.hex, near.distance, true) : where }));
       else {
         // The nearest hex works by grace: name what is next door (phase 2 re-run, 16 Oct 2026: the noun made "Nearest
         // a town or port: 2 hexes SW").

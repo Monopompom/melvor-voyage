@@ -180,6 +180,17 @@ test('Harvesting works on the Abyss hex and next to it, at sea under cloud; nowh
   assert.equal(rateAt(MINING, { t: 'mountain', cloud: true }), 0, 'other rules still stop under cloud');
 });
 
+test('Farming on the Abyss map takes grass, farms and the Void Enclave, where the Eternity Tree grows', () => {
+  const F = 'melvorD:Farming';
+  const enclave = { q: 10, r: 4, t: 'cursedlands', f: ['cursed', 'magic', 'tree'], poi: 'VoidEnclave', m: 'abyss' };
+  assert.equal(rateAt(F, enclave), 1);
+  assert.equal(rateAt(F, { ...enclave, poi: 'VoidNexus' }), 0, 'void ground elsewhere takes no seed');
+  assert.equal(rateAt(F, { t: 'grasslands', m: 'abyss' }), 1);
+  assert.equal(rateAt(F, { t: 'cliff', f: ['farm'], m: 'abyss' }), 1);
+  assert.equal(rateAt(F, { t: 'desert', f: ['river'] }), 0.8, 'the world map as before');
+  assert.equal(rules.ruleNounKey(F, 'abyss'), 'MOD_VOY_RULE_NOUN_Farming');
+});
+
 test('Harvesting on the Abyss map follows its veins: a mine, rocks at half speed, one hex out; the world map as before', () => {
   const H = 'melvorItA:Harvesting';
   const vein = { q: 8, r: 2, t: 'mountain', f: ['cliff', 'rocky', 'mine', 'magic'], m: 'abyss' };
