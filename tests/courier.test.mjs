@@ -109,6 +109,32 @@ test('the Crew row says what a stuck courier waits for, and where it is going ag
   assert.equal(s.courier.rows()[0].warn, false);
 });
 
+test('a courier on foot whose only stop besides its bank is out in a boat says so, in its row and in the editor', () => {
+  const s = setup();
+  const api = s.state.folksApi();
+  const boyd = { id: 'b', name: 'Boyd', travel: 'idle', place: { q: 3, r: 1 }, job: null };
+  const own = api.folkById;
+  api.folkById = (id) => (id === 'b' ? boyd : own(id));
+  const stops = [{ kind: 'bank', q: 0, r: 0 }, { kind: 'folk', id: 'b' }];
+  s.record.couriers.c = M.newCourier(stops, { q: 0, r: 0 });
+  let afloat = true;
+  let tender;
+  s.state.fleet = { afloat: (f) => afloat && f.id === 'b', tenderOf: () => tender, tenderStand: (h) => h, tenderRoad: () => undefined, tenderHold: () => undefined, tenderMoved: () => {} };
+  assert.match(s.courier.rows()[0].line, /MOD_VOY_COURIER_AFLOAT/);
+  assert.equal(s.courier.rows()[0].warn, true);
+  assert.deepEqual(s.courier.preview('c', stops).legs.map((l) => [l.state, l.afloat === true]), [['away', true], ['ok', false]],
+    'the leg out to the boat; the way back starts where it never left');
+  assert.equal(s.courier.preview('c', stops).legs[1].unreached, true, 'so the editor gives that leg no line');
+  // In a tender it reaches the boat: no such line. Ashore again, the Folk is a stop like any other.
+  tender = { id: 't1' };
+  assert.doesNotMatch(s.courier.rows()[0].line, /MOD_VOY_COURIER_AFLOAT/);
+  tender = undefined;
+  afloat = false;
+  boyd.place = { q: 3, r: 0 };
+  assert.match(s.courier.rows()[0].line, /MOD_VOY_COURIER_NEXT/);
+  assert.equal(s.courier.preview('c', stops).legs.some((l) => l.afloat === true || l.unreached === true), false);
+});
+
 test('waiting on the places here, the line names what they lack, not all the way needs', () => {
   const s = setup({ bankFood: 0, short: { place: true, ms: 60000, short: { food: 7, fuel: 0 } } });
   assert.match(s.look(), /MOD_VOY_COURIER_NO_FOOD_PLACE \{"amounts":"7"/);

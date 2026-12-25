@@ -198,10 +198,11 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
   const stormMemo = new Map();
   /**
    * The storms of map `m` (the map shown by default) at `ms`: [{ k, q, r, toward, ends, cells: [{ q, r }] }] (cells:
-   * its sea hexes, none sheltered).
+   * its sea hexes, none sheltered). 'world' asks for the world map's whichever map is shown: what lies there while
+   * you are on the Abyss (a Folk's boat) is under its own sky.
    */
   const stormsAt = (ms, m = mNow()) => {
-    if (!stormsOn()) return [];
+    if (!on(m) || windNow(m) === undefined) return [];
     const g = geo(m);
     if (g === undefined) return [];
     const base = windSeed();
@@ -216,7 +217,7 @@ export function install(ctx, { state, W, shipModel, terrainMod, helpLayout, deci
     if (hit !== undefined) return hit;
     const chanceOf = m === 'abyss' ? (k) => W.skyStormChance(forcedSky ?? W.skyOfTurn(base, k)) : undefined;
     const found = W.stormsAt(w.seed, ms, rawOrder(), g.openSea, drift, chanceOf);
-    const mine = forcedStorm?.m === m ? W.stormPlace(forcedStorm, ms, drift) : undefined;
+    const mine = forcedStorm !== undefined && (forcedStorm.m ?? 'world') === (m ?? 'world') ? W.stormPlace(forcedStorm, ms, drift) : undefined;
     if (mine !== undefined) found.push(mine);
     const out = found.map((st) => ({
       ...st,

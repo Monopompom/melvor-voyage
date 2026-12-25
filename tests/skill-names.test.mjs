@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { namePattern, splitNames, tieTitle, tieCoords, tieArticles, tieLast } from '../src/skill-names.mjs';
+import { namePattern, splitNames, plainNames, tieTitle, tieCoords, tieArticles, tieLast } from '../src/skill-names.mjs';
 
 const pattern = namePattern(['Magic', 'Alt. Magic', 'Woodcutting', 'Fishing']);
 
@@ -13,6 +13,13 @@ test('skill names: every whole-word name is split out, after a test() call too (
 test('skill names: several names, longest first, not inside other words', () => {
   assert.deepEqual(splitNames('Fishing and Alt. Magic, not Magical or Woodcuttings.', pattern),
     [{ name: 'Fishing' }, ' and ', { name: 'Alt. Magic' }, ', not Magical or Woodcuttings.']);
+});
+
+test('skill names: a name of our own that holds a skill name is matched whole, so the skill in it takes no icon', () => {
+  const skills = ['Fishing', 'Cooking'];
+  assert.deepEqual(plainNames(['Fishing Boat', 'Tender', 'Fishing', 'Fischerboot', 'Fishing Boat'], skills), ['Fishing Boat']);
+  const p = namePattern([...skills, ...plainNames(['Fishing Boat'], skills)]);
+  assert.deepEqual(splitNames('Buy a Fishing Boat for Fishing', p), ['Buy a ', { name: 'Fishing Boat' }, ' for ', { name: 'Fishing' }]);
 });
 
 test('skill names: no names, no pattern', () => {

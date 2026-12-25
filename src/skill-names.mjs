@@ -6,6 +6,8 @@
 const SKIP = 'button, a, input, textarea, select, option, script, style, .voyage-skill-name, [data-no-skill-names]';
 let pattern;
 let byName;
+// Names of our own that hold a skill's name and do not mean the skill ("Fishing Boat"): matched whole, left as text.
+const OWN_NAME_KEYS = ['MOD_VOY_FLEET_KIND_FISHING'];
 
 /** A pattern for whole-word skill names, longest first (so "Alt Magic" wins over "Magic"); null without names. Pure. */
 export function namePattern(names) {
@@ -29,6 +31,16 @@ export function splitNames(text, pattern) {
   return parts;
 }
 
+/**
+ * Of `candidates`, the names that hold one of `skills` as a whole word without being one: matched before the skill
+ * inside them and left as plain text. Pure.
+ */
+export function plainNames(candidates, skills) {
+  const known = new Set(skills);
+  const p = namePattern(known);
+  return [...new Set(candidates)].filter((c) => typeof c === 'string' && c !== '' && !known.has(c) && splitNames(c, p).some((x) => typeof x !== 'string'));
+}
+
 const build = () => {
   byName = new Map();
   for (const s of game.skills.allObjects) if (s?.name && s?.media) byName.set(s.name, s);
@@ -38,7 +50,9 @@ const build = () => {
     const alt = getLangString('MOD_VOY_RULE_LABEL_Magic');
     if (game.altMagic?.media && alt && alt !== game.altMagic.name && !alt.startsWith('UNDEFINED')) byName.set(alt, game.altMagic);
   } catch {}
-  pattern = namePattern(byName.keys());
+  let own = [];
+  try { own = plainNames(OWN_NAME_KEYS.map((k) => getLangString(k)).filter((s) => s && !s.startsWith('UNDEFINED')), byName.keys()); } catch {}
+  pattern = namePattern([...byName.keys(), ...own]);
 };
 
 /** Forgets the names, so the next popup reads them again (a language switch). */
@@ -72,7 +86,7 @@ export function skillNames(root) {
     }
     for (const n of hits) {
       const frag = document.createDocumentFragment();
-      for (const part of splitNames(n.nodeValue, pattern)) frag.append(typeof part === 'string' ? part : chip(byName.get(part.name), part.name));
+      for (const part of splitNames(n.nodeValue, pattern)) frag.append(typeof part === 'string' ? part : byName.has(part.name) ? chip(byName.get(part.name), part.name) : part.name);
       n.replaceWith(frag);
     }
   } catch (e) { console.warn('[Voyage] skill names failed', e); }

@@ -26,6 +26,8 @@ export function install(ctx, { state, RM, W, M, shortNumber, log }) {
   /** `{ kind: 'courier' | 'walk', spot }` for a Folk on the road with a route or a walk of Voyage's, else undefined. */
   const onRoad = (view) => {
     if (view?.travel !== 'walking' || typeof view.id !== 'string') return undefined;
+    // In a boat of the Folk fleet it is on no road: the moments of the road pass it by.
+    try { if (state.fleet?.atSea?.(view) === true) return undefined; } catch {}
     try {
       if (view.job === M.COURIER_JOB) {
         const spot = RM.courierSpot(state.couriers?.all?.()?.[view.id]);

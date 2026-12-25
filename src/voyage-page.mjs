@@ -91,12 +91,13 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       try {
         if (container !== null && pageLayout !== undefined) state.pageLayout = pageLayout.mod.install(ctx, { container, L: pageLayout.L, t, tips: state.tips, onLanguage: state.onLanguage, log });
       } catch (e) { log('page layout failed', e); }
-      try { watchHeads(container); } catch (e) { log('title rows failed', e); }
+      try { watchHeads(container); watchBar(container?.querySelector('.voyage-status-top') ?? null); } catch (e) { log('title rows failed', e); }
       try { state.backup?.mount(container); } catch (e) { log('backup buttons failed', e); }
       // Delegated listeners: the blocks are re-rendered as innerHTML.
       part('ship')?.addEventListener('click', (e) => {
         state.planner?.onClick(e); // Navigator's Charts, in the Shipwright row (build .205)
         state.routesPage?.onClick(e); // the Route Book, beside them (round 8)
+        if (state.fleet?.onClick?.(e, render) === true) { render(); return; } // a Folk boat's line, or one to build
         const target = e.target instanceof Element ? e.target.closest('[data-voyage-action]') : null;
         if (target === null) return;
         const kind = target.dataset.kind ?? 'boat';
@@ -109,7 +110,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
           const go = () => { if (up ? state.ship?.upgrade(k) : state.ship?.buy()) render(); };
           const info = up ? state.ship?.upgradeInfo?.(k) : state.ship?.buyInfo?.();
           if (info === undefined || info.blocker !== undefined) go();
-          else helpLayout.confirmBuy({ name: t(shipModel.tierNameKey(info.hull.tier)), picture: ctx.getResourceUrl(info.hull.media), didRender: state.popupDidRender, costs: up ? state.ship.upgradeCosts(k) : state.ship.buyCosts(), num: shortNumber }, go);
+          else helpLayout.confirmBuy({ name: t(shipModel.tierNameKey(info.hull.tier)), picture: ctx.getResourceUrl(info.hull.media), didRender: state.popupDidRender, costs: up ? state.ship.upgradeCosts(k) : state.ship.buyCosts(), num: shortNumber, upgrade: up }, go);
         }
         else if (target.dataset.voyageAction === 'find') showMap(true, kind);
         else if (target.dataset.voyageAction === 'fit-slot') state.fitUi?.openFit?.(kind, Number(target.dataset.slot), render);
@@ -326,8 +327,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     try { const a = exp.levelToXP(prev); const b = exp.levelToXP(next.level); pct = b > a ? ((sk.xp - a) / (b - a)) * 100 : 0; } catch {}
     const text = t('MOD_VOY_PAGE_NEXT_PILL', { level: `${next.level}`, text: String(next.name) });
     // Its two parts apart, so the dot between them goes when the second drops to a line of its own.
-    const [when, ...what] = text.split(' · ');
-    const html = what.length === 0 ? esc(text) : `<span>${esc(when)}</span><span>${esc(what.join(' · '))}</span>`;
+    const [when, ...what] = text.split(/ ·[ \u00a0]/);
+    const html = what.length === 0 ? esc(text) : `<span>${esc(when)}</span><span>${esc(what.join(' ·\u00a0'))}</span>`;
     return headPillHtml(html, pct, `voyage-head-pill-long${what.length === 0 ? '' : ' voyage-pill-parts'}`) + `<span class="font-w600 voyage-head-pill-pct">${Math.max(0, Math.min(99, Math.floor(pct)))}%</span>`;
   };
   /**
@@ -347,7 +348,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     for (const { id, quantity } of spec.items ?? []) { const it = game.items.getObjectByID(id); if (it !== undefined) parts.push([quantity, game.bank.getQty(it)]); }
     if (info.why === 'level') {
       const level = state.voyageSkill?.()?.level ?? 1;
-      return headPill(`${t(shipModel.hullNameKey(info.hull.id))} · ${t('MOD_VOY_HELP_HOLD_AT_LEVEL', { level: `${spec.level}` })}`, (level / spec.level) * 100);
+      return headPill(`${t(shipModel.hullNameKey(info.hull.id))} ·\u00a0${t('MOD_VOY_HELP_HOLD_AT_LEVEL', { level: `${spec.level}` })}`, (level / spec.level) * 100);
     }
     const k = parts.filter(([need, have]) => have >= need).length;
     return headPill(t('MOD_VOY_PAGE_SHIP_PILL', { hull: t(shipModel.hullNameKey(info.hull.id)), k: `${k}`, n: `${parts.length}` }), (k / parts.length) * 100);
@@ -404,7 +405,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     }
     // The hull's wear is in Stores (build .205: what a sail costs); what you can buy is in the Shipwright row.
     // One band per vessel, read alike (the UI/UX review, 7 Dec 2026): no "Your big ship" head repeating the brig's picture.
-    return vesselRow('boat') + (api.big() != null ? vesselRow('ship') : '') + shipwrightHtml();
+    // The boats built for Folks lie under your own vessels.
+    return vesselRow('boat') + (api.big() != null ? vesselRow('ship') : '') + (state.fleet?.html?.() ?? '') + shipwrightHtml();
   };
   /**
    * The Crew (phase 6c): the Folks with you and the berths they ride in, and the Folks within a hex who could come
@@ -485,7 +487,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       };
       const comeBtn = (f) => {
         const why = c.comeRefusal(f.id);
-        return buttons(why !== undefined ? '' : `<button type="button" class="btn btn-sm btn-success" data-voyage-action="crew-come" data-folk="${esc(f.id)}">${esc(t('MOD_VOY_CREW_COME_BUTTON'))}</button>`, sendBtn(f));
+        return buttons(why !== undefined ? '' : `<button type="button" class="btn btn-sm btn-outline-success" data-voyage-action="crew-come" data-folk="${esc(f.id)}">${esc(t('MOD_VOY_CREW_COME_BUTTON'))}</button>`, sendBtn(f));
       };
       const refusal = near.map((f) => c.comeRefusal(f.id)).find((w) => w !== undefined && w !== '' && w !== busy);
       html += `<div class="voyage-big-head">${esc(t('MOD_VOY_CREW_NEAR_HEAD'))}</div>${near.map((f) => {
@@ -547,6 +549,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     if (nav !== '') offers.push({ html: nav, ready: state.planner.navReady?.() === true });
     const book = state.routesPage?.bookHtml?.() ?? '';
     if (book !== '') offers.push({ html: book, ready: state.routesPage.bookReady() });
+    for (const o of state.fleet?.offers?.() ?? []) offers.push(o); // the boats built for Folks
     return offers;
   };
   const shipwrightHtml = () => {
@@ -625,7 +628,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       // Blue, not green: spending to make the ship better for good is an upgrade (the user, 8 Dec 2026).
       (blocker !== undefined
         ? (why === 'cost' ? '' : `<div class="text-warning mt-2">${esc(blocker)}</div>`)
-        : `<div class="voyage-hold-main"><button type="button" class="btn btn-primary" data-voyage-action="upgrade" data-kind="${kind}">${esc(t('MOD_VOY_PAGE_UPGRADE_BUTTON', { hull: word }))}</button></div>` +
+        : `<div class="voyage-hold-main"><button type="button" class="btn btn-primary" data-voyage-action="upgrade" data-kind="${kind}">${esc(t('MOD_VOY_PAGE_UPGRADE_BUTTON'))}</button></div>` +
           `<small class="d-block text-center text-muted mt-1">${esc(t('MOD_VOY_PAGE_UPGRADE_HINT', { old }))}</small>`));
   };
 
@@ -797,7 +800,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       return `<span class="voyage-season-cell${now ? ' voyage-season-now text-info' : ''}"><span class="voyage-season-name">${pic}<span class="voyage-season-word">${esc(state.weather.seasonName?.(i) ?? k)}</span></span>${now ? left : ''}</span>`;
     }).join('');
     // A rare season is none of the four: its name and time left on a line of their own under the year.
-    const rare = year.includes(s.key) ? '' : `<div class="voyage-season-text voyage-season-mid text-info font-w600">${icon}${esc(s.name)}${short === '' ? '' : ` · ${helpLayout.withTime('MOD_VOY_WX_PAGE_LEFT', { time: short })}`}</div>`;
+    const rare = year.includes(s.key) ? '' : `<div class="voyage-season-text voyage-season-mid text-info font-w600">${icon}${esc(s.name)}${short === '' ? '' : ` ·\u00a0${helpLayout.withTime('MOD_VOY_WX_PAGE_LEFT', { time: short })}`}</div>`;
     const from = s.noTown ? t('MOD_VOY_WX_NO_TOWN') : t('MOD_VOY_WX_PAGE_FROM_TOWN');
     const tip = `${t(`MOD_VOY_WX_PAGE_${s.key.toUpperCase()}`)} ${from}`;
     // The Abyss (the user, 16 Dec 2026: "I don't really wanna hide Melvor seasons"): the year stays, named as the Melvor
@@ -817,7 +820,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
    * the wind (phase 5c-2): where it blows from and when it turns, with Timed travel on; centred under the year (.296).
    */
   /** The muted second half of a centred line: after a dot, or on a line of its own without one where there is no room. */
-  const sideNote = (html) => `<span class="voyage-side-note text-muted"><span class="voyage-side-dot"> · </span><span class="voyage-keep">${html}</span></span>`;
+  const sideNote = (html) => `<span class="voyage-side-note text-muted"><span class="voyage-side-dot"> ·\u00a0</span><span class="voyage-keep">${html}</span></span>`;
   const abyssSkyHtml = () => {
     let skyLine = '';
     try {
@@ -1305,7 +1308,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const words = api.spoilText(rot.food, rot.fuel, { sign: '−', perHour: true });
     const line = words === '' ? t('MOD_VOY_PAGE_SPOIL_TINY') : t('MOD_VOY_PAGE_SPOIL', { amounts: words });
     // The curing left beside it (Curing Salt), so the tooltip is not the only place it shows.
-    const cured = rot.cure > 0 ? ` · ${t('MOD_VOY_PAGE_SPOIL_CURED', { time: state.clock?.duration?.(Math.max(60000, rot.cure)) ?? '' })}` : '';
+    const cured = rot.cure > 0 ? ` ·\u00a0${t('MOD_VOY_PAGE_SPOIL_CURED', { time: state.clock?.duration?.(Math.max(60000, rot.cure)) ?? '' })}` : '';
     return `<div class="voyage-spoil-line text-warning mt-1" title="${esc(tip)}"><i class="fa fa-hourglass-half mr-1" aria-hidden="true"></i>${esc(line + cured)}</div>`;
   };
 
@@ -1352,8 +1355,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const unit = (x) => `${x.item.name}${getLangString('MOD_VOY_GATE_LIST_SEP')}${x.kind === 'food' ? t('MOD_VOY_PAGE_STORES_UNIT_FOOD', { hp: numberWithCommas(x.unit) }) : x.kind === 'cure' ? t('MOD_VOY_PAGE_STORES_UNIT_CURE', { h: decimal(x.unit, 2) }) : t('MOD_VOY_PAGE_STORES_UNIT_FUEL', { fuel: decimal(x.unit, 2) })}`;
     // The first pick is the best food not marked Never load (food priority).
     if (items.length > 0 && !items.some((x) => x.item.id === picked)) picked = (items.find((x) => x.never !== true) ?? items[0]).item.id;
-    // Two wells, food | fuel, four chip rows tall, scrolling past that (build .149, the user; DESIGN "The Stores
-    // picker"). An empty well says why in its middle.
+    // Two wells, food | fuel, at most four chip rows tall, scrolling past that (build .149, the user). An empty well says why in its middle.
     const well = (kind) => {
       const mine = items.filter((x) => x.kind === kind);
       const why = rates[kind] <= 0 ? 'MOD_VOY_PAGE_STORES_NOT_HERE' : kind === 'food' ? 'MOD_VOY_PAGE_STORES_NO_FOOD' : 'MOD_VOY_PAGE_STORES_NO_FUEL';
@@ -1437,19 +1439,19 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
   const blockSums = () => {
     const out = {};
     const plan = state.planner?.summary?.();
-    out['plan-block'] = plan === undefined ? '' : [plan.name, plan.distance === undefined ? '' : t(plan.distance === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${plan.distance}` })].filter((x) => x !== '').join(' · ');
+    out['plan-block'] = plan === undefined ? '' : [plan.name, plan.distance === undefined ? '' : t(plan.distance === 1 ? 'MOD_VOY_HEXES_ONE' : 'MOD_VOY_HEXES_MANY', { count: `${plan.distance}` })].filter((x) => x !== '').join(' ·\u00a0');
     out['routes-block'] = state.routesPage?.sum?.() ?? '';
     const st = state.stores;
     const have = st?.enabled?.() === true ? st.stores() : undefined;
     const word = (kind) => (have[kind] <= 0 ? t('MOD_VOY_PAGE_STORES_EMPTY_WORD') : have[kind] < storesModel.LOW[kind] ? t('MOD_VOY_PAGE_STORES_LOW_WORD') : '');
-    out['stores-block'] = have === undefined ? '' : `${paren(t('MOD_VOY_UNIT_FOOD', { n: st.hp(have.food) }), word('food'))} · ${paren(t('MOD_VOY_UNIT_FUEL', { n: st.fuelText(have.fuel) }), word('fuel'))}`;
+    out['stores-block'] = have === undefined ? '' : `${paren(t('MOD_VOY_UNIT_FOOD', { n: st.hp(have.food) }), word('food'))} ·\u00a0${paren(t('MOD_VOY_UNIT_FUEL', { n: st.fuelText(have.fuel) }), word('fuel'))}`;
     const sh = state.ship;
     const v = sh?.boat?.();
     if (v == null) out['ship-block'] = '';
     else {
       const ready = shipOffers().filter((o) => o.ready).length;
       const big = sh.big?.();
-      out['ship-block'] = [t(shipModel.hullNameKey((big ?? v).hull)), ready === 0 ? '' : t(ready === 1 ? 'MOD_VOY_PAGE_SHIPWRIGHT_READY_ONE' : 'MOD_VOY_PAGE_SHIPWRIGHT_READY', { n: `${ready}` })].filter((x) => x !== '').join(' · ');
+      out['ship-block'] = [t(shipModel.hullNameKey((big ?? v).hull)), ready === 0 ? '' : t(ready === 1 ? 'MOD_VOY_PAGE_SHIPWRIGHT_READY_ONE' : 'MOD_VOY_PAGE_SHIPWRIGHT_READY', { n: `${ready}` })].filter((x) => x !== '').join(' ·\u00a0');
     }
     out['hold-block'] = state.cargo?.has?.() === true ? t('MOD_VOY_CARGO_RUNS_COUNT', { n: `${state.cargo.count()}`, max: `${state.cargo.max}` }) : '';
     const near = state.crew?.near?.()?.length ?? 0;
@@ -1472,8 +1474,8 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
       const s = state.weather?.season?.();
       const w = state.weather?.wind?.();
       if (s !== undefined) {
-        const left = s.msLeft === undefined ? '' : ` · ${helpLayout.withTime('MOD_VOY_WX_PAGE_LEFT', { time: state.clock?.duration?.(s.msLeft) ?? '' })}`;
-        const wind = w === undefined ? '' : ` · <i class="fa fa-long-arrow-alt-up voyage-wind-arrow mx-1" style="transform:rotate(${w.toward * 60}deg)" aria-hidden="true"></i>${esc(t('MOD_VOY_WX_WIND_SHORT', { side: w.short }))}`; // "Wind N": the chip fits one line on a phone
+        const left = s.msLeft === undefined ? '' : ` ·\u00a0${helpLayout.withTime('MOD_VOY_WX_PAGE_LEFT', { time: state.clock?.duration?.(s.msLeft) ?? '' })}`;
+        const wind = w === undefined ? '' : ` ·\u00a0<i class="fa fa-long-arrow-alt-up voyage-wind-arrow mx-1" style="transform:rotate(${w.toward * 60}deg)" aria-hidden="true"></i>${esc(t('MOD_VOY_WX_WIND_SHORT', { side: w.short }))}`; // "Wind N": the chip fits one line on a phone
         // One span for the words: loose text in the flex chip would lose the spaces at its edges ("·⌛ 65h", "0mleft").
         chip('status', 'voyage-status-season', `${s.media ? `<img class="voyage-wx-icon mr-1" src="${esc(s.media)}" alt="">` : ''}<span>${esc(s.name)}${left}${wind}</span>`);
       }
@@ -1553,6 +1555,22 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     head.classList.remove('voyage-head-measure');
     head.classList.toggle('voyage-head-low', low);
   };
+  /** The bar at the top the same way: the realm and the time go under the title when they don't fit beside it. */
+  const fitBar = (bar) => {
+    bar.classList.remove('voyage-status-low');
+    if (bar.clientWidth === 0) return;
+    bar.classList.add('voyage-status-measure');
+    // Show map ends the line: pushed past the bar's edge, even by part of a pixel (scrollWidth rounds it off), it is too long.
+    const map = bar.querySelector(':scope > .voyage-status-map');
+    const low = map !== null && map.getBoundingClientRect().right > bar.getBoundingClientRect().right + 0.05;
+    bar.classList.remove('voyage-status-measure');
+    bar.classList.toggle('voyage-status-low', low);
+  };
+  const watchBar = (bar) => {
+    if (bar === null || typeof ResizeObserver !== 'function') return;
+    const watch = new ResizeObserver(() => fitBar(bar));
+    [bar, ...bar.querySelectorAll(':scope > .voyage-status-toggle, :scope > .voyage-status-row, :scope > .voyage-status-map')].forEach((el) => watch.observe(el));
+  };
   let headWatch;
   const watchHeads = (root) => {
     if (headWatch !== undefined || typeof ResizeObserver !== 'function') return;
@@ -1618,8 +1636,11 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     const status = part('status');
     if (status !== null) {
       const items = statusItems();
+      const before = drawn.get(status);
       put(status, items.join(''));
       status.classList.toggle('d-none', items.length === 0);
+      // New words in a line of the same size: its watcher sees no change.
+      if (drawn.get(status) !== before) fitBar(status.parentElement);
     }
     const planBlock = part('plan-block');
     // From Voyage level PLAN_LEVEL (build .133): before it the block is not there.
@@ -1741,7 +1762,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
         // Beside the Compass the pill keeps to the title's line and cuts its text: the whole of it on hover.
         const text = tpill.querySelector('.voyage-head-pill-text');
         // Its parts are parted by the stylesheet's dot, which textContent does not hold.
-        const full = text?.classList.contains('voyage-pill-parts') ? [...text.children].map((x) => x.textContent).join(' · ') : text?.textContent ?? '';
+        const full = text?.classList.contains('voyage-pill-parts') ? [...text.children].map((x) => x.textContent).join(' ·\u00a0') : text?.textContent ?? '';
         if ((tpill.dataset.tipText ?? tpill.getAttribute('title')) !== full) tpill.setAttribute('title', full); // the tooltip helper keeps it as data-tip-text
       }
       put(travels,
@@ -1865,7 +1886,7 @@ export function install(ctx, { state, model, shipModel, storesModel, supplyModel
     try { roads = [...(state.couriers?.rows?.() ?? []).map((x) => x.line), ...(state.walks?.walking?.() ?? []).map(({ walk }) => `${walk.to} ${walk.leftText}`)].join('|'); } catch {}
     let allLogs = 0;
     try { game.firemaking.actions.forEach((a) => { if (a.log !== undefined) allLogs += game.bank.getQty(a.log); }); } catch {}
-    return `${held.length}:${held.reduce((n, e) => n + e.qty, 0)}|${sh?.q},${sh?.r},${sh?.m},${sh?.cond},${sh?.aboard}|${bg?.q},${bg?.r},${bg?.m},${bg?.cond}|${pitch === undefined ? 0 : game.bank.getQty(pitch)}|${allLogs}|${game.gp.amount}|${logs}|${p?.q},${p?.r},${p?.map?.id}|${state.compass?.owned?.()}|${state.active()}|${st?.food},${st?.fuel}|${game.bank.items.size}|${pickedQty}|${skill()?.level}|${state.stores?.night?.()}|${state.planner?.signature?.()}|${state.routesPage?.signature?.()}|${state.land?.tier?.()}|${state.land?.signOwned?.()}|${state.land?.signPoi?.()?.id}|${state.land?.signAction?.()}|${state.cargo?.count?.()}|${roads}|${typeof setLang === 'string' ? setLang : ''}`; // the language: a live switch draws the page again
+    return `${held.length}:${held.reduce((n, e) => n + e.qty, 0)}|${sh?.q},${sh?.r},${sh?.m},${sh?.cond},${sh?.aboard}|${bg?.q},${bg?.r},${bg?.m},${bg?.cond}|${pitch === undefined ? 0 : game.bank.getQty(pitch)}|${allLogs}|${game.gp.amount}|${logs}|${p?.q},${p?.r},${p?.map?.id}|${state.compass?.owned?.()}|${state.active()}|${st?.food},${st?.fuel}|${game.bank.items.size}|${pickedQty}|${skill()?.level}|${state.stores?.night?.()}|${state.planner?.signature?.()}|${state.routesPage?.signature?.()}|${state.fleet?.signature?.()}|${state.land?.tier?.()}|${state.land?.signOwned?.()}|${state.land?.signPoi?.()?.id}|${state.land?.signAction?.()}|${state.cargo?.count?.()}|${roads}|${typeof setLang === 'string' ? setLang : ''}`; // the language: a live switch draws the page again
   };
 
   /**

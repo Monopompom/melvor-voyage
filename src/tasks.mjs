@@ -445,7 +445,7 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
         const bank = bankQty(cur.item);
         const why = got < cur.n ? t('MOD_VOY_TASK_NOT_YET') : bank < cur.n ? t('MOD_VOY_TASK_NOT_IN_BANK', { n: qty(cur.n) }) : undefined;
         if (why !== undefined) lines.push(`<div class="text-warning">${esc(why)}</div>`);
-        acts.push(button('btn-success', t('MOD_VOY_TASK_HAND_IN'), 'data-task="hand-in"', why));
+        acts.push(button('btn-outline-success', t('MOD_VOY_TASK_HAND_IN'), 'data-task="hand-in"', why));
       } else lines.push(`<div class="text-muted">${esc(t('MOD_VOY_TASK_HAND_AT', { port: portName(cur.to) }))}</div>`);
     }
     if (dropAsk) {
@@ -468,7 +468,7 @@ export function install(ctx, { state, TM, CM, M, shipModel, terrainMod, stranded
     const due = dueOf(n, poi, 0);
     const pass = n.k === 'pass';
     if (due > 0) lines.push(dueChip(pass ? 'MOD_VOY_TASK_PASS_DUE_CHIP' : 'MOD_VOY_TASK_DUE_CHIP', { time: state.clock?.duration?.(due) ?? '' }, 'voyage-chip-warn', t(pass ? 'MOD_VOY_TASK_PASS_DUE_WITHIN' : 'MOD_VOY_TASK_DUE_WITHIN', { time: state.clock?.duration?.(due) ?? '' })));
-    return row(n, lines, button('btn-success', t('MOD_VOY_TASK_TAKE'), `data-task="take" data-id="${esc(n.id)}"`, why ?? noBerth));
+    return row(n, lines, button('btn-outline-success', t('MOD_VOY_TASK_TAKE'), `data-task="take" data-id="${esc(n.id)}"`, why ?? noBerth));
   };
   /**
    * The rival captain's Wanted notice (round 5), on top of every board once you have met him, while he sails (gone

@@ -84,16 +84,23 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   /** Far supply lines ride with couriers on map `m`: that map's Supply Contracts and Hiring 60. */
   const carriesLinks = (m) => usable() && hasContracts(m) && hiringLevel() >= M.CARRIED_LINK_HIRING;
 
+  // ---- the tender (the Folk fleet): a courier in one rows its route over the water near land ---------------------------
+  /** The tender this Folk crews, or undefined: with one its roads are sea roads, it takes no packet and packs no road food. */
+  const tenderOf = (id) => { try { return state.fleet?.tenderOf?.(id); } catch { return undefined; } };
+  const inTender = (id) => id !== undefined && tenderOf(id) !== undefined;
+
   // ---- where a stop is, and what is done there ---------------------------------------------------------------------
   const tents = () => { try { return state.outposts?.list?.() ?? []; } catch { return []; } };
   /**
    * A stop's hex now, as bare numbers on the route's map `m`; undefined while it is away (a Folk on its way or on the
    * other map, a tent struck). A bank stop is always there.
    */
-  const stopHexOn = (m) => (stop) => {
+  const stopHexOn = (m, id) => (stop) => {
     if (stop.kind === 'bank') return M.mapOf(stop) === m ? { q: stop.q, r: stop.r } : undefined;
     if (stop.kind === 'folk') {
       const f = api()?.folkById(stop.id);
+      // Nothing reaches a boat over land: a Folk out in its fishing boat is away for every courier but one in a tender.
+      if (f !== undefined && !inTender(id) && state.fleet?.afloat?.(f) === true) return undefined;
       return f !== undefined && f.travel === 'idle' && f.place != null && mapOf(f.place) === m ? { q: f.place.q, r: f.place.r } : undefined;
     }
     const tent = tents().find((x) => x.key === stop.key);
@@ -139,7 +146,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   /** At a bank stop: loads what the route's Folks use. A deleted route's leftovers go home. */
   const loadInputs = (a, id) => {
     if (!hasContracts(M.mapOf(couriers()?.[id]))) return;
-    const stopHex = stopHexOn(M.mapOf(couriers()?.[id]));
+    const stopHex = stopHexOn(M.mapOf(couriers()?.[id]), id);
     const stops = M.inputStops(M.routeOf(couriers()?.[id]) ?? [], { self: id, isLive: (s) => stopHex(s) !== undefined });
     const plan = a.carryInputsPlan(id, stops);
     if (plan === undefined) return;
@@ -206,20 +213,24 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   let roadsSince = 0;
   /** The ground a courier may walk on map `m` (walks.mjs), the world map's with a walks module from before the Abyss. */
   const groundOf = (m) => state.walks?.groundOn?.(m) ?? (m === 'abyss' ? () => undefined : state.walks?.ground);
-  const knownRoad = (from, hex, m) => {
+  const knownRoad = (from, hex, m, sea = false) => {
     const at = now();
     if (at < roadsSince || at - roadsSince >= ROAD_KEEP_MS || roadMemo.size >= M.ROADS_KEPT) { forgetRoads(); roadsSince = at; }
-    const key = `${m ?? ''}|${from.q},${from.r}|${hex.q},${hex.r}`;
+    // A tender's road is another road between the same two hexes: kept apart.
+    const key = `${m ?? ''}|${from.q},${from.r}|${hex.q},${hex.r}${sea ? '|sea' : ''}`;
     if (roadMemo.has(key)) return roadMemo.get(key) ?? undefined;
     try {
       const ground = groundOf(m);
-      const road = M.roadToStop(from, hex, { ground, findAny: (x, ends) => W.findRoadToAny(x, ends, ground), distance: flat, neighbours: W.NEIGHBOURS });
+      const road = sea ? state.fleet.tenderRoad(from, hex)
+        : M.roadToStop(from, hex, { ground, findAny: (x, ends) => W.findRoadToAny(x, ends, ground), distance: flat, neighbours: W.NEIGHBOURS });
       roadMemo.set(key, road ?? null);
       return road;
     } catch (e) { log('courier road failed', e); return undefined; }
   };
   /** The road at this Folk's pace on map `m`, its own copy: a kept road is shared. */
   const roadFor = (f, m) => (from, hex) => {
+    // In a tender: the sea road, at the oars' own pace whoever rows. The fleet is the world map's.
+    if (m !== 'abyss' && inTender(f.id)) { const row = knownRoad(from, hex, m, true); return row === undefined ? row : row.map((x) => ({ ...x })); }
     const road = knownRoad(from, hex, m);
     if (road === undefined || road.length === 0) return road;
     const paced = state.folkTraits?.pace?.(road, f, now());
@@ -308,6 +319,9 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     if (f.travel === 'with' && m !== state.mapM?.()) return otherMapText(f.name);
     // A courier whose place is on the other map than its route's (an older save, a restore) stands until given a new one.
     if (f.travel !== 'with' && f.place != null && mapOf(f.place) !== m) return otherMapText(f.name);
+    // In a tender (the Folk fleet): called in, the fleet rows it home; a storm over it holds it where it lies.
+    const tender = m === 'abyss' ? undefined : tenderOf(f.id);
+    if (tender !== undefined) { const why = state.fleet.tenderHold(f); if (why !== undefined) return why; }
     if (f.travel === 'idle') a.setTravel(f.id, 'walking');
     // Stopped by a band (round 5): it stands until the fight is answered. A hold no open fight answers any more (a
     // restored backup, say) lets it go.
@@ -330,7 +344,8 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     let shortOf;
     // Healing on its round (round 5): each bank stop gives back a share of max HP; a hex walked hurt eats double road
     // food for a little more. Worker Folks clamps and saves (API v13 `heal`); without it nothing heals here.
-    const provisions = state.stores?.enabled?.() === true;
+    // A tender packs no road food: it is never far from the shore.
+    const provisions = tender === undefined && state.stores?.enabled?.() === true;
     const canHeal = typeof a.heal === 'function' && f.maxHp > 0;
     let hp = f.hp ?? f.maxHp;
     let fed = 0;
@@ -346,12 +361,12 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
       try { state.folkTraits?.report?.(f.id, 'bankRest', 1); } catch (e) { log('courier rest count failed', e); }
     };
     const out = M.walkOn(c, ms, {
-      stopHex: stopHexOn(m),
+      stopHex: stopHexOn(m, f.id),
       road: roadFor(f, m),
       distance: flat,
-      packet: packetOn(m),
+      packet: tender === undefined ? packetOn(m) : undefined,
       board: (boat) => payFare(f.id, boat, offline, m),
-      pack: (cur) => {
+      pack: tender !== undefined ? undefined : (cur) => {
         const got = packRoadFood(f, cur);
         if (got.pack === undefined) shortOf = { need: got.min ?? got.need, hex: tag(M.hexOf(cur), m), have: cur.pack };
         return got.pack;
@@ -372,7 +387,8 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
       visit: (stop, here) => { standOn(a, f.id, here, m); if (stop.kind === 'bank') atBank(); return visit(a, f.id, stop, offline, m); },
       // A band may stop it on a hex it enters, on land or on its packet's deep sea (round 5): online its walk holds
       // there, offline it walks on. The hex goes with its map, so the bands are the map's own.
-      meet: (step) => (state.encounters?.rollCourier?.({ ...step, ...tag(step, m) }, bandInfo(a, f, c)) === true ? now() : 0),
+      // No band waits on the water: a tender meets none.
+      meet: tender !== undefined ? undefined : (step) => (state.encounters?.rollCourier?.({ ...step, ...tag(step, m) }, bandInfo(a, f, c)) === true ? now() : 0),
     });
     // With Provisions off a hurt courier heals as it walks, with no food to count.
     if (canHeal && !provisions) for (const _s of out.entered) { const h = M.roadHeal(undefined, { food: 0, fuel: 0 }, hp, f.maxHp).heal; hp += h; fed += h; }
@@ -380,14 +396,16 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     if (out.done) delete list[f.id];
     else list[f.id] = out.courier;
     if (!out.done && out.courier.stops !== c.stops) loops.delete(f.id);
-    // Its place never goes onto water: on a packet it is still the hex it boarded from.
+    // Its place never goes onto water: on a packet it is still the hex it boarded from. In a tender it does: the boat
+    // lies where its courier is, and every hex rowed wears it.
     if (!out.done) standOn(a, f.id, M.hexOf(out.courier), m);
     if (out.entered.length > 0) {
       if (out.done) standOn(a, f.id, out.entered[out.entered.length - 1], m);
       const at = now();
       const night = state.stores?.nightAt?.(state.realAt?.(at) ?? at) ?? null;
-      try { state.folkTraits?.walked?.(f.id, out.entered.map((s) => ({ cls: s.cls, ms: s.ms, night }))); } catch (e) { log('courier trait count failed', e); }
+      if (tender === undefined) { try { state.folkTraits?.walked?.(f.id, out.entered.map((s) => ({ cls: s.cls, ms: s.ms, night }))); } catch (e) { log('courier trait count failed', e); } }
     }
+    if (tender !== undefined) { try { state.fleet.tenderMoved(f.id, out.done ? (out.entered[out.entered.length - 1] ?? M.hexOf(c)) : M.hexOf(out.courier), out.entered.length); } catch (e) { log('tender not moved', e); } }
     if (out.done) return t('MOD_VOY_COURIER_NO_ROUTE');
     const hold = (holdMs, text, search = false) => { held.set(f.id, { ms: holdMs, text, search }); return text; };
     if (out.wait === 'band') return t('MOD_VOY_COURIER_BAND');
@@ -483,10 +501,30 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   };
   /** The card's place line. What it is doing goes on the line above (nextText, or the job's wait reason). */
   const whereText = () => t('MOD_VOY_COURIER_CARD');
+  /** A Folk stop out in a boat of the fleet, which no courier on foot reaches. */
+  const outInBoat = (stop) => {
+    if (stop?.kind !== 'folk') return false;
+    try { const x = api()?.folkById(stop.id); return x !== undefined && state.fleet?.afloat?.(x) === true; } catch { return false; }
+  };
+  /**
+   * A courier on foot with nowhere to go but its banks, one of its stops out in a boat: that Folk's name. It would
+   * stand at the bank with no word of why, so its line says what reaches the boat.
+   */
+  const boatWait = (f) => {
+    const c = couriers()?.[f.id];
+    if (c === undefined || inTender(f.id)) return undefined;
+    const rest = c.stops.filter((s) => s.kind !== 'bank');
+    const out = rest.find(outInBoat);
+    if (out === undefined) return undefined;
+    const where = stopHexOn(M.mapOf(c), f.id);
+    return rest.some((s) => where(s) !== undefined) ? undefined : api()?.folkById(out.id)?.name;
+  };
   const nextText = (f) => {
     const c = couriers()?.[f.id];
     if (c === undefined) return t('MOD_VOY_COURIER_NO_ROUTE');
     if (c.crossing !== undefined) return t('MOD_VOY_COURIER_ON_PACKET', { to: stopName(c.stops[c.next]) });
+    const boat = c.retired === true ? undefined : boatWait(f);
+    if (boat !== undefined) return t('MOD_VOY_COURIER_AFLOAT', { name: boat });
     return t(c.retired === true ? 'MOD_VOY_COURIER_UNLOADING' : 'MOD_VOY_COURIER_NEXT', { to: stopName(c.stops[c.next]) });
   };
 
@@ -517,7 +555,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     supplyMemo.set(key, { on, at });
     return on;
   };
-  const stretchOpts = (f, m) => ({ stopHex: stopHexOn(m), road: roadFor(f, m), packet: packetOn(m), distance: flat });
+  const stretchOpts = (f, m) => ({ stopHex: stopHexOn(m, f.id), road: roadFor(f, m), packet: m !== 'abyss' && inTender(f.id) ? () => undefined : packetOn(m), distance: flat });
   /** A road's food and fuel for this Folk on map `m`. */
   const packFor = (steps, f, m) => state.walks.packFor(onMap(steps, m), f);
   /** What it still walks to its next bank stop: this leg's hexes from index `from` on, then the way after the leg. */
@@ -545,7 +583,9 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     const f = folksApi()?.folkById(id);
     if (f === undefined) return undefined;
     const m = mapFor(id, stops);
-    const stopHex = stopHexOn(m);
+    // A tender packs no road food.
+    if (m !== 'abyss' && inTender(id)) return undefined;
+    const stopHex = stopHexOn(m, id);
     const supply = (h) => isSupply(h, m);
     for (let i = 0; i < stops.length; i++) {
       if (stops[i].kind !== 'bank') continue;
@@ -566,7 +606,17 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     const f = folksApi()?.folkById(id);
     if (f === undefined) return undefined;
     const m = mapFor(id, stops);
-    return M.previewRoute(stops, { stopHex: stopHexOn(m), standOn: (h) => landFor(h, m), road: roadFor(f, m), packet: packetOn(m) });
+    const sea = m !== 'abyss' && inTender(id);
+    const p = M.previewRoute(stops, { stopHex: stopHexOn(m, id), standOn: (h) => (sea ? state.fleet.tenderStand(h) : landFor(h, m)), road: roadFor(f, m), packet: sea ? () => undefined : packetOn(m) });
+    // A stop out in a boat is not on its way anywhere: the editor says what would reach it. The leg on from it was
+    // never walked to: it is measured from the stop before, so it says nothing ("Next door" under the boat's Folk).
+    if (!inTender(id)) {
+      for (const leg of p.legs) {
+        if (leg.state === 'away' && (outInBoat(stops[leg.from]) || outInBoat(stops[leg.to]))) leg.afloat = true;
+        else if (leg.state !== 'noRoad' && outInBoat(stops[leg.from])) leg.unreached = true;
+      }
+    }
+    return p;
   };
   /**
    * The road food for the way to its next bank stop, from the bank where it stands: { pack, need }, `pack` undefined when
@@ -618,7 +668,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
   const loopOf = (f) => {
     const c = couriers()?.[f.id];
     if (c === undefined) return undefined;
-    const key = JSON.stringify([c.stops, c.stops.map(stopHexOn(M.mapOf(c)))]);
+    const key = JSON.stringify([c.stops, c.stops.map(stopHexOn(M.mapOf(c), f.id)), inTender(f.id)]);
     const was = loops.get(f.id);
     const at = Date.now();
     if (was?.key === key && at - was.at < LOOP_MS) return was.loop;
@@ -649,7 +699,7 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
         if (!holds(f)) return { folk: f, line: t('MOD_VOY_COURIER_OFF_JOB'), warn: false };
         // Stuck on its way, the row says why, as its card does: "Next stop" alone read as if it walked.
         const stuck = couriers()?.[f.id]?.held !== undefined ? t('MOD_VOY_COURIER_BAND') : held.get(f.id)?.text ?? '';
-        return { folk: f, line: stuck !== '' ? stuck : nextText(f), warn: stuck !== '' || !hasRoute(f.id) };
+        return { folk: f, line: stuck !== '' ? stuck : nextText(f), warn: stuck !== '' || !hasRoute(f.id) || boatWait(f) !== undefined };
       });
   };
   /** For the map: each courier on the job, its hex and what is left of this leg. */
@@ -765,6 +815,8 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     }
     held.delete(folk.id);
     if (a.folkById(folk.id)?.travel === 'walking') a.setTravel(folk.id, 'idle');
+    // Out in a tender: off the job it rows it home.
+    try { state.fleet?.dutyEnded?.(folk.id); } catch (e) { log('tender not called in', e); }
   };
   const forget = (id) => {
     const list = couriers();
@@ -973,6 +1025,15 @@ export function install(ctx, { state, M, W, H, N, rules, log }) {
     holds, hasRoute, whereText, standDown, setRoute, setLent, deleteRoute, all: () => couriers(), usable,
     rows, routes, stopName, stopsHere, editRefusal, licenceRefusal, preview, foodCheck, forgetRoads, onPacket, carries, fetches, servesBoth,
     courierMap, stopPlace, elsewhereLines,
+    /** The fleet put this courier down on `hex` (it took a tender, or its tender was beached): its leg starts there anew. */
+    relocate: (id, hex) => {
+      const all = couriers();
+      const c = all?.[id];
+      if (c !== undefined && hex != null) all[id] = M.startLeg(M.land(c), { q: hex.q, r: hex.r }, []);
+      held.delete(id);
+      loops.delete(id);
+      needs.delete(id);
+    },
     bandWound, bandDone, loadWorth: (id) => { const a = api(); return a === undefined ? 0 : loadWorth(a, id); },
     /** The sea hex a courier's packet is on (where a band holds it), or undefined ashore: where its cairn is left. */
     seaHexOf: (id) => { const c = couriers()?.[id]; return c?.crossing === undefined ? undefined : tag(M.crossingAt(c), M.mapOf(c)); },

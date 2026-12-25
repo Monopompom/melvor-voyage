@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keepFocus, mark, marked, msgHtml } from '../src/help-layout.mjs';
+import { confirmBuy, keepFocus, mark, marked, msgHtml } from '../src/help-layout.mjs';
 
 const tf = (key, vars) => key.replace(/\$\{(\w+)\}/g, (_, k) => vars[k]);
 
@@ -137,4 +137,60 @@ test('sentences: each with its own full stop and gap, none doubled, empty ones l
     assert.equal(sentences('步行。', '慢'), '步行。慢');
     assert.equal(ended('夜'), '夜。');
   } finally { globalThis.getLangString = was; }
+});
+
+test('a purchase asks in the words of the button that led to it: Buy, Build or Upgrade', () => {
+  const was = { game: globalThis.game, getLangString: globalThis.getLangString, templateLangString: globalThis.templateLangString, SwalLocale: globalThis.SwalLocale };
+  const fired = [];
+  try {
+    globalThis.game = { settings: { showShopConfirmations: true }, bank: { getQty: () => 0 } };
+    globalThis.getLangString = (key) => key;
+    globalThis.templateLangString = (key, vars) => `${key}(${vars.name})`;
+    globalThis.SwalLocale = { fire: (o) => { fired.push(o); return Promise.resolve({ isConfirmed: false }); } };
+    const costs = { getCurrencyQuantityArray: () => [], getItemQuantityArray: () => [] };
+    confirmBuy({ name: 'Tender', costs, build: true }, () => {});
+    confirmBuy({ name: 'Brig', costs }, () => {});
+    assert.match(fired[0].title, /^MOD_VOY_BUILD_TITLE\(.*Tender.*\)$/);
+    assert.equal(fired[0].confirmButtonText, 'MOD_VOY_BUILD_CONFIRM');
+    assert.match(fired[1].title, /^MOD_VOY_BUY_TITLE\(.*Brig.*\)$/);
+    assert.equal(fired[1].confirmButtonText, 'MOD_VOY_BUY_CONFIRM');
+    // An upgrade's confirm is blue, as its button on the page; a plain purchase and a build are green.
+    confirmBuy({ name: 'Brig', costs, build: true, upgrade: true }, () => {});
+    assert.deepEqual(fired.map((o) => o.customClass.confirmButton), ['btn btn-success m-1', 'btn btn-success m-1', 'btn btn-primary m-1']);
+    assert.match(fired[2].title, /^MOD_VOY_UPGRADE_TITLE\(.*Brig.*\)$/);
+    assert.equal(fired[2].confirmButtonText, 'MOD_VOY_UPGRADE_CONFIRM');
+    // With the game's shop confirmations off it runs at once, asking nothing.
+    globalThis.game.settings.showShopConfirmations = false;
+    let ran = 0;
+    confirmBuy({ name: 'Tender', costs, build: true }, () => { ran += 1; });
+    assert.equal(ran, 1);
+    assert.equal(fired.length, 3);
+  } finally { Object.assign(globalThis, was); }
+});
+
+test('backing out of a purchase runs its way back; buying, or another popup in its place, does not', async () => {
+  const was = { game: globalThis.game, getLangString: globalThis.getLangString, templateLangString: globalThis.templateLangString, SwalLocale: globalThis.SwalLocale };
+  let answer;
+  try {
+    globalThis.game = { settings: { showShopConfirmations: true }, bank: { getQty: () => 0 } };
+    globalThis.getLangString = (key) => key;
+    globalThis.templateLangString = (key) => key;
+    globalThis.SwalLocale = { fire: () => Promise.resolve(answer) };
+    const costs = { getCurrencyQuantityArray: () => [], getItemQuantityArray: () => [] };
+    const ask = async (a) => {
+      answer = a;
+      const did = [];
+      confirmBuy({ name: 'Chart', costs }, () => did.push('yes'), () => did.push('no'));
+      await new Promise((r) => setTimeout(r, 0));
+      return did;
+    };
+    assert.deepEqual(await ask({ isConfirmed: false, isDismissed: true, dismiss: 'cancel' }), ['no']);
+    assert.deepEqual(await ask({ isConfirmed: false, isDismissed: true, dismiss: 'esc' }), ['no']);
+    assert.deepEqual(await ask({ isConfirmed: false, isDismissed: true }), []);
+    assert.deepEqual(await ask({ isConfirmed: true }), ['yes']);
+    // A purchase with no way back given just closes.
+    answer = { isConfirmed: false, dismiss: 'cancel' };
+    confirmBuy({ name: 'Brig', costs }, () => assert.fail('not bought'));
+    await new Promise((r) => setTimeout(r, 0));
+  } finally { Object.assign(globalThis, was); }
 });

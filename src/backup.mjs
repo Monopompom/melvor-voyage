@@ -359,6 +359,9 @@ export function install(ctx, { state, model, B, shipModel, helpLayout, BUILD, se
   };
   const applyVoyage = (b, crew) => {
     writeVoyage(b, { crew });
+    // Work the restored places don't allow stops before the save: left running, it went on through the reload, and for
+    // as long as the game stayed closed.
+    try { state.stopUnfit?.('restore'); } catch (e) { log('backup: unfit work not stopped', e); }
     saveData();
     setTimeout(() => location.reload(), 300);
   };

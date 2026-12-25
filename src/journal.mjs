@@ -23,7 +23,7 @@ const ROOT_ID = 'voyage-journal';
 /** Skills that work anywhere, named on the crafts page. */
 const ANYWHERE = ['melvorD:Agility', 'melvorD:Prayer', 'melvorAoD:Cartography', 'melvorD:Astrology'];
 
-export function install(ctx, { state, model, journalModel: jm, courierModel, figures, shipModel, storesModel, rules, terrainMod, helpLayout, shortNumber, decimal, log }) {
+export function install(ctx, { state, model, journalModel: jm, courierModel, fleetModel, figures, shipModel, storesModel, rules, terrainMod, helpLayout, shortNumber, decimal, log }) {
   const t = (key, vars) => (vars === undefined ? getLangString(key) : templateLangString(key, vars));
   const { pctOf } = helpLayout;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -532,6 +532,14 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
    * The live values the book's texts take: keys, the planner's levels and the charts' price, the sign's level, and the
    * stowaway's numbers (events-model.mjs; blank without the events module).
    */
+  /** The Folk fleet's numbers (fleet-model.mjs), for the Crew pages. */
+  const fleetVars = () => {
+    const F = fleetModel;
+    if (F === undefined) return {};
+    return { fleetFishLevel: `${F.FLEET_LEVELS.fishing[0]}`, fleetTenderLevel: `${F.FLEET_LEVELS.tender[0]}`, fleetTenderLevel2: `${F.FLEET_LEVELS.tender[1]}`,
+      fleetRowMinutes: `${F.ROW_MS / 60000}`, fleetReach: `${F.FLEET_REACH}`, fleetRowMax: `${F.ROW_MAX}`, fleetMoveMax: `${F.MOVE_MAX}`,
+      fleetFishMinutes: `${F.FISH_WEAR_MS / 60000}`, fleetTenderHexes: `${F.TENDER_WEAR_HEXES}`, fleetWornCond: `${F.WORN_COND}`, fleetWornRate: decimal(F.WORN_RATE, 2), fleetStormWear: `${F.STORM_WEAR}` };
+  };
   const bookVars = () => {
     const nav = state.planner?.NAV;
     const em = state.events?.model;
@@ -541,7 +549,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       signLevel: `${state.landModel?.SIGN.level ?? 35}`, map: state.settings.mapKey?.() || '',
       quay: state.settings.quayKey?.() || '', places: state.settings.placesKey?.() || '',
       stowShare: num(em?.STOWAWAY_PRICE_SHARE * 100), hungryPct: num(storesModel?.HUNGRY_GP * 100),
-      stormWaitH: num((state.clock?.stormWaitMax ?? NaN) / 3600000), ...routeVars(), ...gearVars(), ...crewVars(), ...encVars(), ...abyssVars(), ...worldVars(), ...(state.weather?.hintVars?.() ?? {}) };
+      stormWaitH: num((state.clock?.stormWaitMax ?? NaN) / 3600000), ...routeVars(), ...gearVars(), ...crewVars(), ...fleetVars(), ...encVars(), ...abyssVars(), ...worldVars(), ...(state.weather?.hintVars?.() ?? {}) };
   };
   /** The standing routes page's numbers, from the routes' own rules; blank when they did not load. */
   const routeVars = () => {
@@ -1551,7 +1559,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       found: e.found.map(jm.parseHex).filter(onIt),
       missed: e.missed.map(jm.parseHex).filter(onIt),
       charted: charted.filter(onIt),
-      describe: (q, r) => `${at(q, r, m)} · ${land(q, r, m)}`,
+      describe: (q, r) => `${at(q, r, m)} ·\u00a0${land(q, r, m)}`,
       surveyed: (q, r) => liveHex(q, r, m)?.isFullySurveyed === true,
       onClose: () => { try { if (button?.isConnected) button.focus(); else root.querySelector('.vj-heat-btn')?.focus(); } catch {} },
     });
@@ -1668,7 +1676,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       if (list.length === 0) html += empty('MOD_VOY_JOURNAL_PICK_NONE');
       for (const a of list) {
         const known = (j.found[a.id]?.length ?? 0) > 0;
-        html += option('data-vj-pick-action', a.id, a.id === p.action, a.media, a.name, `${(a.abyssalLevel ?? 0) > 0 ? t('MOD_VOY_JOURNAL_ABYSS_LEVEL', { level: `${a.abyssalLevel}` }) : t('MOD_VOY_JOURNAL_LEVEL_SHORT', { level: `${a.level ?? 1}` })}${known ? '' : ` · ${t('MOD_VOY_JOURNAL_PICK_UNMET')}`}`);
+        html += option('data-vj-pick-action', a.id, a.id === p.action, a.media, a.name, `${(a.abyssalLevel ?? 0) > 0 ? t('MOD_VOY_JOURNAL_ABYSS_LEVEL', { level: `${a.abyssalLevel}` }) : t('MOD_VOY_JOURNAL_LEVEL_SHORT', { level: `${a.level ?? 1}` })}${known ? '' : ` ·\u00a0${t('MOD_VOY_JOURNAL_PICK_UNMET')}`}`);
         if (a.id === p.action) {
           const source = p.source === 'free' ? t('MOD_VOY_JOURNAL_FREE_SOURCE') : chartItem(p.source)?.name ?? '';
           html += `<div class="vj-confirm" role="group" aria-label="${esc(t('MOD_VOY_JOURNAL_PICK_TITLE'))}"><p class="vj-p">${esc(t('MOD_VOY_JOURNAL_PICK_CONFIRM', { name: a.name, source }))}</p>`
@@ -1847,7 +1855,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       if (!who.includes(m.name)) who.push(m.name);
     }
     if (byItem.size === 0) return '';
-    return [...byItem].map(([item, who]) => t(who.length === 1 ? 'MOD_VOY_JOURNAL_PLACES_DROP_ONE' : 'MOD_VOY_JOURNAL_PLACES_DROP_MANY', { monsters: who.join(getLangString('MOD_VOY_GATE_LIST_SEP')), item: item.name })).join(' · ');
+    return [...byItem].map(([item, who]) => t(who.length === 1 ? 'MOD_VOY_JOURNAL_PLACES_DROP_ONE' : 'MOD_VOY_JOURNAL_PLACES_DROP_MANY', { monsters: who.join(getLangString('MOD_VOY_GATE_LIST_SEP')), item: item.name })).join(' ·\u00a0');
   };
   /** An island's name for a heading or a row: "The Western Isle", "Frost Island", "The mainland". */
   const islandName = (id) => { const s = t(shipModel.islandNameKey(id)); return s.charAt(0).toUpperCase() + s.slice(1); };
@@ -1937,7 +1945,7 @@ export function install(ctx, { state, model, journalModel: jm, courierModel, fig
       for (const p of rows) {
         const drop = dropNote(p, query);
         list += `<button type="button" class="vj-row${p.key === view.place ? ' vj-on' : ''}" data-vj-place="${esc(p.key)}" aria-pressed="${p.key === view.place}">`
-          + rowOf(idx, p.key, () => `<span class="vj-row-name">${p.media ? `<img src="${p.media}" alt="">` : ''}<b>${esc(p.name)}</b>${unreadTag(`p:${p.key}`)}</span><span class="vj-row-count">${esc(p.ledger !== undefined ? t('MOD_VOY_JOURNAL_MARKETS_COUNT', { n: `${p.ledger}`, of: `${p.of ?? state.market.total()}` }) : at(p.q, p.r, p.m))}</span>`)
+          + rowOf(idx, p.key, () => `<span class="vj-row-name">${p.media ? `<img src="${p.media}" alt="">` : ''}<b>${esc(p.name)}</b>${unreadTag(`p:${p.key}`)}</span><span class="vj-row-count">${esc(p.group === 'outpost' ? '' : p.ledger !== undefined ? t('MOD_VOY_JOURNAL_MARKETS_COUNT', { n: `${p.ledger}`, of: `${p.of ?? state.market.total()}` }) : at(p.q, p.r, p.m))}</span>`)
           + (drop === '' ? '' : `<span class="vj-row-drop">${esc(drop)}</span>`) + '</button>';
       }
       if (g === 'island' && view.placeQuery.trim() === '') {

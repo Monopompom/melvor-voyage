@@ -358,7 +358,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     }
     // The pill holds the level (in the language's own level form) and the next.
     const level = templateLangString('MOD_VOY_PANEL_PILOT', { area: '', level: `${a.level}` }).trim();
-    const text = `${level}${a.next === undefined ? '' : ` → ${a.next}`}`;
+    const text = `${level}${a.next === undefined ? '' : ` →\u00a0${a.next}`}`;
     return `<div class="voyage-here-ship"><span class="voyage-pilot-line"><span class="voyage-here-label">${esc(getLangString('MOD_VOY_PANEL_PILOT_LABEL'))}</span>`
       + `<span class="voyage-head-pill voyage-pilot-pill"${tip}><span class="voyage-head-pill-text"${a.gold ? ' style="color:var(--voyage-gold)"' : ''}>${esc(text)}</span>${bar}</span></span></div>`;
   };
@@ -681,7 +681,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
   const placeSum = (pos) => {
     const raid = soonestRaid();
     const rest = placeSumText(pos);
-    return (raid === undefined ? '' : `<span class="text-danger voyage-keep"><i class="fa fa-skull-crossbones mr-1" aria-hidden="true"></i>${esc(raid.text)}</span>${rest === '' ? '' : ' · '}`)
+    return (raid === undefined ? '' : `<span class="text-danger voyage-keep"><i class="fa fa-skull-crossbones mr-1" aria-hidden="true"></i>${esc(raid.text)}</span>${rest === '' ? '' : ' ·\u00a0'}`)
       + `<span class="text-muted">${esc(rest)}</span>`;
   };
   const placeSumText = (pos) => {
@@ -700,7 +700,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     if ((state.cairns?.near?.() ?? []).length > 0) parts.push(getLangString('MOD_VOY_PANEL_PLACE_SUM_CAIRN'));
     if ((state.outposts?.list?.() ?? []).some((o) => onHex(o, pos))) parts.push(getLangString('MOD_VOY_PANEL_PLACE_SUM_OUTPOST'));
     if (state.planner?.homeHere?.() === 'home') parts.push(getLangString('MOD_VOY_PANEL_PLACE_SUM_HOME'));
-    return parts.join(' · ');
+    return parts.join(' ·\u00a0');
   };
   const placeBox = (status, pos) => {
     let blockade = '';
@@ -735,7 +735,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
   const windTip = (w) => `${templateLangString('MOD_VOY_WX_WIND_FROM', { side: w.word })}, ${windLeft(w)}.`;
   /** The wind's line in the open block: its arrow, where it comes from, when it turns. */
   const windRow = (w) => (w === undefined ? '' : `<div class="voyage-wx-row" title="${esc(templateLangString('MOD_VOY_WX_WIND_HINT_SHORT', hintVars()))}"><span class="voyage-wx-icon voyage-wind-box">${windArrow(w)}</span>`
-    + `<span>${esc(templateLangString('MOD_VOY_WX_WIND_FROM', { side: w.short }))} · <span class="text-muted" data-voyage-wind="left" data-left="${esc(windLeft(w))}">${windLeftHtml(w)}</span></span></div>`);
+    + `<span>${esc(templateLangString('MOD_VOY_WX_WIND_FROM', { side: w.short }))} ·\u00a0<span class="text-muted" data-voyage-wind="left" data-left="${esc(windLeft(w))}">${windLeftHtml(w)}</span></span></div>`);
   /**
    * The storm nearest to you within 3 hexes (phase 5c-3), or undefined: { dist, sideWord, driftWord } from weather.mjs
    * stormsNear. Its words: "In a storm" on a stormy hex, else "A storm 2 hexes to the north-east, drifting south-east".
@@ -766,13 +766,13 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     const storm = stormNear();
     const fx = d === undefined || d.sea ? '' : d.fx;
     if (!weatherOpen) {
-      const tip = `${k.name}${d === undefined || d.sea || d.effect === '' ? '' : ` · ${d.effect}`}${wind === undefined ? '' : `\n${windTip(wind)}`}${storm === undefined ? '' : `\n${stormWords(storm)}.`}`;
+      const tip = `${k.name}${d === undefined || d.sea || d.effect === '' ? '' : ` ·\u00a0${d.effect}`}${wind === undefined ? '' : `\n${windTip(wind)}`}${storm === undefined ? '' : `\n${stormWords(storm)}.`}`;
       const sum = `${skyIcon(k)}${wind === undefined ? '' : `<span class="voyage-wind-sum">${windArrow(wind)}${esc(wind.short)}</span>`}${storm === undefined ? '' : '<i class="fa fa-bolt voyage-storm-sum" aria-hidden="true"></i>'}`;
       return `<div class="voyage-wx"><div class="voyage-wx-head">${toggle}<span class="voyage-wx-sum" title="${esc(tip)}">${sum}</span></div></div>`;
     }
     const next = w.skyNextHtml?.(k) ?? '';
     return `<div class="voyage-wx"><div class="voyage-wx-head">${toggle}</div>` +
-      `<div class="voyage-wx-row" title="${esc(k.hint)}">${skyIcon(k)}<span><b>${esc(k.name)}</b>${fx === '' ? '' : ` · <span class="text-muted">${fx}</span>`}</span></div>` +
+      `<div class="voyage-wx-row" title="${esc(k.hint)}">${skyIcon(k)}<span><b>${esc(k.name)}</b>${fx === '' ? '' : ` ·\u00a0<span class="text-muted">${fx}</span>`}</span></div>` +
       (next === '' || k.next === undefined ? '' : `<div class="voyage-wx-line voyage-wx-next text-muted">${skyIcon(k.next)}<span>${next}</span></div>`) +
       windRow(wind) + stormRow(storm) + '</div>';
   };
@@ -789,14 +789,14 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     const wind = w.wind?.();
     const storm = stormNear();
     if (!weatherOpen) {
-      const tip = `${d.effect === '' ? s.name : `${s.name} · ${d.effect}`}${wind === undefined ? '' : `\n${windTip(wind)}`}${storm === undefined ? '' : `\n${stormWords(storm)}.`}`;
+      const tip = `${d.effect === '' ? s.name : `${s.name} ·\u00a0${d.effect}`}${wind === undefined ? '' : `\n${windTip(wind)}`}${storm === undefined ? '' : `\n${stormWords(storm)}.`}`;
       const sum = `${seasonImg(s)}${deg}${wind === undefined ? '' : `<span class="voyage-wind-sum">${windArrow(wind)}${esc(wind.short)}</span>`}${storm === undefined ? '' : '<i class="fa fa-bolt voyage-storm-sum" aria-hidden="true"></i>'}`;
       return `<div class="voyage-wx"><div class="voyage-wx-head">${toggle}<span class="voyage-wx-sum" title="${esc(tip)}">${sum}</span></div></div>`;
     }
     const next = w.nextHtml?.(s) ?? esc(w.nextWords(s));
     const frozen = (w.frozenVessels?.() ?? []).map(({ v }) => `<div class="voyage-wx-line text-info"><i class="fa fa-snowflake mr-1" aria-hidden="true"></i>${esc(templateLangString('MOD_VOY_WX_PANEL_FROZEN', { hull: state.ship?.hullName?.(v) ?? '' }))}</div>`).join('');
     return `<div class="voyage-wx"><div class="voyage-wx-head">${toggle}</div>` +
-      `<div class="voyage-wx-row" title="${esc(getLangString('MOD_VOY_WX_PANEL_HINT'))}">${seasonImg(s)}<span>${deg} ${esc(s.name)}${d.effect === '' ? '' : ` · <span class="${d.tone || 'text-muted'}">${esc(d.head)}${d.head !== '' && d.fx !== '' ? ': ' : ''}${d.fx}</span>`}</span></div>` +
+      `<div class="voyage-wx-row" title="${esc(getLangString('MOD_VOY_WX_PANEL_HINT'))}">${seasonImg(s)}<span>${deg} ${esc(s.name)}${d.effect === '' ? '' : ` ·\u00a0<span class="${d.tone || 'text-muted'}">${esc(d.head)}${d.head !== '' && d.fx !== '' ? ': ' : ''}${d.fx}</span>`}</span></div>` +
       frozen +
       // The coming season's icon before its line, as the season's own line and the wind's have theirs (the user, 19 Oct 2026).
       (next === '' ? '' : `<div class="voyage-wx-line voyage-wx-next text-muted">${s.noTown ? '' : seasonImg(s.next)}<span>${next}</span></div>`) +
@@ -813,7 +813,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
       const wind = w.wind?.();
       const windBit = wind === undefined ? '' : `<span class="voyage-wind-sum">${windArrow(wind)}${esc(wind.short)}</span>`;
       const next = w.skyNextWords?.(k) ?? '';
-      const effect = d === undefined || d.sea || d.effect === '' ? '' : ` · ${d.effect}`;
+      const effect = d === undefined || d.sea || d.effect === '' ? '' : ` ·\u00a0${d.effect}`;
       return chip(`<i class="fa ${esc(k.icon)}${wind === undefined ? '' : ' mr-1'}" aria-hidden="true"></i>${windBit}`, `${k.name}${effect}.\n${k.hint}${wind === undefined ? '' : `\n${windTip(wind)}`}${next === '' ? '' : `\n${next}`}`, 'voyage-chip-plain', 'voyage-chip-tip');
     }
     const s = w?.season?.();
@@ -825,7 +825,7 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
     const wind = w.wind?.();
     const windBit = wind === undefined ? '' : `<span class="voyage-wind-sum">${windArrow(wind)}${esc(wind.short)}</span>`;
     // A button like the other chips: a tap reads the weather in a popup (.308, scan B-11).
-    return chip(`${img}<span class="${d.tone}">${esc(d.deg)}</span>${windBit}`, `${s.name} · ${d.deg}${d.effect === '' ? '' : ` · ${d.effect}`}${getLangString('MOD_VOY_FULL_STOP')}${wind === undefined ? '' : `\n${windTip(wind)}`}${next === '' ? '' : `\n${next}`}`, 'voyage-chip-plain', 'voyage-chip-tip');
+    return chip(`${img}<span class="${d.tone}">${esc(d.deg)}</span>${windBit}`, `${s.name} ·\u00a0${d.deg}${d.effect === '' ? '' : ` ·\u00a0${d.effect}`}${getLangString('MOD_VOY_FULL_STOP')}${wind === undefined ? '' : `\n${windTip(wind)}`}${next === '' ? '' : `\n${next}`}`, 'voyage-chip-plain', 'voyage-chip-tip');
   };
 
   /**
@@ -1558,14 +1558,14 @@ export function install(ctx, { state, rules, terrainMod, storesModel, model, hel
       // The name in the body's ink; the terrain's features and the coordinates stay muted (.309, scan B-31).
       const where = place ? `<span class="voyage-keep">${place} <small class="text-muted">${coordsOf(pos)}</small></span>` : ` <small class="text-muted"><span class="voyage-keep">${coordsOf(pos)}</span></small>`;
       const swatch = d.css ? `<span class="voyage-swatch" style="background:${d.css}"></span>` : '';
-      const features = d.features.length > 0 ? ` · ${esc(d.features.join(getLangString('MOD_VOY_GATE_LIST_SEP')))}` : '';
+      const features = d.features.length > 0 ? ` ·\u00a0${esc(d.features.join(getLangString('MOD_VOY_GATE_LIST_SEP')))}` : '';
       const mode = state.mode === 'relaxed' ? `<div><small class="text-warning">${esc(getLangString('MOD_VOY_PANEL_TABLE_MISMATCH'))}</small></div>` : '';
       const status = traderStatus();
       const tucked = !panelOpen && panelTucked;
       panel.classList.toggle('voyage-mini', !panelOpen && !tucked);
       panel.classList.toggle('voyage-tucked', tucked);
       if (!panelOpen) {
-        const tip = `${d.label}${d.features.length > 0 ? ` · ${d.features.join(getLangString('MOD_VOY_GATE_LIST_SEP'))}` : ''}${place ? ` · ${[poi, d.area].filter(Boolean).join(getLangString('MOD_VOY_GATE_LIST_SEP'))}` : ''} ${coordsOf(pos)}`;
+        const tip = `${d.label}${d.features.length > 0 ? ` ·\u00a0${d.features.join(getLangString('MOD_VOY_GATE_LIST_SEP'))}` : ''}${place ? ` ·\u00a0${[poi, d.area].filter(Boolean).join(getLangString('MOD_VOY_GATE_LIST_SEP'))}` : ''} ${coordsOf(pos)}`;
         put(panel, tucked ? tuckHtml(tip, status) : miniHtml(pos, d, tip, status) + mode);
         settle(false);
         return;

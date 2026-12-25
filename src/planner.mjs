@@ -1025,6 +1025,8 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
     const row = (label, value) => `<div class="voyage-plan-label">${esc(label)}</div><div class="voyage-plan-value">${value}</div>`;
     const icon = (path, alt) => `<img class="voyage-plan-ico" src="${ctx.getResourceUrl(path)}" alt="${esc(alt)}">`;
     const arrow = `<span class="voyage-plan-arrow" aria-hidden="true">→</span>`;
+    // The arrow and the value after it wrap as one, so the arrow never ends a line.
+    const then = (html) => `<span class="voyage-plan-then">${arrow}${html}</span>`;
     const tone = (v, low) => (v <= 0 ? 'text-danger' : v < low ? 'text-warning' : '');
     // The route choice (round 4): the ship rules' own; the pressed one filled, the game's cheapest way by default.
     const choices = P.routeChoices({ rules: state.ship?.enabled?.() === true, timed: state.clock?.on?.() === true });
@@ -1103,8 +1105,8 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
       // The Stores block's number form, with the unit (.308, scan A2-18).
       const fuel = (n) => esc(t('MOD_VOY_UNIT_FUEL', { n: st.fuelText(S.roundFuel(n)) }));
       rows += `<div></div><div class="voyage-plan-when">${esc(t(end === undefined ? 'MOD_VOY_PLAN_WHEN_NOW' : 'MOD_VOY_PLAN_WHEN'))}</div>`;
-      rows += row(t('MOD_VOY_PLAN_ROW_FOOD'), `${icon('assets/ration.webp', t('MOD_VOY_PLAN_ROW_FOOD'))}${hp(have.food)}${end === undefined ? '' : `${arrow}<span class="${tone(end.food, S.LOW.food)}">${hp(end.food)}</span>`}`);
-      rows += row(t('MOD_VOY_PLAN_ROW_FUEL'), `${icon('assets/fuel.webp', t('MOD_VOY_PLAN_ROW_FUEL'))}${fuel(have.fuel)}${end === undefined ? '' : `${arrow}<span class="${tone(end.fuel, S.LOW.fuel)}">${fuel(end.fuel)}</span>`}`);
+      rows += row(t('MOD_VOY_PLAN_ROW_FOOD'), `${icon('assets/ration.webp', t('MOD_VOY_PLAN_ROW_FOOD'))}${hp(have.food)}${end === undefined ? '' : then(`<span class="${tone(end.food, S.LOW.food)}">${hp(end.food)}</span>`)}`);
+      rows += row(t('MOD_VOY_PLAN_ROW_FUEL'), `${icon('assets/fuel.webp', t('MOD_VOY_PLAN_ROW_FUEL'))}${fuel(have.fuel)}${end === undefined ? '' : then(`<span class="${tone(end.fuel, S.LOW.fuel)}">${fuel(end.fuel)}</span>`)}`);
       if (rot !== undefined) rows += row(t('MOD_VOY_PLAN_ROW_SPOIL'), `<span class="text-warning"><i class="fa fa-hourglass-half mr-1" aria-hidden="true"></i>${esc(t('MOD_VOY_PLAN_SPOIL', { amounts: st.spoilText(rot.food, rot.fuel) }))}</span>`);
       // One hull row per vessel that wears on the way; named when you own two (build .150).
       const sh = state.ship;
@@ -1116,7 +1118,7 @@ export function install(ctx, { state, model, planModel: P, storesModel: S, suppl
         const after = Math.max(0, cond - wear);
         // "Galleon hull", as the Stores block names it (.308, scan A2-19).
         const label = two ? t('MOD_VOY_PLAN_ROW_HULL_OF', { hull: capFirst(sh.hullName(sh.vessel(kind))) }) : t('MOD_VOY_PLAN_ROW_HULL');
-        rows += row(label, `${icon('assets/hull_condition.webp', t('MOD_VOY_PLAN_ROW_HULL'))}${pctOf(Math.round(cond))}${arrow}<span class="${after <= 0 ? 'text-danger' : after < 50 ? 'text-warning' : ''}">${pctOf(Math.round(after))}</span>`);
+        rows += row(label, `${icon('assets/hull_condition.webp', t('MOD_VOY_PLAN_ROW_HULL'))}${pctOf(Math.round(cond))}${then(`<span class="${after <= 0 ? 'text-danger' : after < 50 ? 'text-warning' : ''}">${pctOf(Math.round(after))}</span>`)}`);
       }
     }
     const gpOk = plan.costs?.checkIfOwned() ?? true;

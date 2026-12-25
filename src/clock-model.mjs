@@ -128,14 +128,22 @@ export function durationParts(ms) {
   const total = Math.max(1, Math.ceil(Math.max(0, Number.isFinite(ms) ? ms : 0) / MIN));
   return { h: Math.floor(total / 60), m: total % 60 };
 }
+/** The language key and numbers of whole minutes as hours and minutes; a part of zero is left out ("4h", never "4h 0m"). */
+export function minutesText(total) {
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return { key: 'MOD_VOY_CLOCK_M', vars: { m: `${m}` } };
+  return m === 0 ? { key: 'MOD_VOY_CLOCK_H', vars: { h: `${h}` } } : { key: 'MOD_VOY_CLOCK_H_M', vars: { h: `${h}`, m: `${m}` } };
+}
 /**
- * The language key and numbers of a compact duration: "5m", "47h 59m", and from 48 hours "2d 0h" (the shared rule: a day
- * form past 48 h). `count` formats the day count for the player's locale.
+ * The language key and numbers of a compact duration: "5m", "47h 59m", "4h", and from 48 hours "2d 5h" or "2d" (the
+ * shared rule: a day form past 48 h). `count` formats the day count for the player's locale.
  */
 export function durationText(ms, count = String) {
   const { h, m } = durationParts(ms);
-  if (h >= 48) return { key: 'MOD_VOY_CLOCK_D_H', vars: { d: count(Math.floor(h / 24)), h: `${h % 24}` } };
-  return h > 0 ? { key: 'MOD_VOY_CLOCK_H_M', vars: { h: `${h}`, m: `${m}` } } : { key: 'MOD_VOY_CLOCK_M', vars: { m: `${m}` } };
+  if (h < 48) return minutesText(h * 60 + m);
+  const d = count(Math.floor(h / 24));
+  return h % 24 === 0 ? { key: 'MOD_VOY_CLOCK_D', vars: { d } } : { key: 'MOD_VOY_CLOCK_D_H', vars: { d, h: `${h % 24}` } };
 }
 /** "m:ss" of a duration (the hex in progress). */
 export function clockText(ms) {

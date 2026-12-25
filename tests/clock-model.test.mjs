@@ -5,7 +5,7 @@ import { TOW_KINDS as ADRIFT_TOWS } from '../src/adrift-model.mjs';
 import { durationText } from '../src/clock-model.mjs';
 import * as C from '../src/clock-model.mjs';
 import {
-  TICK_MS, LAND_MS, SEA_MS, groundFactor, seaMs, stepMs, ticksOf, routeMs, durationParts, clockText, clockNow, gameClockSeed,
+  TICK_MS, LAND_MS, SEA_MS, groundFactor, seaMs, stepMs, ticksOf, routeMs, durationParts, minutesText, clockText, clockNow, gameClockSeed,
   cleanChoice, sameChoice, cleanChain, cleanVoyage, cleanEnding, cleanNameAt, ticksLeft, TOW_KINDS, TALLY_FIELDS, cleanTally, addTally, STORM_WAIT_STEP_MS, STORM_WAIT_MAX_MS, stormWaitMs,
 } from '../src/clock-model.mjs';
 
@@ -253,10 +253,17 @@ test('a compact duration turns to days only from 100 hours, and a broken time re
   const H = 60 * 60000;
   assert.deepEqual(durationText(5 * 60000), { key: 'MOD_VOY_CLOCK_M', vars: { m: '5' } });
   assert.deepEqual(durationText(47 * H + 59 * 60000), { key: 'MOD_VOY_CLOCK_H_M', vars: { h: '47', m: '59' } });
-  assert.deepEqual(durationText(48 * H), { key: 'MOD_VOY_CLOCK_D_H', vars: { d: '2', h: '0' } });
+  assert.deepEqual(durationText(48 * H), { key: 'MOD_VOY_CLOCK_D', vars: { d: '2' } });
   assert.deepEqual(durationText(71 * H + 59 * 60000), { key: 'MOD_VOY_CLOCK_D_H', vars: { d: '2', h: '23' } });
   assert.deepEqual(durationText(100 * H), { key: 'MOD_VOY_CLOCK_D_H', vars: { d: '4', h: '4' } });
-  assert.deepEqual(durationText(24000 * H, (n) => n.toLocaleString('en-US')), { key: 'MOD_VOY_CLOCK_D_H', vars: { d: '1,000', h: '0' } });
+  assert.deepEqual(durationText(24000 * H, (n) => n.toLocaleString('en-US')), { key: 'MOD_VOY_CLOCK_D', vars: { d: '1,000' } });
+  // A part of zero is left out: "4h", never "4h 0m"; "2d", never "2d 0h".
+  assert.deepEqual(durationText(4 * H), { key: 'MOD_VOY_CLOCK_H', vars: { h: '4' } });
+  assert.deepEqual(durationText(4 * H + 1), { key: 'MOD_VOY_CLOCK_H_M', vars: { h: '4', m: '1' } }, 'a second more rounds up to a minute');
+  assert.deepEqual(durationText(47 * H), { key: 'MOD_VOY_CLOCK_H', vars: { h: '47' } });
+  assert.deepEqual(minutesText(120), { key: 'MOD_VOY_CLOCK_H', vars: { h: '2' } });
+  assert.deepEqual(minutesText(125), { key: 'MOD_VOY_CLOCK_H_M', vars: { h: '2', m: '5' } });
+  assert.deepEqual(minutesText(59), { key: 'MOD_VOY_CLOCK_M', vars: { m: '59' } });
   for (const bad of [NaN, Infinity, -5, undefined]) assert.deepEqual(durationText(bad), { key: 'MOD_VOY_CLOCK_M', vars: { m: '1' } });
 });
 

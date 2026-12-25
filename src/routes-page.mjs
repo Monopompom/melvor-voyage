@@ -17,7 +17,7 @@ export function install(ctx, { state, M, helpLayout, shortNumber, log }) {
       : `<button type="button" class="btn btn-outline-secondary disabled" data-voyage-routes="${what}"${at} aria-disabled="true" data-why="${esc(why)}" title="${esc(why)}">${esc(label)}</button>`;
   };
   /** A route's name with its arrows, each place whole on its line where it fits. */
-  const nameHtml = (route) => route.stops.map((_, i) => `<span class="voyage-keep">${esc(R().nameAt(route, i))}${i < route.stops.length - 1 ? ' →' : ''}</span>`).join(' ');
+  const nameHtml = (route) => route.stops.map((_, i) => `<span class="voyage-keep">${i > 0 ? '→ ' : ''}${esc(R().nameAt(route, i))}</span>`).join(' ');
 
   // ---- the route under way, or held ----------------------------------------------------------------------------------
   const stay = (r) => {
@@ -67,7 +67,7 @@ export function install(ctx, { state, M, helpLayout, shortNumber, log }) {
     const work = M.lapSum(route.stops, []).stay;
     return section(`<div class="font-w600">${nameHtml(route)}</div><div class="voyage-loop-works">${worksHtml(route)}</div>`
       + `<div class="voyage-dots text-muted">${work > 0 ? `<span class="voyage-keep">${helpLayout.withTime('MOD_VOY_ROUTE_WORK_LAP', { time: dur(work) })}</span>` : ''}<span class="voyage-keep">${esc(route.laps === 0 ? t('MOD_VOY_ROUTE_LAPS_ALWAYS') : R().lapsText(route.laps))}</span></div>`
-      + `<div class="voyage-plan-buttons voyage-loop-buttons">${button('edit', 'btn-outline-info', t('MOD_VOY_ROUTE_EDIT_BUTTON'), { id: route.id, why: otherMap })}${button('start', 'btn-success', t('MOD_VOY_ROUTE_START'), { id: route.id, why })}</div>`);
+      + `<div class="voyage-plan-buttons voyage-loop-buttons">${button('edit', 'btn-outline-info', t('MOD_VOY_ROUTE_EDIT_BUTTON'), { id: route.id, why: otherMap })}${button('start', 'btn-outline-success', t('MOD_VOY_ROUTE_START'), { id: route.id, why })}</div>`);
   };
   const html = () => {
     if (R()?.owned?.() !== true) return '';
@@ -84,7 +84,7 @@ export function install(ctx, { state, M, helpLayout, shortNumber, log }) {
   const sum = () => {
     if (R()?.owned?.() !== true) return '';
     const run = R().run();
-    if (run !== null) return run.st === 'held' ? t('MOD_VOY_ROUTE_SUM_HELD') : `${t('MOD_VOY_ROUTE_ROW_LAP')} ${numberWithCommas(run.lap)} · ${R().nameAt(run, run.i)}`;
+    if (run !== null) return run.st === 'held' ? t('MOD_VOY_ROUTE_SUM_HELD') : `${t('MOD_VOY_ROUTE_ROW_LAP')} ${numberWithCommas(run.lap)} ·\u00a0${R().nameAt(run, run.i)}`;
     const n = R().list().length;
     return n === 0 ? '' : `${n} / ${M.ROUTES_MAX}`;
   };

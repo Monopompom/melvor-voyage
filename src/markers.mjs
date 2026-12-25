@@ -35,6 +35,14 @@ const TEXTURES = {
   'galleon.hauled': 'assets/marker_galleon_hauled.webp',
   'clipper.hauled': 'assets/marker_clipper_hauled.webp',
   portage: 'assets/marker_portage.webp',
+  // The Folk fleet: a Folk's fishing boat under oars, at its fishing, and beached on its landing with nobody in it.
+  'fleet.fishing.rowing': 'assets/marker_fishing_boat_rowing.webp',
+  'fleet.fishing.out': 'assets/marker_fishing_boat_out.webp',
+  'fleet.fishing.beached': 'assets/marker_fishing_boat_beached.webp',
+  // The tender carries a crate and a sack and no rod; lying at a stop it looks as it does under oars.
+  'fleet.tender.rowing': 'assets/marker_tender_rowing.webp',
+  'fleet.tender.out': 'assets/marker_tender_rowing.webp',
+  'fleet.tender.beached': 'assets/marker_tender_beached.webp',
 };
 
 export function install(ctx, { state, log }) {
@@ -184,6 +192,44 @@ export function install(ctx, { state, log }) {
     portageMark.y = seen.reduce((a, d) => a + d.y, 0) / seen.length + tall * 0.22;
   };
 
+  /**
+   * The Folk fleet: each boat on its hex, under your own marker: its Folk rowing, fishing, or the hull beached on its
+   * landing. The boats are the world map's. A kind with no picture of its own yet borrows the fishing boat's.
+   */
+  const fleetMarks = new Map();
+  const placeFleet = (display, map) => {
+    if (display?.markerLayer === undefined) return;
+    const marks = state.folksGuarded === true && onDrawn({}, map) ? (state.fleet?.marks?.() ?? []) : [];
+    const ids = new Set(marks.map((m) => m.id));
+    for (const [id, sprite] of fleetMarks) {
+      if (!ids.has(id) || sprite.destroyed) { try { if (!sprite.destroyed) sprite.destroy(); } catch {} fleetMarks.delete(id); }
+    }
+    for (const m of marks) {
+      const want = tex[`fleet.${m.kind}.${m.state}`] ?? tex[`fleet.fishing.${m.state}`];
+      let sprite = fleetMarks.get(m.id);
+      if (want === undefined) { if (sprite !== undefined) sprite.visible = false; continue; }
+      if (sprite === undefined) {
+        sprite = new PIXI.Sprite(want);
+        sprite.anchor.set(0.5, 1);
+        sprite.eventMode = 'none';
+        fleetMarks.set(m.id, sprite);
+      }
+      if (sprite.texture !== want) sprite.texture = want;
+      if (sprite.parent !== display.markerLayer) {
+        const at = display.markerLayer.getChildIndex(display.playerPin);
+        display.markerLayer.addChildAt(sprite, Math.max(0, at));
+      }
+      const hexDisplay = display.getHexDisplay(m);
+      const show = hexDisplay !== undefined && display.playerPin.visible;
+      sprite.visible = show;
+      if (!show) continue;
+      sprite.x = hexDisplay.x;
+      sprite.y = hexDisplay.y;
+      // A beached hull is drawn a little smaller: it shares its landing with whoever stands there.
+      sprite.scale.set((HexCoords.SQRT3 * map.hexScale.y) / want.orig.height / (m.state === 'beached' ? 2.5 : 2));
+    }
+  };
+
   /** Puts the right texture on the pin, lets the game rescale it, and places the moored dinghy. */
   const refresh = () => {
     const map = drawn();
@@ -197,6 +243,7 @@ export function install(ctx, { state, log }) {
     placeParked(cartographyMap, map, 'boat');
     try { placeCairns(cartographyMap, map); } catch (e) { log('cairn markers failed', e); }
     try { placePortage(cartographyMap, map); } catch (e) { log('portage markers failed', e); }
+    try { placeFleet(cartographyMap, map); } catch (e) { log('fleet markers failed', e); }
   };
 
   ctx.patch(WorldMapDisplayElement, 'configurePlayerPin').before(function () {
@@ -256,6 +303,7 @@ export function install(ctx, { state, log }) {
       playerPinVisible: cartographyMap?.playerPin?.visible,
       boat: one('boat'),
       ship: one('ship'),
+      fleet: [...fleetMarks].map(([id, sp]) => ({ id, visible: sp.visible, x: sp.x, y: sp.y, scale: sp.scale?.x })),
       cairns: [...cairnMarks].map(([id, m]) => ({ id, guarded: m.guarded, visible: m.g.visible, x: m.g.x, y: m.g.y, scale: m.g.scale?.x })),
     };
   };

@@ -347,7 +347,7 @@ export function install(ctx, { state, terrainMod, log }) {
     const b = canvas.getBoundingClientRect();
     const top = vp.toScreen(spot.x, spot.y - spot.r);
     const lines = folks.map((f) => ({
-      text: templateLangString('MOD_VOY_MAP_FOLK_TIP', { name: f.name, rank: state.rankName?.(f.tier) ?? f.tier, what: [state.folkDoing?.(f) ?? '', state.haul?.folkWord?.(f) ?? ''].filter((x) => x !== '').join(' · ') }),
+      text: templateLangString('MOD_VOY_MAP_FOLK_TIP', { name: f.name, rank: state.rankName?.(f.tier) ?? f.tier, what: [state.folkDoing?.(f) ?? '', state.haul?.folkWord?.(f) ?? ''].filter((x) => x !== '').join(' ·\u00a0') }),
       media: f.portrait,
     }));
     tipKey = key;

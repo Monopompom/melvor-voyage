@@ -3,6 +3,8 @@
 // and move above, your Resolve, the round's plays and suits, your hand of cards at the foot), and the result (what it
 // cost or brought, the loot, Press on). It draws what src/encounters.mjs holds and sends every press back to it.
 
+/** "A → B": the arrow stays with the name after it, so it never ends a line. */
+const ARROW = ' →\u00a0';
 const SUIT_ICON = { steel: 'fa-khanda', powder: 'fa-bomb', coin: 'fa-coins', wits: 'fa-chess-knight' };
 const MOVE_ICON = { strike: 'fa-fist-raised', charge: 'fa-horse-head', volley: 'fa-crosshairs', board: 'fa-anchor', grab: 'fa-hand-holding-usd', call: 'fa-users', brace: 'fa-shield-alt', hex: 'fa-ghost', taunt: 'fa-pray', flee: 'fa-running' };
 const HITS = ['strike', 'charge', 'volley', 'board'];
@@ -24,7 +26,7 @@ export function install(ctx, { state, decimal, log }) {
   /** A result line: its vars as words, a trick's cards joined as a run (→). */
   const resText = (api, l) => {
     const vars = {};
-    for (const [k, v] of Object.entries(l.vars ?? {})) vars[k] = Array.isArray(v) ? v.map(api.text).join(' → ') : api.text(v);
+    for (const [k, v] of Object.entries(l.vars ?? {})) vars[k] = Array.isArray(v) ? v.map(api.text).join(ARROW) : api.text(v);
     return t(l.key, vars);
   };
 
@@ -345,7 +347,7 @@ export function install(ctx, { state, decimal, log }) {
   const pips = (n, on, cls = '') => `<span class="voyage-enc-pips ${cls}">${Array.from({ length: n }, (_, i) => `<b class="${i < on ? 'on' : ''}"></b>`).join('')}</span>`;
   const seqHtml = (api, tr) => {
     const nm = (id) => `<span class="voyage-enc-s-${api.E.CARDS[id].suit}">${esc(t(api.E.cardKey(id)))}</span>`;
-    return tr.across ? esc(t('MOD_VOY_ENC_SEQ_ACROSS', { a: '\u0001', b: '\u0002' })).replace('\u0001', nm(tr.seq[0])).replace('\u0002', nm(tr.seq[1])) : tr.seq.map(nm).join(' → ');
+    return tr.across ? esc(t('MOD_VOY_ENC_SEQ_ACROSS', { a: '\u0001', b: '\u0002' })).replace('\u0001', nm(tr.seq[0])).replace('\u0002', nm(tr.seq[1])) : tr.seq.map(nm).join(ARROW);
   };
   const last = { nerve: undefined, resolve: undefined, seed: undefined };
   const fightHtml = (api, f, s) => {
@@ -367,8 +369,8 @@ export function install(ctx, { state, decimal, log }) {
     if (ui.hint && !ui.toss) best = E.aiPick(s);
     const mixedN = E.SUITS.filter((k) => (s.suits[k] || 0) > 0).length;
     const suits = E.SUITS.map((k) => `<span class="voyage-enc-suitc voyage-enc-s-${k}" data-n="${Math.min(s.suits[k] || 0, 3)}" title="${esc(t(E.comboKey(k, (s.suits[k] || 0) < 2 ? 2 : 3)))}">${fa(SUIT_ICON[k])}${s.suits[k] || 0}</span>`).join('')
-      + `<span class="voyage-enc-suitc" data-n="${Math.min(3, mixedN)}" title="${esc(`${t(E.comboKey('mixed', 3))} · ${t(E.comboKey('mixed', 4))}`)}">${fa('fa-th-large')}${esc(t(mixedN === 1 ? 'MOD_VOY_ENC_SUITS_ONE' : 'MOD_VOY_ENC_SUITS_N', { n: `${mixedN}` }))}</span>`;
-    const run = s.chain.slice(-2).map((x) => (x.round < s.round ? t('MOD_VOY_ENC_LAST_ROUND', { name: t(E.cardKey(x.id)) }) : t(E.cardKey(x.id)))).join(' → ');
+      + `<span class="voyage-enc-suitc" data-n="${Math.min(3, mixedN)}" title="${esc(`${t(E.comboKey('mixed', 3))} ·\u00a0${t(E.comboKey('mixed', 4))}`)}">${fa('fa-th-large')}${esc(t(mixedN === 1 ? 'MOD_VOY_ENC_SUITS_ONE' : 'MOD_VOY_ENC_SUITS_N', { n: `${mixedN}` }))}</span>`;
+    const run = s.chain.slice(-2).map((x) => (x.round < s.round ? t('MOD_VOY_ENC_LAST_ROUND', { name: t(E.cardKey(x.id)) }) : t(E.cardKey(x.id)))).join(ARROW);
     const lt = s.lastTrick && s.lastTrick.round === s.round ? s.lastTrick : null;
     const ltT = lt ? E.TRICKS[lt.id] : null;
     const nxt = s.intents[1] && s.charms.has('compass') && !s.def.hidden ? `<div class="voyage-enc-then">${fa('fa-compass')} ${esc(t('MOD_VOY_ENC_THEN', { move: api.text(E.moveText(s, s.intents[1]).head) }))}</div>` : '';

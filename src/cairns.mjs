@@ -73,7 +73,10 @@ export function install(ctx, { state, C, shortNumber, log }) {
     if (state.folksGuarded !== true || list() === undefined) return false;
     let sea;
     try { sea = state.couriers?.seaHexOf?.(view?.id); } catch {}
-    const hex = sea ?? view?.place;
+    // Lost while rowing a boat of the fleet: its cairn stands on the boat's landing, where you can walk to it.
+    let landing;
+    try { const home = state.fleet?.boatOf?.(view?.id)?.home; if (home != null) landing = { q: home.q, r: home.r }; } catch {}
+    const hex = landing ?? sea ?? view?.place;
     if (hex == null || !Number.isInteger(hex.q) || !Number.isInteger(hex.r)) return false;
     const guard = cause === 'band' ? state.encounters?.killer?.() : undefined;
     const cairn = C.makeCairn({ folkId: view.id, name: view.name, hex, at: now(), cause: cause ?? 'other', guard, gear, room, purse });

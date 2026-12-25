@@ -2043,7 +2043,7 @@ export function install(ctx, { state, C, W, model, storesModel: S, shipModel, ru
       const tow = v.tow;
       const towFact = tow === undefined ? '' : `<div class="text-info"><i class="fa fa-fw fa-anchor" aria-hidden="true"></i>${esc(t(`MOD_VOY_ADRIFT_TOW_BY_${tow.kind.toUpperCase()}`))}</div>`;
       const chain = v.chain.length === 0 ? `<div>${esc(t('MOD_VOY_CLOCK_DO_NOTHING'))}</div>`
-        : `<div class="voyage-chain-line"><b>${labelHtml(v.chain[0])}</b></div>${v.chain.length > 1 ? `<div class="voyage-chain-line text-muted">${marked(t, 'MOD_VOY_CLOCK_THEN', {}, { list: v.chain.slice(1).map(labelHtml).join(' · ') })}</div>` : ''}`;
+        : `<div class="voyage-chain-line"><b>${labelHtml(v.chain[0])}</b></div>${v.chain.length > 1 ? `<div class="voyage-chain-line text-muted">${marked(t, 'MOD_VOY_CLOCK_THEN', {}, { list: v.chain.slice(1).map(labelHtml).join(' ·\u00a0') })}</div>` : ''}`;
       return `<div class="voyage-clock-top"><img class="voyage-clock-pic" src="${ctx.getResourceUrl('assets/icon.webp')}" alt="">`
         + `<div><h5 class="font-w600 mb-0">${esc(t(tow === undefined ? 'MOD_VOY_CLOCK_UNDERWAY' : 'MOD_VOY_ADRIFT_TOW_UNDERWAY', { name: nameNow(v) }))}</h5>`
         // One per line under the title: the ground (its map colour), the hexes behind you, how you go (the user,

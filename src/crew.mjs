@@ -57,6 +57,8 @@ export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, men
     }
     const f = api()?.folkById(id);
     if (f === undefined || f.travel !== 'idle') return '';
+    // In its boat on the water (the Folk fleet): called in first.
+    if (state.fleet?.atSea?.(f) === true) return t('MOD_VOY_FLEET_CALL_IN_FIRST', { name: f.name });
     return undefined;
   };
   const comeAlong = (id) => {
@@ -68,8 +70,11 @@ export function install(ctx, { state, CM, shipModel, terrainMod, helpLayout, men
     log(`${f.name} comes along`);
     return true;
   };
-  /** Why no Folk can be put on your hex, or undefined: it is water. */
-  const waterRefusal = () => (atSea() ? t('MOD_VOY_CREW_ASHORE_SEA') : undefined);
+  /**
+   * Why no Folk can be put on your hex, or undefined: it is water. A port's own hex is often water in the table, with a
+   * quay on it: a Folk stands there, and walks off it to land.
+   */
+  const waterRefusal = () => (atSea() && !shipModel.isPort(state.recordAt(state.position())) ? t('MOD_VOY_CREW_ASHORE_SEA') : undefined);
   /**
    * Why you can't put a Folk ashore here, or undefined: on land only (a coast hex, a port), not under way, and on the
    * Abyss only with a Worker Folks that keeps a place's map (state.folksMapOk): an older one saves a world-map hex, so

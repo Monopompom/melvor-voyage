@@ -220,7 +220,7 @@ export function install(ctx, { state, terrainMod, log }) {
     else if (m.missedKeys.has(key)) bits.push(t('MOD_VOY_JOURNAL_HEAT_NOT_HERE'));
     else if (m.chartedKeys.has(key)) bits.push(t('MOD_VOY_JOURNAL_HEAT_CHARTED_HERE'));
     if (m.me !== undefined && m.me.q === h.q && m.me.r === h.r) bits.push(t('MOD_VOY_JOURNAL_HEAT_YOU_HERE'));
-    m.infoEl.textContent = bits.join(' · ');
+    m.infoEl.textContent = bits.join(' ·\u00a0');
   };
 
   const close = () => {

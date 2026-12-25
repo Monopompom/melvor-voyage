@@ -110,6 +110,7 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
   };
   const duration = (ms) => {
     const m = Math.max(1, Math.ceil(ms / 60000));
+    if (m >= 60 && m % 60 === 0) return t('MOD_VOY_CLOCK_H', { h: `${m / 60}` }); // a part of zero is left out
     return m >= 60 ? t('MOD_VOY_CLOCK_H_M', { h: `${Math.floor(m / 60)}`, m: `${m % 60}` }) : t('MOD_VOY_CLOCK_M', { m: `${m}` });
   };
   /** What a tent may do where you stand: the model's answer, or 'busy' while under way or adrift. */
@@ -435,7 +436,7 @@ export function install(ctx, { state, O, terrainMod, helpLayout, log }) {
     } catch {}
     try {
       const cut = state.haul?.linksCutBy?.(key) ?? [];
-      if (cut.length > 0) gone.push(esc(t('MOD_VOY_OUTPOST_STRIKE_LINKS', { list: cut.map((c) => `${c.supplier} → ${c.receiver}`).join(getLangString('MOD_VOY_GATE_LIST_SEP')) })));
+      if (cut.length > 0) gone.push(esc(t('MOD_VOY_OUTPOST_STRIKE_LINKS', { list: cut.map((c) => `${c.supplier} →\u00a0${c.receiver}`).join(getLangString('MOD_VOY_GATE_LIST_SEP')) })));
     } catch {}
     const warn = '<div class="voyage-strike-warn"><i class="fa fa-exclamation-triangle" aria-hidden="true"></i><div>'
       + `<b>${esc(t('MOD_VOY_OUTPOST_STRIKE_WARN_HEAD'))}</b>`

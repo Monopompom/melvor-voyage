@@ -280,16 +280,17 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
   const untilNext = () => {
     const ms = (M.seasonOf(Date.now()) + 1) * M.SEASON_MS - Date.now();
     const h = Math.max(1, Math.ceil(ms / 3600000));
-    return h >= 48 ? t('MOD_VOY_CARGO_IN_DAYS', { d: `${Math.floor(h / 24)}`, h: `${h % 24}` }) : t('MOD_VOY_CARGO_IN_HOURS', { h: `${h}` });
+    const w = M.untilText(h);
+    return t(w.key, w.vars);
   };
 
-  /** A dungeon clear: a chance of one more request at a port near it. */
+  /** A dungeon clear: a chance of one more request at a port near it whose board has room (a full board stays as it is, silently). */
   const restock = (dungeon) => {
     const c = data();
     if (c === undefined || dungeon === undefined) return;
     const name = Object.keys(dungeonIds).find((n) => dungeonIds[n] === dungeon.id);
     if (name === undefined || Math.random() >= M.RESTOCK) return;
-    const ports = M.portsNear(name, regionsNow()).filter((p) => !M.NO_CARGO.includes(p) && Object.keys(lanesNow()[p] ?? {}).length > 0);
+    const ports = M.portsNear(name, regionsNow()).filter((p) => !M.NO_CARGO.includes(p) && Object.keys(lanesNow()[p] ?? {}).length > 0 && M.hasRoom(board(p)));
     if (ports.length === 0) return;
     const poi = ports[Math.floor(Math.random() * ports.length)];
     const reqs = board(poi);
@@ -628,7 +629,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     if (run.to === poi && near > 0) {
       cls = 'voyage-cargo-here';
       lines.push(`<div>${esc(t('MOD_VOY_CARGO_FOR_HERE', { port: portName(run.from) }))}</div>`);
-      acts.push(button('btn-success', t('MOD_VOY_CARGO_DELIVER'), `data-cargo="deliver" data-run="${esc(run.id)}"`));
+      acts.push(button('btn-outline-success', t('MOD_VOY_CARGO_DELIVER'), `data-cargo="deliver" data-run="${esc(run.id)}"`));
     } else {
       lines.push(`<div>${t(crosses(run.from, run.to) ? 'MOD_VOY_CARGO_TO_CROSS' : 'MOD_VOY_CARGO_TO', { port: `<b>${esc(portName(run.to))}</b>`, hexes: `${run.hexes}` })}</div>`);
       lines.push(hullWarning(run.from, run.to));
@@ -637,7 +638,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
         const info = loadInfo(run, poi);
         if (info.limit !== undefined) lines.push(`<div class="text-info">${esc(partLoad(info, run.c))}</div>`);
         if (info.why !== undefined) lines.push(`<div class="text-warning">${info.whyHtml}</div>`);
-        acts.push(button('btn-success', info.k > 0 ? t('MOD_VOY_CARGO_LOAD_N', { k: `${info.k}` }) : t('MOD_VOY_CARGO_LOAD'), `data-cargo="more" data-run="${esc(run.id)}"`, info.k > 0 ? undefined : info.why));
+        acts.push(button('btn-outline-success', info.k > 0 ? t('MOD_VOY_CARGO_LOAD_N', { k: `${info.k}` }) : t('MOD_VOY_CARGO_LOAD'), `data-cargo="more" data-run="${esc(run.id)}"`, info.k > 0 ? undefined : info.why));
       }
     }
     lines.push(dueLine(run));
@@ -660,7 +661,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     const parts = [];
     if (run.n > 1 || run.done > 0) parts.push(t('MOD_VOY_CARGO_DONE_OF', { done: `${run.done}`, n: `${run.n}` }));
     parts.push(aboard > 0 ? t('MOD_VOY_CARGO_ABOARD', { k: `${aboard}`, what: containerWord(run.c, aboard) }) : run.packed < run.n && !atFrom ? t('MOD_VOY_CARGO_TO_LOAD', { port: portName(run.from) }) : '');
-    return parts.filter(Boolean).join(' · ');
+    return parts.filter(Boolean).join(' ·\u00a0');
   };
   const requestRow = (req, poi, full) => {
     const item = game.items.getObjectByID(req.item);
@@ -673,7 +674,7 @@ export function install(ctx, { state, M, shipModel, hexes, dungeonIds, shortNumb
     if (why === undefined && info.limit !== undefined) lines.push(`<div class="text-info">${esc(partLoad(info, req.c))}</div>`);
     if (why !== undefined) lines.push(`<div class="text-warning">${full ? esc(why) : info.whyHtml}</div>`);
     const label = why === undefined && info.k < req.n ? t('MOD_VOY_CARGO_LOAD_N', { k: `${info.k}` }) : t('MOD_VOY_CARGO_LOAD');
-    return row(art(req.c, item), lines.join(''), payBlock(req), button('btn-success', label, `data-cargo="take" data-req="${esc(req.id)}"`, why));
+    return row(art(req.c, item), lines.join(''), payBlock(req), button('btn-outline-success', label, `data-cargo="take" data-req="${esc(req.id)}"`, why));
   };
 
   /** The Cargo tab's hold bar: what every Take and Load reads, so it stands with the tabs above the list. */

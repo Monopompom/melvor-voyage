@@ -72,6 +72,7 @@ export function createVoyageClass({ model, log }) {
       try { this.digTick?.(); } catch (e) { log('dig tick failed', e); }
       try { this.spoilTick?.(); } catch (e) { log('spoilage tick failed', e); }
       try { this.shipTick?.(); } catch (e) { log('careen tick failed', e); }
+      try { this.fleetTick?.(); } catch (e) { log('fleet tick failed', e); }
       try { this.clock?.waitTick?.(); } catch (e) { log('storm wait tick failed', e); }
       try { this.routesTick?.(); } catch (e) { log('standing route tick failed', e); }
       try { this.events?.tick?.(); } catch (e) { log('events tick failed', e); }

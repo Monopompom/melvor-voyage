@@ -37,7 +37,7 @@ function world({ ita = true } = {}) {
   };
   const state = { voyageSkill: () => skill };
   const api = install({ version: '1', characterStorage: { getItem() {}, setItem() {} } }, { state, model, B, shipModel, helpLayout, BUILD: 't', log: () => {} });
-  return { bank, skill, tree, safety: api.safety, restore: api.restore };
+  return { bank, skill, tree, state, safety: api.safety, restore: api.restore };
 }
 
 test('a safety copy brings back the abyssal level, the tree and the hold, with no point doubled', async () => {
@@ -97,6 +97,24 @@ test('a code restored by hand over a stand-in for a lost Voyage brings the whole
   };
   assert.equal(await restored(true), 40, 'the hold was lost with the block');
   assert.equal(await restored(false), 0, 'used up since: not made anew');
+});
+
+test('a restore stops work that no longer fits before it saves, with the restored record in place', async () => {
+  const w = world();
+  w.skill.blockLost = false;
+  w.skill.setXP(5000);
+  const { backup } = await w.safety.decode(await w.safety.encode(w.safety.take()));
+  const back = world();
+  const steps = [];
+  back.state.stopUnfit = (cause) => { steps.push(`${cause} at ${back.skill.xp}`); throw new Error('a stop that fails'); };
+  globalThis.saveData = () => { steps.push('save'); };
+  globalThis.location = { reload() {} };
+  globalThis.getLangString = (key) => key;
+  globalThis.templateLangString = (key) => key;
+  globalThis.SwalLocale = { fire: async () => ({ isConfirmed: true, value: backup }) };
+  back.restore();
+  await new Promise((r) => { setTimeout(r, 20); });
+  assert.deepEqual(steps, ['restore at 5000', 'save'], 'stopped first, and a failed stop never holds the save back');
 });
 
 test('a block from before it could say so is known by the mark and a Voyage that never set out', () => {

@@ -96,6 +96,8 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
    */
   const sendRefusal = (f) => {
     if (!usable() || f === undefined || f.travel === 'walking') return '';
+    // In its boat on the water (the Folk fleet): it is called in, never sent walking from there.
+    if (state.fleet?.atSea?.(f) === true) return '';
     // On the Abyss with a Worker Folks that keeps no map there: a Folk with you would step off onto a hex it can't keep;
     // one left at home is a map away.
     if (state.onAbyss?.() === true && !mapsOk()) return f.travel === 'with' ? abyssText() : '';
@@ -212,6 +214,8 @@ export function install(ctx, { state, W, S, C, helpLayout, log }) {
     }
     a.setPlace(id, W.placeOn(from, mapOf(from)));
     if (!a.setTravel(id, 'walking')) return false;
+    // It held a tender on its landing (the Folk fleet): walking away, it has stepped out of it.
+    try { state.fleet?.steppedOut?.(id); } catch (e) { log('tender not left', e); }
     // The Folk holding that skill now, if another: on arrival the skill moves from it, as Put ashore moves one.
     const holder = a.skills().find((s) => s.id === p.skillId)?.holder ?? null;
     // The lent card is kept on the walk as it set off: a deck changed later doesn't reach it.

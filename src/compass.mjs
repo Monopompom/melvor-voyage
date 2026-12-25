@@ -236,7 +236,7 @@ export function install(ctx, { state, rules, terrainMod, model, helpLayout, shor
         firstSteps(purse),
         { head: getLangString('MOD_VOY_PAGE_COMPASS_TITLE'), body: [
           getLangString('MOD_VOY_WELCOME_COMPASS'),
-          { html: templateLangString('MOD_VOY_WELCOME_SCALE', { scale: WORDS.map(wordHtml).join(' · ') }) },
+          { html: templateLangString('MOD_VOY_WELCOME_SCALE', { scale: WORDS.map(wordHtml).join(' ·\u00a0') }) },
           { html: getLangString('MOD_VOY_WELCOME_SHARPEN') },
         ] },
       ];

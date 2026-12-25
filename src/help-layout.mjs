@@ -61,7 +61,9 @@ export const bandHead = (key) => { const h = getLangString(key); return `<b>${es
 /** Minutes, or hours and minutes, for a short wait (a dig, a fitting); its spaces never break ("(1h" / "0m)", .742). */
 export const shortDuration = (ms) => {
   const m = Math.max(1, Math.ceil(ms / 60000));
-  return (m >= 60 ? templateLangString('MOD_VOY_CLOCK_H_M', { h: `${Math.floor(m / 60)}`, m: `${m % 60}` }) : templateLangString('MOD_VOY_CLOCK_M', { m: `${m}` })).replace(/ /g, '\u00a0');
+  const text = m >= 60 && m % 60 === 0 ? templateLangString('MOD_VOY_CLOCK_H', { h: `${m / 60}` }) // a part of zero is left out
+    : m >= 60 ? templateLangString('MOD_VOY_CLOCK_H_M', { h: `${Math.floor(m / 60)}`, m: `${m % 60}` }) : templateLangString('MOD_VOY_CLOCK_M', { m: `${m}` });
+  return text.replace(/ /g, '\u00a0');
 };
 /** The picture on top of a message popup: the action, area or coin it is about, as large as a Folk's portrait. */
 export const MSG_IMAGE = { imageWidth: 64, imageHeight: 64, imageAlt: '' };
@@ -206,7 +208,8 @@ export const keepFocus = (root) => {
     (next ?? root.querySelector('button:not([disabled])'))?.focus({ preventScroll: true });
   };
 };
-export const titleName = (s) => `<span class="voyage-title-name">${esc(s)}</span>`;
+// A name is a name: a skill's word inside it ("Fishing Boat") takes no skill icon.
+export const titleName = (s) => `<span class="voyage-title-name" data-no-skill-names>${esc(s)}</span>`;
 /**
  * A band of ways to choose from in a popup (build .386; the user, 21 Oct 2026: the pirates' and the stowaway's popups
  * were three plain centred lines): the Adrift block's "Ways out" look, one row a way, its icon, a bold lead and the
@@ -303,9 +306,11 @@ export const priceBand = (costs) => `<div class="voyage-section voyage-buy-band"
  * Confirmations" setting decides: off, `yes` runs at once; on, a message popup with the price in a band, each cost as
  * its icon, the amount (bold amber, red when short) and its name; Buy green, Not now blue outline, the thing bought on
  * top. `costs` is a game Costs; `picture` its picture; `didRender` the mod's popup pass; `num` writes an amount (the
- * caller's short form, 2.5M, so the price reads as it does on the page; whole with commas when not given).
+ * caller's short form, 2.5M, so the price reads as it does on the page; whole with commas when not given). `build`:
+ * the button that led here said Build, so the popup asks "Build X?" and its button says Build. `no` runs when you back
+ * out (Not now, Esc, a click outside), not when another popup takes this one's place: back to the popup that asked.
  */
-export const confirmBuy = ({ name, picture, didRender, costs, num: short }, yes) => {
+export const confirmBuy = ({ name, picture, didRender, costs, num: short, build = false, upgrade = false }, yes, no) => {
   let ask = true;
   try { ask = game.settings.showShopConfirmations !== false; } catch {}
   if (!ask) { yes(); return; }
@@ -317,18 +322,19 @@ export const confirmBuy = ({ name, picture, didRender, costs, num: short }, yes)
     for (const { currency, quantity } of costs.getCurrencyQuantityArray()) if (quantity > 0) rows.push(row(currency.media, quantity, currency.amount, currency.name));
     for (const { item, quantity } of costs.getItemQuantityArray()) if (quantity > 0) rows.push(row(item.media, quantity, game.bank.getQty(item), item.name));
   } catch {}
-  const cls = { popup: 'voyage-ui', confirmButton: 'btn btn-success m-1', cancelButton: 'btn btn-outline-info m-1' };
+  // An upgrade is blue and says Upgrade, as the button that led here.
+  const cls = { popup: 'voyage-ui', confirmButton: `btn ${upgrade ? 'btn-primary' : 'btn-success'} m-1`, cancelButton: 'btn btn-outline-info m-1' };
   SwalLocale.fire({
-    title: marked(t, 'MOD_VOY_BUY_TITLE', {}, { name: titleName(name) }),
+    title: marked(t, upgrade ? 'MOD_VOY_UPGRADE_TITLE' : build ? 'MOD_VOY_BUILD_TITLE' : 'MOD_VOY_BUY_TITLE', {}, { name: titleName(name) }),
     imageUrl: picture,
     ...MSG_IMAGE,
     html: priceBand(rows),
     showCancelButton: true,
-    confirmButtonText: t('MOD_VOY_BUY_CONFIRM'),
+    confirmButtonText: t(upgrade ? 'MOD_VOY_UPGRADE_CONFIRM' : build ? 'MOD_VOY_BUILD_CONFIRM' : 'MOD_VOY_BUY_CONFIRM'),
     cancelButtonText: t('MOD_VOY_BUY_CANCEL'),
     didRender,
     customClass: typeof createSwalCustomClass === 'function' ? createSwalCustomClass(cls) : cls,
-  }).then((r) => { if (r.isConfirmed) yes(); });
+  }).then((r) => { if (r.isConfirmed) yes(); else if (r.dismiss !== undefined) no?.(); });
 };
 
 /** A small numbers table for a message popup (the UI/UX scan, 15 Dec 2026: a refusal's numbers in columns, not one sentence). */

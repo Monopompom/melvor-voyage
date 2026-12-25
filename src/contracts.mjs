@@ -109,7 +109,7 @@ export function install(ctx, { state, SM, M, terrainMod, hexes, shortNumber, log
   };
   const row = (c, poi, rec) => {
     const port = ports.get(poi);
-    const lines = [`<div><b>${esc(c.monster.name)}</b> <span class="text-muted">· ${esc(c.tier.name)}</span></div>`];
+    const lines = [`<div class="voyage-dots"><b>${esc(c.monster.name)}</b><span class="voyage-keep text-muted">${esc(c.tier.name)}</span></div>`];
     const areaName = c.area?.name ?? '';
     lines.push(`<div class="text-muted">${esc(c.hex === undefined ? t('MOD_VOY_CONTRACT_ANYWHERE')
       : c.d === 0 ? t('MOD_VOY_CONTRACT_AT_HERE', { area: areaName })
@@ -123,7 +123,7 @@ export function install(ctx, { state, SM, M, terrainMod, hexes, shortNumber, log
       lines.push(`<div class="text-warning">${esc(t('MOD_VOY_CONTRACT_REPLACE_SURE', { task: `${task.killsLeft} x ${task.monster?.name ?? ''}` }))}</div>`);
       // A pair, as the board's drop: Keep first, Replace last.
       act = button('btn-outline-info', t('MOD_VOY_CONTRACT_KEEP'), 'data-contract="keep"') + button('btn-danger', t('MOD_VOY_CONTRACT_REPLACE'), `data-contract="yes" data-tier="${esc(c.tier.id)}"`);
-    } else act = button('btn-success', t('MOD_VOY_TASK_TAKE'), `data-contract="take" data-tier="${esc(c.tier.id)}"`, cost.ok ? undefined : getLangString('TOASTS_CANNOT_AFFORD_THAT'));
+    } else act = button('btn-outline-success', t('MOD_VOY_TASK_TAKE'), `data-contract="take" data-tier="${esc(c.tier.id)}"`, cost.ok ? undefined : getLangString('TOASTS_CANNOT_AFFORD_THAT'));
     return `<div class="voyage-cargo-row${taken ? ' voyage-contract-taken' : ''}"><span class="voyage-cargo-art"><img class="voyage-cargo-box" src="${c.monster.media}" alt=""></span>` +
       `<div class="voyage-cargo-mid">${lines.join('')}</div>${cost.html}<div class="voyage-cargo-act">${act}</div></div>`;
   };

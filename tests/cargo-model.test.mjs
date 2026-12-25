@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   PER_CONTAINER, FLOOR, NO_CARGO, MAX_LOADS, SALE_SHARE, REPEAT, portsOf, laneDistances, regions, rng, weighted, requestSize, sizeShare, SIZE_LEVEL, SIZE_MIN, payPer, makeRequest, makeBoard,
   damped, groupOfItem, byTrade, NEW_LEAN, THIN, thinShare, GLUT, RECENT, RECENT_SEASONS, FLOOR_SHARE, weigh, postSeason, recentGoods, noteSent,
-  seasonOf, SEASON_MS, portOpen, portsNear, takeRun, loadable, load, inHold, deliver, sellOff, finished, cleanCargo, isCargo,
+  seasonOf, SEASON_MS, hasRoom, capBoard, BOARD_MAX, portOpen, portsNear, takeRun, loadable, load, inHold, deliver, sellOff, finished, cleanCargo, isCargo,
   DUE_SHARE, plainTripMs, plainTripMsOf, dueAt, isLate, latePer, GP_PER_HEX, GOODS_PAY, harboursOf, crossLanes, abyssLanes,
 } from '../src/cargo-model.mjs';
 
@@ -240,6 +240,22 @@ test('the save cleaner keeps good boards and runs, drops the rest', () => {
   assert.deepEqual(d.sent, { 'x:y': 6 });
 });
 
+test('a board holds six requests at most: a dungeon clear adds only while it has room, and an overfull one is cut back on load', () => {
+  const req = (i) => ({ id: `q${i}`, item: 'x:y', c: 'sack', n: 2, to: 'PortOfNations', hexes: 13, gp: 10, xp: 5 });
+  const list = (n) => Array.from({ length: n }, (_, i) => req(i));
+  assert.equal(BOARD_MAX, 6);
+  assert.equal(hasRoom(list(5)), true);
+  assert.equal(hasRoom(list(6)), false);
+  assert.equal(hasRoom([]), true);
+  assert.equal(hasRoom(undefined), true);
+  const five = list(5);
+  assert.equal(capBoard(five), five, 'a board within the limit is left as it is');
+  assert.deepEqual(capBoard(list(158)).map((q) => q.id), ['q0', 'q1', 'q2', 'q3', 'q4', 'q5'], 'the first posted are kept');
+  const c = cleanCargo({ boards: { BeginningPort: { s: 4, reqs: list(158) }, MistyPort: { s: 4, reqs: list(4) } } });
+  assert.equal(c.boards.BeginningPort.reqs.length, 6);
+  assert.equal(c.boards.MistyPort.reqs.length, 4);
+});
+
 test('a run is due one and a half plain trips after it is taken; late, it pays the goods once and no XP', () => {
   const MIN = 60000;
   const req = { id: 'q2', item: 'melvorD:Iron_Bar', c: 'crate', n: 5, to: 'PortOfNations', hexes: 18, gp: 50 * 20 * GOODS_PAY + GP_PER_HEX * 18, xp: 450 };
@@ -327,4 +343,13 @@ test('containers lost from the hold are no longer packed: the run loads them aga
   assert.equal(recount([{ ...run, done: 2 }], [])[0].packed, 2);
   assert.equal(recount([run], load([], run, 3))[0], run);
   assert.equal(recount([run], load([], run, 5))[0].packed, 3);
+});
+
+test('the time until the boards change leaves a zero part out', async () => {
+  const { untilText } = await import('../src/cargo-model.mjs');
+  assert.deepEqual(untilText(1), { key: 'MOD_VOY_CLOCK_H', vars: { h: '1' } });
+  assert.deepEqual(untilText(47), { key: 'MOD_VOY_CLOCK_H', vars: { h: '47' } });
+  assert.deepEqual(untilText(48), { key: 'MOD_VOY_CLOCK_D', vars: { d: '2' } }, '"2d", never "2d 0h"');
+  assert.deepEqual(untilText(53), { key: 'MOD_VOY_CLOCK_D_H', vars: { d: '2', h: '5' } });
+  assert.deepEqual(untilText(72), { key: 'MOD_VOY_CLOCK_D', vars: { d: '3' } });
 });

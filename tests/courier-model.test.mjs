@@ -9,6 +9,7 @@ import {
   BANK_HEAL, ROAD_HEAL, ROAD_HEAL_FOOD, bankHeal, roadHealHexes, roadHeal, stretchParts, stretchFits, sumTallies,
 } from '../src/courier-model.mjs';
 import { NEIGHBOURS, findRoadToAny } from '../src/walk-model.mjs';
+import { seaGround, tenderRoad, ROW_MS } from '../src/fleet-model.mjs';
 import { SAVE_VERSION, defaultSave, loadSave, serializeSave } from '../src/voyage-model.mjs';
 
 const bank = (q = 0, r = 0) => ({ kind: 'bank', q, r });
@@ -216,6 +217,31 @@ test('along the route: it walks to within a hex of each stop and does it, in ord
   assert.deepEqual(hexOf(out.courier), { q: 4, r: 0 });
   assert.equal(out.entered.length, 4);
   assert.equal(out.courier.next, 0);
+});
+
+test('a courier in a tender rows its route over the water: no road food, every hex entered is sea', () => {
+  // Land on r <= 0, sea below it. The bank stop is a port at (0, 0); a Folk fishes from its boat at (7, 2).
+  const ground = seaGround((q, r) => (r <= 0 ? { q, r, t: 'grasslands' } : { q, r, t: 'water', shore: r }));
+  const seen = [];
+  const opts = {
+    stopHex: (s) => (s.kind === 'bank' ? s : { q: 7, r: 2 }),
+    road: (from, to) => tenderRoad(from, to, ground),
+    visit: (s) => { seen.push(s.kind); return {}; },
+    distance: dist,
+  };
+  const c = newCourier([bank(0, 0), folk('a')], { q: 0, r: 0 });
+  const out = walkOn(c, 40 * ROW_MS, opts);
+  assert.deepEqual(seen, ['bank', 'folk'], 'with no pack to wait for it leaves the bank at once; one round a look');
+  assert.equal(out.wait, '');
+  assert.deepEqual(out.entered.slice(0, 8).map((h) => [h.q, h.r]).at(-1), [7, 1], 'out to within a hex of the boat');
+  assert.equal(out.entered.length, 15, 'and back along the coast');
+  assert.ok(out.entered.every((h) => ground(h.q, h.r) === 'water'), 'never a land hex');
+  assert.deepEqual(hexOf(out.courier), { q: 0, r: 1 }, 'the port is served from the water beside it');
+  walkOn(out.courier, 40 * ROW_MS, opts);
+  assert.deepEqual(seen, ['bank', 'folk', 'bank', 'folk'], 'the next look unloads at the port and goes out again');
+  const part = walkOn(c, 3.5 * ROW_MS, opts);
+  assert.equal(part.entered.length, 3);
+  assert.equal(ground(hexOf(part.courier).q, hexOf(part.courier).r), 'water', 'short of time it lies on the water');
 });
 
 test('short of time it stops on the road, and the next look carries on', () => {

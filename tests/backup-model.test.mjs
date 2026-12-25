@@ -589,6 +589,15 @@ test('a repair paid for since stays, on the backup\'s clock, and the price of th
   assert.deepEqual(go({ gameMs: 5000, boat: boat(40, { ...yard, to: 90 }) }, { gameMs: 9000, boat: boat(100) }).boat, boat(100));
   // worn since: the backup's
   assert.equal(go({ gameMs: 5000, boat: boat(90) }, { gameMs: 9000, boat: boat(70) }).boat.cond, 90);
+  // the Folk fleet: a boat built since stays, beached with nobody in it; a repair paid for since stays; wear since is undone
+  const fb = (id, over = {}) => ({ id, kind: 'fishing', cond: 100, worn: 0, q: 3, r: 3, home: { q: 3, r: 3 }, crew: null, name: '', ...over });
+  const out = { q: 5, r: 3, crew: 'folk1' };
+  const fleet = go({ gameMs: 5000, fleet: [fb('f1', { cond: 60 }), fb('f2', { cond: 30, ...out }), fb('f3', { cond: 90 })] }, { gameMs: 9000, fleet: [
+    fb('f1', { cond: 60, careen: yard }), fb('f2', { cond: 30, careen: yard }), fb('f3', { cond: 70 }), fb('f4', { ...out, row: { road: [], start: 1, to: 'home', act: null } })] }).fleet;
+  assert.deepEqual(fleet.map((b) => [b.id, b.cond, b.q, b.crew, b.careen?.until, b.row]), [
+    ['f1', 60, 3, null, 8000, undefined], ['f2', 100, 5, 'folk1', undefined, undefined], ['f3', 90, 3, null, undefined, undefined], ['f4', 100, 3, null, undefined, undefined]]);
+  // no fleet now: the backup's own, untouched
+  assert.deepEqual(go({ gameMs: 5000, fleet: [fb('f1')] }, { gameMs: 9000 }).fleet, [fb('f1')]);
   // a backup from before the game clock goes on with the clock there is now
   const dig = { id: 'm', start: 8000, end: 12000 };
   const old = go({ gameMs: 0, boat: boat(60) }, { gameMs: 9000, boat: boat(60), maps: { dig } });

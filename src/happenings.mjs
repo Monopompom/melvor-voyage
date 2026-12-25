@@ -211,7 +211,7 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
 
   // ---- words ------------------------------------------------------------------------------------------------------
   // A time never breaks across lines ("47h" / "12m" on a phone): its spaces are non-breaking.
-  const timeLeft = (h, now) => (M().duration(Math.max(0, h.end - now)) ?? t('MOD_VOY_CLOCK_H_M', { h: `${Math.ceil(Math.max(0, h.end - now) / 3600000)}`, m: '0' })).replace(/ /g, '\u00a0');
+  const timeLeft = (h, now) => (M().duration(Math.max(0, h.end - now)) ?? t('MOD_VOY_CLOCK_H', { h: `${Math.ceil(Math.max(0, h.end - now) / 3600000)}` })).replace(/ /g, '\u00a0');
   /** The festival's multiplier in the player's decimal mark ("×1,5" in German and French). */
   const multOf = () => `×${typeof decimal === 'function' ? decimal(H.FESTIVAL_MULT, 2) : H.FESTIVAL_MULT}`;
   const timeHtml = (h, now) => `<span class="voyage-time">${esc(timeLeft(h, now))}</span>`;
@@ -379,7 +379,7 @@ export function install(ctx, { state, H, terrainMod, helpLayout, shortNumber, de
         parts.push(t('MOD_VOY_HAPPEN_HERE_SHORTAGE', { item: itemOf(h.item)?.name ?? h.item, pct: `${pctOf(H.SHORTAGE_PCT)}` }));
       }
       if (fest !== undefined && fest.market === m.id) parts.push(festName(fest));
-      return parts.join('\u00a0· '); // a line never ends on the dot
+      return parts.join(' ·\u00a0'); // a line never ends on the dot: it goes down with what follows
     } catch (e) { log('here happening words failed', e); return ''; }
   };
 

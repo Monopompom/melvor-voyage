@@ -90,6 +90,36 @@ test('a Folk is let work by the realm of what is picked, not the realm its skill
   assert.match(ask('world') ?? 'let through', /FOLK_AWAY_WORLD/);
 });
 
+test('a Folk given its work where it stands is judged by that work, whatever realm the skill page shows', () => {
+  const fishing = { id: 'melvorD:Fishing', name: 'Fishing', getRealmOptions: () => ['world', 'abyss'], currentRealm: 'abyss' };
+  globalThis.game = { skills: { getObjectByID: () => fishing } };
+  globalThis.getLangString = (k) => k;
+  globalThis.templateLangString = (k) => k;
+  const folk = { id: 'f1', name: 'Ada', travel: 'idle', skillId: fishing.id, place: terrain.get(6, 15) };
+  let arriving;
+  const noop = () => {};
+  const state = {
+    zoneTable, terrain, abyssActionIds: new Set(), active: () => true, settings: { zones: () => true }, listeners: [],
+    position: () => terrain.get(6, 15), mOf: () => undefined, recordAt: (h) => h, folksMapOk: () => true, folksGuarded: true,
+    folksApi: () => ({ registerGuard: noop, workerOf: () => folk }),
+    abyss: { here: () => 'abyss', names: () => ({ home: 'Melvor' }), abyssRealm: (r) => r === 'abyss', mapOfAction: (a) => a.realm, mapOfSkill: (x) => x.currentRealm },
+    ruleOpts: () => ({ strictness: 'strict', neighbours: (r) => terrain.neighbours(r.q, r.r) }),
+    walks: { arriving: () => arriving?.id, arrivingAction: () => arriving?.action },
+  };
+  const { warn, error } = console;
+  console.warn = noop;
+  console.error = noop;
+  try {
+    install({ patch: () => ({ before: noop, after: noop, replace: noop }), onModsLoaded: (f) => { try { f(); } catch {} }, onInterfaceReady: noop, onCharacterLoaded: noop }, { state, rules: { ...rules, isGated: () => false }, terrainMod, zones, helpLayout: {}, log: noop });
+  } finally { console.warn = warn; console.error = error; }
+  // You stand on the Abyss, so the Fishing page shows the Abyss; the Folk stands on the world map.
+  assert.equal(state.skillLockedAtWork(fishing.id), true, 'a start with nothing named is the page realm\'s');
+  arriving = { id: 'f1', action: { id: 'fish', realm: 'world' } };
+  assert.equal(state.skillLockedAtWork(fishing.id), false, 'a world fish started for it on its own water is world work');
+  arriving = { id: 'someone-else', action: { id: 'fish', realm: 'world' } };
+  assert.equal(state.skillLockedAtWork(fishing.id), true);
+});
+
 test('actionReach names the level still short, the ordinary one first', () => {
   const skill = { level: 50, abyssalLevel: 10 };
   assert.deepEqual(actionReach({ level: 60, abyssalLevel: 20 }, skill), { ok: false, level: 60, abyssal: false });

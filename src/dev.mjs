@@ -542,6 +542,19 @@ export function install(ctx, { state, terrainMod, rules, model, journalModel: jm
       if (reset || empty) state.onSettingsChange();
       return { on: api.supplyOn(), here: api.supplyHere() ?? 'nowhere to load or off', sources: api.sourcesAt(state.position()), saved: { ...s.record.supply } };
     },
+    /**
+     * The Folk fleet: fleet() lists the boats, who is in each and what each says; fleet('give', kind) puts a free one
+     * ('fishing' unless said) on the landing beside you; fleet('cond', id, n) sets a boat's condition; fleet('clear')
+     * takes them all away, their Folks set ashore. Dev only.
+     */
+    fleet(what, a, b) {
+      const f = state.fleet;
+      if (f === undefined) return 'the fleet is not loaded';
+      if (what === 'give') return f.dev.give(a);
+      if (what === 'cond') return f.dev.cond(a, b);
+      if (what === 'clear') return f.dev.clear();
+      return { on: f.on(), boats: f.list().map((x) => ({ ...x, says: f.stateOf(x).text, out: f.outRefusal(x), mend: f.repairInfo(x.id)?.blocker })), offers: ['fishing', 'tender'].map((k) => f.buildInfo(k)), marks: f.marks() };
+    },
     /** Sets the hull condition (3d), 0 to 100, or reads it with no argument. `kind` 'boat' or 'ship' (the brig). */
     hull(cond, kind = 'boat') {
       const sh = state.ship;

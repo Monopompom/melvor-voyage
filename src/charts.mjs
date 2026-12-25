@@ -180,15 +180,15 @@ export function install(ctx, { state, CM, model, rules, terrainMod, helpLayout, 
       let pay;
       let act;
       if (fog.length === 0) {
-        lines.push(`<div class="text-muted">${esc(where)} · ${esc(t('MOD_VOY_CHARTS_CLEAR'))}</div>`);
+        lines.push(`<div class="text-muted voyage-dots"><span>${esc(where)}</span><span class="voyage-keep">${esc(t('MOD_VOY_CHARTS_CLEAR'))}</span></div>`);
         pay = `<div class="voyage-cargo-pay text-muted">${esc(t('MOD_VOY_CHARTS_NOTHING'))}</div>`;
-        act = button('btn-success', t('MOD_VOY_CHARTS_BUY'), '', t('MOD_VOY_CHARTS_NOTHING'));
+        act = button('btn-outline-success', t('MOD_VOY_CHARTS_BUY'), '', t('MOD_VOY_CHARTS_NOTHING'));
       } else {
-        lines.push(`<div>${esc(where)} · ${esc(t(fog.length === 1 ? 'MOD_VOY_CHARTS_FOG_ONE' : 'MOD_VOY_CHARTS_FOG', { n: `${fog.length}` }))}</div>`);
+        lines.push(`<div class="voyage-dots"><span>${esc(where)}</span><span class="voyage-keep">${esc(t(fog.length === 1 ? 'MOD_VOY_CHARTS_FOG_ONE' : 'MOD_VOY_CHARTS_FOG', { n: `${fog.length}` }))}</span></div>`);
         const short = have < price;
         if (short) lines.push(`<div class="text-warning">${esc(shortLine(sea))}</div>`);
         pay = `<div class="voyage-cargo-pay"><div>${coinHtml(coin, price, short ? 'text-danger' : '')}</div></div>`; // red when you cannot pay (.308, B-17)
-        act = button('btn-success', t('MOD_VOY_CHARTS_BUY'), `data-chart="buy" data-sea="${esc(sea)}"`, short ? shortLine(sea) : undefined);
+        act = button('btn-outline-success', t('MOD_VOY_CHARTS_BUY'), `data-chart="buy" data-sea="${esc(sea)}"`, short ? shortLine(sea) : undefined);
       }
       out += `<div class="voyage-cargo-row">${art}<div class="voyage-cargo-mid">${lines.join('')}</div>${pay}<div class="voyage-cargo-act">${act}</div></div>`;
     }
@@ -205,9 +205,11 @@ export function install(ctx, { state, CM, model, rules, terrainMod, helpLayout, 
     if (coin.amount < price) { notify(shortLine(sea), 'danger'); return false; }
     const costs = new Costs(game);
     costs.addCurrency(coin, price);
-    helpLayout.confirmBuy({ name: chartName(sea), picture: ctx.getResourceUrl(CHART_ART), didRender: state.popupDidRender, costs, num: shortNumber }, () => buyNow(sea, poi));
+    helpLayout.confirmBuy({ name: chartName(sea), picture: ctx.getResourceUrl(CHART_ART), didRender: state.popupDidRender, costs, num: shortNumber }, () => buyNow(sea, poi), () => backTo(poi));
     return true;
   };
+  /** The question took the board's place: backing out of it opens the board again, on its charts. */
+  const backTo = (poi) => { if (state.cargo?.portHere?.()?.poi === poi) state.cargo.open('charts'); };
   const buyNow = (sea, poi) => {
     if (!usable() || state.cargo?.portHere?.()?.poi !== poi || !boardList(poi).includes(sea)) return false;
     const fog = fogOf(sea);

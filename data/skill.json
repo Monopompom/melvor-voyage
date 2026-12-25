@@ -168,13 +168,13 @@
             {
               "type": "Custom",
               "level": 95,
-              "name": "Perk: -10% hull wear",
+              "name": "Perk: −10% hull wear",
               "media": "assets/hull_condition.webp"
             },
             {
               "type": "Custom",
               "level": 100,
-              "name": "Perk: -5% time per hex on a timed voyage",
+              "name": "Perk: −5% time per hex on a timed voyage",
               "media": "assets/icon.webp"
             },
             {

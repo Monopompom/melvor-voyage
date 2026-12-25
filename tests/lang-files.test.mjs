@@ -39,3 +39,22 @@ test('ja: the list separator is 、 and no HP stands alone', () => {
     && /(?<![\p{L}\p{N}])HP(?![\p{L}\p{N}])/u.test(ja[k].replace(/\$\{[^}]*\}/g, '0').replaceAll('​', '')));
   assert.deepEqual(bare, []);
 });
+
+test('fr: no plain space before : ; ? ! or inside « », so a line never breaks there', () => {
+  const fr = read('fr');
+  const plain = Object.keys(fr).filter((k) => /(?<=\S) [:;?!»]|« /.test(fr[k]));
+  assert.deepEqual(plain, []);
+});
+
+test('a dot between two parts is tied to one of them, so no line breaks on both its sides', () => {
+  for (const code of ['en', 'de', 'fr', 'ja', 'zh-CN', 'zh-TW']) {
+    const tr = read(code);
+    assert.deepEqual(Object.keys(tr).filter((k) => / · /.test(tr[k])), [], code);
+  }
+});
+
+test('en: quoted words use curly quotes, straight ones only inside markup', () => {
+  const en = read('en');
+  const straight = Object.keys(en).filter((k) => /"/.test(en[k].replace(/<[^>]*>/g, '')));
+  assert.deepEqual(straight, []);
+});

@@ -368,6 +368,17 @@ export function postSeason(ports, season, candidates, lanes, slots, seed, { boar
 
 export const seasonOf = (now) => Math.floor(now / SEASON_MS);
 
+/** Whether a board can take one more request: a dungeon clear fills it up to BOARD_MAX and no further. */
+export const hasRoom = (reqs) => (reqs?.length ?? 0) < BOARD_MAX;
+/** A board cut back to BOARD_MAX requests, the first posted kept: dungeon clears once added to a board without end. */
+export const capBoard = (reqs) => (reqs.length > BOARD_MAX ? reqs.slice(0, BOARD_MAX) : reqs);
+/** The language key and numbers of whole hours until the boards change: "7h", from 48 hours "2d 5h", a zero part left out ("2d"). */
+export function untilText(hours) {
+  if (hours < 48) return { key: 'MOD_VOY_CLOCK_H', vars: { h: `${hours}` } };
+  const d = `${Math.floor(hours / 24)}`;
+  return hours % 24 === 0 ? { key: 'MOD_VOY_CLOCK_D', vars: { d } } : { key: 'MOD_VOY_CLOCK_D_H', vars: { d, h: `${hours % 24}` } };
+}
+
 /** A port posts cargo once any dungeon of its region has been cleared (`cleared(name)` is the clear count). */
 export const portOpen = (poi, regionMap, cleared) => (regionMap[poi] ?? []).some((name) => cleared(name) > 0);
 
@@ -472,7 +483,7 @@ export function cleanCargo(c) {
   if (c.boards !== null && typeof c.boards === 'object') {
     for (const [poi, b] of Object.entries(c.boards)) {
       if (b === null || typeof b !== 'object' || !Number.isInteger(b.s) || !Array.isArray(b.reqs)) continue;
-      out.boards[poi] = { s: b.s, reqs: b.reqs.map(cleanRequest).filter((q) => q !== undefined) };
+      out.boards[poi] = { s: b.s, reqs: capBoard(b.reqs.map(cleanRequest).filter((q) => q !== undefined)) };
     }
   }
   if (Array.isArray(c.runs)) out.runs = c.runs.map(cleanRun).filter((r) => r !== undefined && !finished(r)).slice(0, MAX_RUNS);

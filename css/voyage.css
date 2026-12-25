@@ -2,6 +2,8 @@
 /* Japanese breaks at phrases, not inside words. Voyage marks the page lang="ja" while the game is in Japanese;
    auto-phrase only acts there (other languages and older browsers keep the normal breaks). */
 html:lang(ja) body { word-break: auto-phrase; }
+/* Welcome Back too: the game's window breaks inside words, and that beats what the body says. */
+html:lang(ja) offline-progress { word-break: auto-phrase; }
 /* Theme tokens (18 Oct 2026): every colour the game has no class for follows the player's theme. Light
    (the game's default, white blocks) on :root, Dark on body.darkMode (the look Voyage was built in), and only what
    differs on body.darkMode.superDark (black blocks: wells and tiles step lighter, greys turn neutral). On :root so
@@ -255,12 +257,13 @@ div.form-inline:has(> .dropdown > [id="voyage:strictness"]) > .dropdown { width:
 /* phase 3c: stores on the Voyage page, the panel's Load button, the hex overview cost line */
 .voyage-store-items { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 575.98px) { .voyage-store-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } } /* even rows on a phone */
-/* The Stores picker (build .149): food | fuel wells, exactly four 40px chip rows (6px gaps, 6px padding) tall, scrolling. */
+/* The Stores picker (build .149): food | fuel wells, as tall as their chips and at most four 40px rows (6px gaps, 6px
+   padding), scrolling past that. Side by side both take the taller one's height; stacked each has its own. */
 .voyage-store-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.voyage-store-col { min-width: 0; }
+.voyage-store-col { min-width: 0; display: flex; flex-direction: column; }
 .voyage-store-col-head { display: flex; align-items: center; gap: 6px; font-weight: 600; margin-bottom: 4px; }
 .voyage-store-col-icon { width: 20px; height: 20px; }
-.voyage-store-well { height: calc(4 * 40px + 3 * 6px + 2 * 6px + 2px); overflow-y: auto; padding: 6px; border-radius: 6px;
+.voyage-store-well { flex: 1 1 auto; max-height: calc(4 * 40px + 3 * 6px + 2 * 6px + 2px); overflow-y: auto; padding: 6px; border-radius: 6px;
   background: var(--voyage-tile); border: 1px solid var(--voyage-rule); }
 /* No visible scrollbar (the user, build .149): the well still scrolls by wheel, touch and keyboard. */
 .voyage-store-well { scrollbar-width: none; -ms-overflow-style: none; }
@@ -404,6 +407,8 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
 .voyage-hold-row .voyage-hold-qty { flex: 999 1 96px; min-width: 96px; min-height: 40px; }
 .voyage-hold-row .voyage-hold-presets { display: flex; flex: 1 1 auto; gap: 8px; }
 .voyage-hold-row .voyage-hold-presets .btn { flex: 1 1 auto; }
+/* The presets stand as high as the amount box beside them (over the page's 32px for small buttons). */
+.voyage-hold-row .voyage-hold-presets .btn, #voyage-container .voyage-hold-row .voyage-hold-presets .btn.btn-sm { min-height: 40px; }
 .voyage-hold-row > .voyage-hold-go { flex: 1 1 var(--voyage-main-width); }
 @container (max-width: 32rem) { .voyage-hold-row > .voyage-hold-go { flex: 1 1 100%; } }
 /* Sell ahead of the main button (the hold, build .265): the pair keeps the main button's place at the row's right;
@@ -462,6 +467,18 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
 .voyage-status-row { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 6px 24px; padding: 4px 0; font-size: 1.25rem; } /* .207: bigger, level with Show map */
 .voyage-status-toggle { grid-column: 1; grid-row: 1; justify-self: start; min-height: 40px; font-size: .95rem; text-align: left; }
 .voyage-status-map { grid-column: 3; grid-row: 1; justify-self: end; }
+/* The title stays whole on one line. When the realm and the time don't fit between it and Show map, they take a line
+   under both (voyage-page.mjs fitBar). -measure is on only while the bar is measured. A phone has its own order below. */
+.voyage-status-toggle, .voyage-status-map { white-space: nowrap; }
+.voyage-status-measure > .voyage-status-row { flex-wrap: nowrap; }
+.voyage-status-top.voyage-status-measure .voyage-status-item { white-space: nowrap; flex-wrap: nowrap; }
+@media (min-width: 768px) {
+  .voyage-status-top { column-gap: 24px; } /* as wide as between the realm and the time, so the title never runs into them */
+  .voyage-status-low { grid-template-columns: 1fr auto; }
+  .voyage-status-low > .voyage-status-map { grid-column: 2; }
+  .voyage-status-low > .voyage-status-row { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
+  .voyage-status-top.voyage-status-low > .voyage-status-chips { grid-row: 3; }
+}
 /* Build .367: a line of chips under the time, across the bar: the season and wind while Compass & Travels is shut,
    and a warning from a folded block; a chip opens its block. */
 .voyage-status-top > .voyage-status-chips { grid-column: 1 / -1; grid-row: 2; display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 12px; padding-bottom: 4px; }
@@ -628,6 +645,36 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
 .voyage-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; }
 .voyage-row > :first-child { flex: 1000 1 auto; }
 .voyage-row > .btn { flex: 1 0 auto; min-height: 32px; }
+/* A row's own button that does the thing (a saved route's Start, a Folk's Come with me, a boat's Put out) is a green
+   outline; the filled green stays the block's one main action. In Light the game's green outline is too faint on
+   white, so it takes the "yes" ink and fills with it on hover. */
+body:not(.darkMode) :is(#voyage-container, .voyage-ui) .btn-outline-success:not(:disabled):not(.disabled) { color: var(--voyage-ok); border-color: var(--voyage-ok); }
+body:not(.darkMode) :is(#voyage-container, .voyage-ui) .btn-outline-success:not(:disabled):not(.disabled):is(:hover, :active) { color: #fff; background-color: var(--voyage-ok); }
+/* The blue outline the same way: the game's blue is too faint on white, more so beside the green. */
+body:not(.darkMode) :is(#voyage-container, .voyage-ui) .btn-outline-info:not(:disabled):not(.disabled):not(.active) { color: var(--voyage-sea); border-color: var(--voyage-sea); }
+body:not(.darkMode) :is(#voyage-container, .voyage-ui) .btn-outline-info:not(:disabled):not(.disabled):not(.active):is(:hover, :active) { color: #fff; background-color: var(--voyage-sea); }
+/* The red outline (Drop, Stop, End route) in every theme: the game's red is too faint on white and on the dark blocks.
+   Hover fills with the deep red in both, white on it. */
+:is(#voyage-container, .voyage-ui) .btn-outline-danger:not(:disabled):not(.disabled) { color: var(--voyage-hit-ink); border-color: var(--voyage-hit-ink); }
+:is(#voyage-container, .voyage-ui) .btn-outline-danger:not(:disabled):not(.disabled):is(:hover, :active) { color: #fff; background-color: #b3261e; }
+/* A line's several buttons, kept together: beside the text when they fit, else one full line under it. */
+.voyage-row-acts { display: flex; flex-wrap: wrap; flex: 1 1 auto; max-width: 100%; gap: 6px 8px; }
+.voyage-row-acts > .btn { flex: 1 0 auto; min-height: 32px; }
+/* The boats' rows step together, by the block's width and never by one row's text: the buttons on their own line in
+   every row, or beside the text in every row once there is room for both. */
+.voyage-fleet-rows { container-type: inline-size; }
+.voyage-section + .voyage-fleet-rows, .voyage-fleet-rows + .voyage-section { margin-top: 8px; }
+.voyage-fleet-rows .voyage-row > :first-child { flex: 1 1 100%; }
+/* On their own line the buttons take equal shares, so they stand in columns from row to row. */
+@container (max-width: 39.98rem) {
+  .voyage-fleet-rows .voyage-row-acts > .btn { flex: 1 1 0; min-width: max-content; }
+}
+@container (min-width: 40rem) {
+  .voyage-fleet-rows .voyage-row { flex-wrap: nowrap; }
+  .voyage-fleet-rows .voyage-row > :first-child { flex: 1 1 0; min-width: 0; }
+  .voyage-fleet-rows .voyage-row > :is(.voyage-row-acts, .btn) { flex: 0 0 auto; }
+  .voyage-fleet-rows .voyage-row-acts > .btn { min-width: 7rem; } /* the same columns beside the text: Call in over Put out */
+}
 /* Action blocks on the page (Load, Take): the stow block's layout; a softer rule inside a grey section. */
 .voyage-action { margin-top: 10px; }
 /* Panel skill icons are buttons (a tap shows why a skill is locked; no hover on touch). */
@@ -640,7 +687,7 @@ html:lang(ja) .voyage-ui .swal2-html-container, html:lang(ja) .voyage-ui .swal2-
 .voyage-fight-link { min-height: 32px; font-size: .9rem; } /* as the panel's btn-sm (.308, B-23) */
 /* Touch screens: main buttons and toggles at least 40px high. */
 @media (pointer: coarse) {
-  .voyage-legend-toggle, .voyage-panel-toggle, #voyage-here .btn, .voyage-fight-link, .voyage-help, .voyage-row > .btn { min-height: 40px; }
+  .voyage-legend-toggle, .voyage-panel-toggle, #voyage-here .btn, .voyage-fight-link, .voyage-help, .voyage-row > .btn, .voyage-row-acts > .btn { min-height: 40px; }
   .voyage-hold-presets .btn { min-height: 40px; }
   /* Every small button on the page and in the popups (build .386: Manage voyage, Crew, the journal and the Here panel's
      toggles were 32px at 375). */
@@ -1193,6 +1240,8 @@ html[data-voy-lang^="zh"] .voyage-plan-by .btn { word-break: keep-all; }
 .voyage-chain-line { line-height: 1.6; }
 .voyage-chain-ico { width: 20px; height: 20px; margin: 0 4px 0 0; vertical-align: -4px; object-fit: contain; }
 .voyage-plan-arrow { color: var(--voyage-label); margin: 0 8px; }
+/* "now → on arrival": the arrow goes to the next line with the value after it, never left at a line's end. */
+.voyage-plan-then { display: inline-flex; align-items: center; white-space: nowrap; }
 .voyage-plan-when { color: var(--voyage-label); font-size: .9rem; margin-bottom: -4px; padding-left: 26px; }
 /* On arrival: the game's dropdown (build .127), full width, 1rem (dropdowns 1rem), 44px toggle, 40px rows. */
 .voyage-plan-arrival .dropdown-toggle { width: 100%; min-height: 44px; display: flex; align-items: center; text-align: left; font-size: 1rem; }
@@ -1311,6 +1360,15 @@ html[data-voy-lang^="zh"] .voyage-plan-by .btn { word-break: keep-all; }
 /* Back up and Restore (the user, 5 Nov 2026), under everything; the code's box in their popups. */
 .voyage-backup-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 0 12px; }
 .voyage-backup-foot .btn { min-height: 36px; }
+/* These stand on the game's background picture, dark or light as the player chose, not on a block: in Light a white
+   ground of their own keeps the dark ink readable. */
+body:not(.darkMode) :is(.voyage-layout-foot, .voyage-backup-foot) .btn { background-color: #fff; }
+/* On a phone the three stack: one width, one gap. */
+@media (max-width: 575.98px) {
+  .voyage-layout-foot { margin-bottom: 8px; }
+  .voyage-backup-foot { flex-direction: column; align-items: center; }
+  .voyage-layout-foot .btn, .voyage-backup-foot .btn { width: 240px; max-width: 100%; }
+}
 /* The backup popups: the code in a field the band's width, at the secondary size (never under .9rem); the buttons under
    it centred, 40px high and one width; the note under them says what the last button did. */
 .voyage-backup-code { font-family: monospace; font-size: .9rem; line-height: 1.35; word-break: break-all; resize: vertical; margin-top: 8px; min-height: 40px; }
@@ -2008,7 +2066,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
 /* you and them, as the fight sets them: you left, the band right, "vs" between. Every card on the board is one
    size: two even columns with the "vs" lane between, and the panels below keep the same columns and the same lane. */
 .voyage-enc-vs { display: grid; grid-template-columns: minmax(0, 1fr) var(--voyage-enc-mid) minmax(0, 1fr); gap: 1rem; align-items: stretch; }
-.voyage-enc-vs-side { display: grid; gap: 8px; align-content: start; padding: 12px 14px; border-radius: 8px; background: var(--voyage-band); border: 1px solid var(--voyage-rule); }
+.voyage-enc-vs-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; padding: 12px 14px; border-radius: 8px; background: var(--voyage-band); border: 1px solid var(--voyage-rule); }
 .voyage-enc-vs-side .voyage-enc-who { font-size: .95rem; font-weight: 700; }
 .voyage-enc-vs-you { border-top: 3px solid var(--voyage-resolve); }
 .voyage-enc-vs-them { border-top: 3px solid var(--voyage-nerve); }
@@ -2079,6 +2137,7 @@ body.darkMode .voyage-clock-unknown { background: rgba(170, 195, 230, .1); }
   .voyage-enc-vs.voyage-enc-vs-end { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .voyage-enc-vs-end .voyage-enc-vs-mid { display: none; }
   .voyage-enc-vs-end .voyage-enc-vs-side { padding: 8px 10px; }
+  .voyage-enc-vs-end .voyage-enc-vs-side .voyage-enc-who { font-size: .9rem; } /* two narrow cards: room for a long word */
   .voyage-enc-banner { gap: 10px; padding: 10px 12px; }
   .voyage-enc-banner-ico { font-size: 1.8rem; }
   .voyage-enc-banner-head { font-size: 1.15rem; }
@@ -2552,11 +2611,16 @@ body.darkMode :is(.voyage-route-work, .voyage-route-chips .btn).btn-outline-info
   .voyage-pill-row > .voyage-head-pill-wrap .voyage-head-pill-long { white-space: nowrap; }
 }
 @media (max-width: 575.98px) {
-  .voyage-head-pill-wrap { margin-left: 0; flex: 1 1 100%; }
+  .voyage-head-pill-wrap { margin-left: 0; flex: 1 1 100%; flex-wrap: wrap; row-gap: 4px; }
+  /* A long pill on a phone: the text takes the whole width, the bar and its percent the line under it (beside the
+     bar the German text ran to five lines). */
+  #voyage-container .voyage-head-pill-wrap > .voyage-head-pill-long { flex: 1 1 100%; }
+  #voyage-container .voyage-head-pill-wrap > .voyage-head-bar { flex: 1 1 auto; width: auto; min-width: 60px; }
   .voyage-folded .voyage-block-head .voyage-head-pill { display: none; }
 }
-/* A pill in two parts: a dot between them on one line; the second part on a line of its own has none. */
-.voyage-pill-parts > span + span::before { content: ' · '; }
+/* A pill in two parts: a dot between them on one line; the second part on a line of its own has none. The dot is tied
+   to the part after it, so a wider pill that wraps never ends a line on it. */
+.voyage-pill-parts > span + span::before { content: ' ·\a0'; }
 @media (max-width: 767.98px) {
   .voyage-pill-parts { display: flex; flex-wrap: wrap; column-gap: .8em; }
   .voyage-pill-parts > span + span { position: relative; }

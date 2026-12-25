@@ -20,7 +20,7 @@
 // as a book from the skill minibar, the page header (.117), the map panel, the Voyage page's "?" and every lock popup.
 
 /** Bumped on every zip build so the console shows which build is running. */
-export const BUILD = '2026-12-24.931';
+export const BUILD = '2026-12-25.957';
 /** Dev switch: true prints [Voyage] debug lines. Set to false for player builds. */
 const DEV = false;
 
@@ -719,6 +719,11 @@ export async function setup(ctx) {
     // A tent's build steps run on the skill's passive tick, online and offline (build .396).
     { const s = voyageSkill(); if (s !== undefined) s.outpostTick = () => state.outposts?.passiveTick?.(); }
   } catch (e) { console.error('[Voyage] outposts failed to load; no tents', e); state.outposts = undefined; }
+  // The Folk fleet: boats built for Folks, the fishing boat first. A failure: no such boats.
+  try {
+    state.fleet = (await ctx.loadModule('src/fleet.mjs')).install(ctx, { state, F: await ctx.loadModule('src/fleet-model.mjs'), shipModel, terrainMod, helpLayout, menuPlace: (await ctx.loadModule('src/walk-model.mjs')).menuPlace, shortNumber, log });
+    { const s = voyageSkill(); if (s !== undefined) s.fleetTick = () => state.fleet?.tick?.(); }
+  } catch (e) { console.error('[Voyage] the Folk fleet failed to load; no boats for Folks', e); state.fleet = undefined; }
   // Shop entries only Folks can use (the user, 26 Oct 2026): without Worker Folks Walking Orders sold and did nothing.
   // The Tent was one too until build .553, when you could put it up yourself. They stay registered, so a save that
   // bought one loads as before; the shop hides them and a buy from anywhere else is refused. The guards register on mods loaded, before the shop first draws. Each tab of the shop
@@ -798,7 +803,7 @@ export async function setup(ctx) {
   try {
     const journalModel = await ctx.loadModule('src/journal-model.mjs');
     const journalFigures = await ctx.loadModule('src/journal-figures-model.mjs');
-    (await ctx.loadModule('src/journal.mjs')).install(ctx, { state, model, journalModel, courierModel: await ctx.loadModule('src/courier-model.mjs'), figures: journalFigures, shipModel, storesModel, rules, terrainMod, helpLayout, shortNumber, decimal, log });
+    (await ctx.loadModule('src/journal.mjs')).install(ctx, { state, model, journalModel, courierModel: await ctx.loadModule('src/courier-model.mjs'), fleetModel: await ctx.loadModule('src/fleet-model.mjs'), figures: journalFigures, shipModel, storesModel, rules, terrainMod, helpLayout, shortNumber, decimal, log });
   } catch (e) { console.error('[Voyage] the journal failed to load; the rest runs', e); state.journal = undefined; }
   // The journal's heat maps (build .114); without them the entries simply have no heat map button.
   try { (await ctx.loadModule('src/heatmap.mjs')).install(ctx, { state, terrainMod, log }); } catch (e) { log('heat maps failed to load', e); state.heatmap = undefined; }

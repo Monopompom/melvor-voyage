@@ -268,7 +268,9 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   const lockedFor = (skillId) => {
     const folk = folkActor(skillId);
     if (folk === undefined) return lockedHere(skillId);
-    const locked = movesHere(folk, skillId) ? lockedAt(skillId, state.position()) : lockedAt(skillId, folk.place, folkMap(folk));
+    // A Folk given its work where it stands (a walk's end, its boat's water): the realm is that work's, not the one
+    // the skill's page shows, which follows the map you are on.
+    const locked = movesHere(folk, skillId) ? lockedAt(skillId, state.position()) : lockedAt(skillId, folk.place, folkMap(folk), arriving(folk) ? arrivingAction() : undefined);
     return locked === undefined ? undefined : { ...locked, folk };
   };
   // A Folk's kept job (crew-model.mjs): the job it lost to you taking the skill back, which you may give it again from
@@ -294,6 +296,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   /** Worker Folks' Quartermaster job (API v11): it sails with you or it is not the Quartermaster. */
   const QUARTERMASTER = 'worker_folks:Quartermaster';
   const COURIER = 'voyage:Courier';
+  const FISHING = 'melvorD:Fishing';
   const yoursAlone = (folk, skillId) => {
     if (folk === undefined || !rules.folkNever(skillId)) return undefined;
     return { reason: line('MOD_VOY_FOLK_YOURS_ALONE', { name: esc(folk.name), skill: esc(skillLabel(skillId, game.skills.getObjectByID(skillId)?.name ?? skillId)) }).text };
@@ -471,7 +474,8 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       // A Folk's skill runs at the rate of the Folk's hex (6b); one with no place yet at full rate.
       const folk = folkPlace(skillId);
       if (folk !== undefined && folk.place === null) return 1;
-      return rules.rateAt(skillId, state.recordAt(folk === undefined || folk.travel === 'with' ? state.position() : folk.place), state.ruleOpts());
+      // A worn boat (the Folk fleet) slows the Folk fishing from it.
+      return rules.rateAt(skillId, state.recordAt(folk === undefined || folk.travel === 'with' ? state.position() : folk.place), state.ruleOpts()) * (state.fleet?.rate?.(skillId, folk) ?? 1);
     } catch { return 1; }
   };
   const intervalRate = (skillId) => { const r = rawRate(skillId); return r > 0 && r < 1 ? r : 1; };
@@ -1431,7 +1435,17 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       if (action === 'job' && jobId === COURIER && state.couriers?.hasRoute?.(folk?.id)) return walkingRefusal(folk);
       // A Folk arriving from a walk (6d) is given the work it was sent for: only the hex it reached has to allow it.
       if (action === 'assign' && arriving(folk)) {
-        const locked = lockedAt(skillId, folk.place, folkMap(folk), state.walks?.arrivingAction?.());
+        const locked = lockedAt(skillId, folk.place, folkMap(folk), arrivingAction());
+        return locked === undefined ? undefined : { reason: folkWorkText(skillId, { ...locked, folk }) };
+      }
+      // A Folk in its boat (the Folk fleet) rows or fishes: nothing else until it is called in. Its own Fishing, given
+      // again from within a hex, is judged on the water it lies on, never on your hex.
+      const boat = state.fleet?.orderRefusal?.(folk, { action, skillId, jobId });
+      if (boat !== undefined) return boat;
+      if (action === 'assign' && skillId === FISHING && state.fleet?.afloat?.(folk) === true) {
+        const far = farRefusal(folk);
+        if (far !== undefined) return far;
+        const locked = lockedAt(skillId, folk.place, folkMap(folk));
         return locked === undefined ? undefined : { reason: folkWorkText(skillId, { ...locked, folk }) };
       }
       const walking = walkingRefusal(folk);
@@ -1454,7 +1468,7 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
     api.registerGuard('gear', guard('gear', ({ folk }) => packetRefusal(folk) ?? walkingRefusal(folk) ?? farRefusal(folk)));
     // A crew duty is never held off: it is paid in port and ashore too, and says itself why it waits (duties.mjs).
     api.registerGuard('work', guard('work', ({ folk, skillId, skill, jobId }) => (jobId === QUARTERMASTER ? notAlong(folk)
-      : jobId === COURIER || isDuty(jobId) ? undefined : walkingRefusal(folk) ?? workRefusal(folk, skillId, skill)),
+      : jobId === COURIER || isDuty(jobId) ? undefined : walkingRefusal(folk) ?? state.fleet?.workRefusal?.(folk) ?? workRefusal(folk, skillId, skill)),
       ({ folk, skillId }) => yoursAlone(folk, skillId)));
     // A new Folk stands where it was hired; a Folk picked for a skill moves to your hex.
     const placeHere = (folk, why) => {
@@ -1475,6 +1489,8 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       // Back on its kept job, or arriving from a walk (6d): it works on where it stands.
       if (arriving(folk)) { log(`${folk.name} arrives on ${skillId} at (${folk.place.q},${folk.place.r})`); return; }
       if (back) { log(`${folk.name} back on ${skillId} at (${folk.place.q},${folk.place.r})`); return; }
+      // In its boat, given its Fishing again: it fishes on where the boat lies.
+      if (skillId === FISHING && state.fleet?.afloat?.(folk) === true) { log(`${folk.name} fishes on from its boat at (${folk.place.q},${folk.place.r})`); return; }
       if (folk.travel === 'with') api.setTravel(folk.id, 'idle');
       placeHere(folk, `picked for ${skillId}`);
     });
@@ -1526,6 +1542,8 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       if (roads !== undefined) {
         for (const f of api.folks()) {
           if (f.travel !== 'walking' || roads[f.id] !== undefined || f.job === COURIER) continue;
+          // Rowing its boat (the Folk fleet): its row is kept with the boat, not among the walks.
+          if (state.fleet?.rowing?.(f) === true) continue;
           api.setTravel(f.id, 'idle');
           console.warn(`[Voyage] ${f.name} was walking with no walk in the save: stopped where it stands`);
         }
@@ -1614,13 +1632,18 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   /** A Folk walking alone (6d) takes no orders but Stop here until it arrives. */
   const walkingRefusal = (folk) => {
     if (folk?.travel !== 'walking' || arriving(folk) || folk.job === COURIER) return undefined;
-    const w = state.walks?.describe?.(folk.id);
-    return { reason: line('MOD_VOY_WALK_BUSY', { name: esc(folk.name), to: w === undefined ? '' : esc(w.to) }).text };
+    // Rowing its boat (the Folk fleet): the same rule, in the boat's words.
+    const row = state.fleet?.rowing?.(folk) === true ? state.fleet.rowingText(folk) : undefined;
+    if (row !== undefined) return { reason: row };
+    // No name and no way: the card's head and its place line have them (as MOD_VOY_FOLK_TOO_FAR).
+    return { reason: line('MOD_VOY_WALK_BUSY', {}).text };
   };
   /** A courier on a packet takes no orders until it lands: its place is still the hex it boarded from. */
   const packetRefusal = (folk) => (folk?.job === COURIER && state.couriers?.onPacket?.(folk.id) === true
-    ? { reason: line('MOD_VOY_COURIER_PACKET_BUSY', { name: esc(folk.name) }).text } : undefined);
-  const arriving = (folk) => folk !== undefined && state.walks?.arriving?.() === folk.id;
+    ? { reason: line('MOD_VOY_COURIER_PACKET_BUSY', {}).text } : undefined);
+  const arriving = (folk) => folk !== undefined && (state.walks?.arriving?.() === folk.id || state.fleet?.arriving?.() === folk.id);
+  /** What it arrives for: a walk's resource, or the fish its boat rowed out for. */
+  const arrivingAction = () => state.walks?.arrivingAction?.() ?? state.fleet?.arrivingAction?.();
   /** Why a Folk standing on `hex` can't do `action` of `skillId` there (6d's places), or undefined. Plain text. */
   state.folkWorkAt = (folk, skillId, action, hex) => {
     const yours = yoursAlone(folk, skillId);
@@ -1637,6 +1660,9 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
   /** The card's and Worker box's line: where the Folk stands, from you. */
   const folkWhere = (folk) => {
     if (folk.travel === 'with') return getLangString('MOD_VOY_FOLK_WITH_YOU');
+    // In a boat built for Folks: rowing, or out on its water.
+    const boat = state.fleet?.whereText?.(folk);
+    if (boat !== undefined) return esc(boat);
     if (folk.travel === 'walking' && folk.job === COURIER && state.couriers !== undefined) return state.couriers.whereText(folk);
     if (folk.travel === 'walking') {
       const w = state.walks?.describe?.(folk.id);
@@ -1760,6 +1786,8 @@ export function install(ctx, { state, rules, terrainMod, zones, helpLayout, slay
       } catch (e) { console.error(`[Voyage] stop check for ${f?.name} failed open`, e); }
     }
   };
+  /** Stops what no longer fits, at once: a restored backup is checked before it is saved, not after the reload. */
+  state.stopUnfit = (cause) => stopWhatDoesNotFit(cause);
   // ---- "Not here" badges (build .554, the user) ------------------------------------------------------------------------
   // On the Woodcutting, Mining and Fishing pages, each tree, rock and fish that would be refused where it would run (your
   // hex, or a Folk's for a start that goes to it) wears a small red badge; its tooltip says what it needs. Since build

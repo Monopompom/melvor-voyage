@@ -46,8 +46,9 @@ export function install(ctx, { state, M, N, P, helpLayout, log }) {
 
   // ---- the panel --------------------------------------------------------------------------------------------------
   const legHtml = (leg) => {
+    if (leg.unreached === true) return '';
     if (leg.state === 'noRoad') return `<div class="voyage-route-leg text-danger">${esc(t('MOD_VOY_ROUTE_NO_ROAD'))}</div>`;
-    if (leg.state === 'away') return `<div class="voyage-route-leg text-warning">${esc(t('MOD_VOY_ROUTE_AWAY'))}</div>`;
+    if (leg.state === 'away') return `<div class="voyage-route-leg text-warning">${esc(t(leg.afloat === true ? 'MOD_VOY_ROUTE_AFLOAT' : 'MOD_VOY_ROUTE_AWAY'))}</div>`;
     const dot = '<span class="voyage-walk-dot" aria-hidden="true">·</span>';
     if (leg.state === 'packet') {
       const fare = leg.fare > 0 ? `${dot}<span class="text-nowrap"><img class="skill-icon-xxs" src="${esc(game.gp.media)}" alt=""> ${esc(t('MOD_VOY_HAUL_GP', { gp: N.shortNumber(leg.fare) }))}</span>` : '';

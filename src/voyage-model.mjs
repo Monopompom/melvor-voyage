@@ -4,7 +4,7 @@
 export const SKILL_ID = 'voyage:Voyage';
 /** Marks the start of Voyage's own data inside the skill's save region ("VOYG"). */
 export const SAVE_MAGIC = 0x564f5947;
-export const SAVE_VERSION = 41;
+export const SAVE_VERSION = 42;
 
 /**
  * Base XP per hex entered (decided 15 Oct 2026: XP per hex travelled, water worth more), before the level's xpFactor.
@@ -251,7 +251,7 @@ export const COMPASS_LEVELS = { steps: 10, name: 25, unknown: 80, time: 110 };
  * routes-model.mjs cleanRoutes where it is read.
  */
 export function defaultSave() {
-  return { v: SAVE_VERSION, landHexes: 0, waterHexes: 0, backfilled: false, boat: null, ship: null, shipChecked: false, stores: { food: 0, fuel: 0 }, kitGiven: false, unlockNotice: [], journal: emptyJournal(), navigator: false, visited: '', visitedBy: {}, sign: '', cargo: { boards: {}, runs: [] }, charted: '', chartedBy: {}, tasks: { boards: {}, cur: null, wait: 0 }, start: '', voyage: null, ending: null, crossing: null, adrift: null, adriftEnd: null, waiting: null, wind: 0, jobs: {}, walks: {}, couriers: {}, outposts: {}, folkTraits: {}, events: {}, gameMs: 0, enc: {}, supply: {}, spoil: {}, neverLoad: [], home: null, recent: [], receipts: [], slayer: { near: false, taken: {} }, pilotage: {}, routeBy: 'cheap', cairns: [], market: { p: {} }, happen: {}, maps: {}, swap: null, replans: 0, story: {}, routes: { owned: false, list: [], run: null } };
+  return { v: SAVE_VERSION, landHexes: 0, waterHexes: 0, backfilled: false, boat: null, ship: null, shipChecked: false, stores: { food: 0, fuel: 0 }, kitGiven: false, unlockNotice: [], journal: emptyJournal(), navigator: false, visited: '', visitedBy: {}, sign: '', cargo: { boards: {}, runs: [] }, charted: '', chartedBy: {}, tasks: { boards: {}, cur: null, wait: 0 }, start: '', voyage: null, ending: null, crossing: null, adrift: null, adriftEnd: null, waiting: null, wind: 0, jobs: {}, walks: {}, couriers: {}, outposts: {}, folkTraits: {}, events: {}, gameMs: 0, enc: {}, supply: {}, spoil: {}, neverLoad: [], home: null, recent: [], receipts: [], slayer: { near: false, taken: {} }, pilotage: {}, routeBy: 'cheap', cairns: [], market: { p: {} }, happen: {}, maps: {}, swap: null, replans: 0, story: {}, routes: { owned: false, list: [], run: null }, fleet: [] };
 }
 
 /** The guide pages, in the order the journal lists them. Each is written the first time its rule matters. */
@@ -376,6 +376,8 @@ export const MIGRATIONS = {
   39: (rec) => ({ ...rec, v: 40 }),
   // standing routes: no Route Book, none saved, none under way
   40: (rec) => ({ ...rec, v: 41, routes: { owned: false, list: [], run: null } }),
+  // the Folk fleet: no boat built for a Folk yet
+  41: (rec) => ({ ...rec, v: 42, fleet: [] }),
 };
 
 const count = (n) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
@@ -596,6 +598,9 @@ function clean(rec) {
     swap: plainObject(rec.swap),
     // Standing routes (save v41): { owned, list, run }, checked by routes-model.mjs cleanRoutes where it is read.
     routes: plainObject(rec.routes) ?? { owned: false, list: [], run: null },
+    // Boats built for Folks (save v42): [{ id, kind, cond, worn, q, r, home, crew, name }], checked by fleet-model.mjs
+    // cleanFleet where it is read.
+    fleet: Array.isArray(rec.fleet) ? rec.fleet : [],
     // Skill tree re-plans paid (the price doubles with each); 0 to 30.
     replans: Number.isInteger(rec.replans) && rec.replans > 0 ? Math.min(rec.replans, 30) : 0,
   };
@@ -874,8 +879,8 @@ export const LATE_MILESTONES = [
   { level: 85, key: 'CARD_GAUGE', name: 'Deck: The Weather Gauge card', media: 'assets/compass.webp' },
   { level: 85, key: 'ROUTE_BOOK', name: 'Route Book: Sold at ports', media: 'assets/route_book.webp' },
   { level: 90, key: 'GRIFFIN', name: 'Griffin: Sold in the shop', media: 'assets/land_griffin.webp' },
-  { level: 95, key: 'PERK_WEAR', name: 'Perk: -10% hull wear', media: 'assets/hull_condition.webp' },
-  { level: 100, key: 'PERK_PACE', name: 'Perk: -5% time per hex on a timed voyage', media: 'assets/icon.webp', toth: true },
+  { level: 95, key: 'PERK_WEAR', name: 'Perk: −10% hull wear', media: 'assets/hull_condition.webp' },
+  { level: 100, key: 'PERK_PACE', name: 'Perk: −5% time per hex on a timed voyage', media: 'assets/icon.webp', toth: true },
   { level: 110, key: 'PERK_PIRATE', name: 'Perk: Bands ask 15% less toll', media: 'assets/trophy_tricorn.webp', toth: true },
   { level: 115, key: 'CARD_RAKE', name: 'Deck: The Raking Fire card', media: 'assets/grapeshot.webp', toth: true },
 ];

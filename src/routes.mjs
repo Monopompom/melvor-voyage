@@ -75,7 +75,7 @@ export function install(ctx, { state, M, C, helpLayout, shortNumber, log }) {
   }
   const nameAt = (route, i) => stopName({ ...route.stops[i], m: M.mapOf(route) });
   /** "Old Mine → Port Avern → …", in the player's language. */
-  const routeName = (route) => route.stops.map((_, i) => nameAt(route, i)).join(' → ');
+  const routeName = (route) => route.stops.map((_, i) => nameAt(route, i)).join(' →\u00a0');
   /** A fare in icons and figures: GP, and on the Abyss its pieces first. */
   const fareHtml = ({ gp = 0, ap = 0 }) => [[ap, state.apCurrency?.()], [gp, game.gp]].filter(([n, coin]) => n > 0 && coin !== undefined)
     .map(([n, coin]) => `<span class="text-nowrap"><img class="skill-icon-xxs" src="${esc(coin.media)}" alt="${esc(coin.name)}"> ${esc(shortNumber(n))}</span>`).join(' ');

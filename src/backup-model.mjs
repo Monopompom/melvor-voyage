@@ -367,7 +367,8 @@ function cleanHeld(held) {
 /** Whether the game now goes on from the backup `then` (a vessel, and no fewer hexes travelled), rather than having lost it. */
 export function goesOn(now, then) {
   const hexes = (r) => count(r?.landHexes) + count(r?.waterHexes);
-  return (now?.boat != null || now?.ship != null) && hexes(now) >= hexes(then);
+  // A boat of the Folk fleet is a vessel too: it can be built by one who walked to a port and owns no other.
+  return (now?.boat != null || now?.ship != null || (Array.isArray(now?.fleet) && now.fleet.length > 0)) && hexes(now) >= hexes(then);
 }
 /**
  * Whether the record now is the backup's own, played on, rather than one begun anew after a loss: both carry the same
@@ -476,6 +477,23 @@ function withVessels(record, now) {
       const { careen: _old, ...rest } = out[v];
       out[v] = { ...rest, cond: now[v].cond, ...yard(now[v]) };
     }
+  }
+  // The Folk fleet: a boat built since the backup stays, beached on its landing with nobody in it. One the backup has
+  // too keeps a repair paid for since: under way where the backup has it on its landing, done where it has it out.
+  const fleetNow = Array.isArray(now?.fleet) ? now.fleet.filter((b) => isObj(b) && typeof b.id === 'string') : [];
+  if (fleetNow.length > 0) {
+    const then = Array.isArray(record.fleet) ? record.fleet : [];
+    const had = new Set(then.filter(isObj).map((b) => b.id));
+    const ashore = (b) => isObj(b.home) && b.q === b.home.q && b.r === b.home.r && !isObj(b.row);
+    out.fleet = [
+      ...then.map((b) => {
+        const n = isObj(b) ? fleetNow.find((x) => x.id === b.id) : undefined;
+        if (n === undefined || mends(n) <= mends(b)) return b;
+        const { careen: _old, ...rest } = b;
+        return ashore(b) ? { ...rest, cond: n.cond, ...yard(n) } : { ...rest, cond: mends(n) };
+      }),
+      ...fleetNow.filter((b) => !had.has(b.id)).map(({ row: _row, ...b }) => ({ ...b, ...yard(b), ...(isObj(b.home) ? { q: b.home.q, r: b.home.r } : {}), crew: null })),
+    ];
   }
   return out;
 }
