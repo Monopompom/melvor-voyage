@@ -784,9 +784,12 @@ export function install(ctx, { state, F, shipModel, terrainMod, helpLayout, menu
       + `<div class="${condCls}">${esc(t('MOD_VOY_FLEET_COND', { cond: `${b.cond}` }))}</div></div></div>`
       + `${buttons.length > 1 ? `<div class="voyage-row-acts">${buttons.join('')}</div>` : buttons.join('')}</div>`);
   };
-  /** The boats' lines, under the vessels'; '' with none built. */
-  const html = () => { try { const rows = fleet().map(rowHtml).join(''); return rows === '' ? '' : `<div class="voyage-fleet-rows">${rows}</div>`; } catch (e) { log('fleet rows failed', e); return ''; } };
-  const signature = () => { try { return fleet().map((b) => `${b.id}${b.q},${b.r},${b.cond},${b.crew},${b.row?.to ?? ''},${b.careen?.until ?? ''}`).join(';') + `|${fleet().filter((b) => !F.isBeached(b)).map((b) => (stormOver(b) === undefined ? 0 : 1)).join('')}`; } catch { return ''; } };
+  /**
+   * The boats' lines, under the vessels'; '' with none built. Without Worker Folks there is nobody to row them or to
+   * name in them: they wait in the save, off the page as off the map.
+   */
+  const html = () => { if (api() === undefined) return ''; try { const rows = fleet().map(rowHtml).join(''); return rows === '' ? '' : `<div class="voyage-fleet-rows">${rows}</div>`; } catch (e) { log('fleet rows failed', e); return ''; } };
+  const signature = () => { try { return `${api() === undefined ? 0 : 1};` + fleet().map((b) => `${b.id}${b.q},${b.r},${b.cond},${b.crew},${b.row?.to ?? ''},${b.careen?.until ?? ''}`).join(';') + `|${fleet().filter((b) => !F.isBeached(b)).map((b) => (stormOver(b) === undefined ? 0 : 1)).join('')}`; } catch { return ''; } };
   const find = (b) => {
     try {
       state.openPage(game.pages.getObjectByID('melvorAoD:Cartography'));

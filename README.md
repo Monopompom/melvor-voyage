@@ -362,6 +362,14 @@ tricks for your trick book, and read up on every band in the Journal's new chapt
   place or within a hex of the courier; the change starts at its next bank stop. With **Supply Contracts** (Voyage 75) it
   also brings your Folks their inputs from the bank, and from Hiring 60 carries supply links between two Folks on its
   route who stand too far apart to hand over.
+  **Boats for your Folks.** The Shipwright builds them at a port with a shore beside it; you never sail them yourself. A
+  **Fishing Boat** (Voyage 30, 500,000 GP, 150 Willow Logs and 10 Pitch) takes the Folk who holds Fishing out to sea, up
+  to 2 hexes from land, while you sail on. Stand within a hex of its landing, press Put out in the Ship block and pick the
+  Folk and the fish; it rows 5 minutes a hex and fishes until you call it in. A **Tender** (Voyage 50, a second at 80;
+  3,000,000 GP, 200 Oak Logs, 30 Iron Bars and 20 Pitch, the second three times the GP) is the Courier job with a boat: it
+  rows its route along the coast and brings the catch ashore, which a courier on foot can't. A fishing boat loses 2% of
+  its hull an hour and a tender 1% every 40 hexes; under 50% the Folk fishes at ×0.8, and at 0% the boat rows home until
+  you repair it on its landing with logs and Pitch. A storm stops the work and takes 5%; ice holds the boat until the thaw.
   Now and then on a long crossing a stowaway climbs out of the hold, when there is a berth for one more: hire it as a
   Trainee at half the Shop's price while it is aboard, if you have the licence and a free crew slot (it still counts as
   a hire, so the Shop's next one costs more), or it goes ashore at the next port or land you stop at. Until then it

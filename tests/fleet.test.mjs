@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as F from '../src/fleet-model.mjs';
+import { careenOf, repairPlan } from '../src/ship-model.mjs';
 import { install } from '../src/fleet.mjs';
 
 const FISHING = 'melvorD:Fishing';
@@ -69,12 +70,12 @@ function world({ storm, courier } = {}) {
   const loaded = [];
   const ctx = { getResourceUrl: (x) => x, onCharacterSelectionLoaded: (fn) => loaded.push(fn), onCharacterLoaded: (fn) => loaded.push(fn) };
   const terrainMod = { mapDist: (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q - b.q + a.r - b.r)) / 2 };
-  const fleet = install(ctx, { state, F, shipModel: { isSea: (r) => r?.t === 'water', isPort: (r) => r?.f?.includes('port') === true }, terrainMod, helpLayout: {}, menuPlace: () => {}, shortNumber: String, log: () => {} });
+  const fleet = install(ctx, { state, F, shipModel: { careenOf, repairPlan, isSea: (r) => r?.t === 'water', isPort: (r) => r?.f?.includes('port') === true }, terrainMod, helpLayout: {}, menuPlace: () => {}, shortNumber: String, log: () => {} });
   const load = () => loaded.forEach((fn) => fn());
   load();
   /** Lets `ms` pass, a look of the fleet's every 20 ticks as in the game. */
   const run = (ms, step = 5000) => { for (let i = 0; i < ms / step; i += 1) { t.clock += step; fleet.tick(); } };
-  return { fleet, api, folks, record, run, load, relocated, refusals, freeze: (on) => { ice = on; }, allowStart: (on) => { canStart = on; }, stormAsk, boat: () => fleet.list()[0], folk: () => api.folkById('folk1') };
+  return { fleet, api, state, folks, record, run, load, relocated, refusals, freeze: (on) => { ice = on; }, allowStart: (on) => { canStart = on; }, stormAsk, boat: () => fleet.list()[0], folk: () => api.folkById('folk1') };
 }
 
 test('rowed out, the boat stays on its water with its Folk fishing from it', () => {
@@ -286,4 +287,21 @@ test('a start refused after the storm is tried again, and the boat keeps what it
   w.run(5 * 60000);
   assert.equal(globalThis.game.fishing.isActive, true);
   assert.equal(w.boat().held, undefined);
+});
+
+test('without Worker Folks the page lists no boat, and the save keeps them as they were', () => {
+  const w = world();
+  w.fleet.dev.give('fishing');
+  w.fleet.putOut('f1', 'folk1', fish.id);
+  w.run(F.ROW_MS * 5);
+  assert.notEqual(w.fleet.html(), '');
+  const before = JSON.stringify(w.record.fleet);
+  const sign = w.fleet.signature();
+  w.state.folksGuarded = false;
+  assert.equal(w.fleet.html(), '');
+  assert.notEqual(w.fleet.signature(), sign, 'the page draws itself again');
+  w.run(F.ROW_MS * 5);
+  assert.equal(JSON.stringify(w.record.fleet), before);
+  w.state.folksGuarded = true;
+  assert.notEqual(w.fleet.html(), '');
 });
